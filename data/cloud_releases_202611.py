@@ -1,4 +1,4 @@
-"""Primary-source hosted pricing snapshot captured 2026-11-11 and refreshed 2026-11-22.
+"""Primary-source hosted pricing snapshot captured 2026-11-11 and refreshed through 2026-12-06.
 
 Quality/verbosity are explicit predecessor proxies, assigned by cloud.py.
 Rates are USD per million tokens; storage is USD per million token-hours.
@@ -18,13 +18,17 @@ CLOUD_RELEASE_PROXIES = {
     "grok-4.7": "grok-4.6",
     "minimax-m3.1-flash": "deepseek-v4-flash",
     "qwen4-max": "deepseek-v4-pro",
+    "qwen4-35b-a3b": "deepseek-v4-flash",
     "hy4": "deepseek-v4-pro",
     "hy4-flash": "deepseek-v4-flash",
+    "glm-5.4": "deepseek-v4-pro",
+    "amazon-ergo": "deepseek-v4-pro",
 }
 
 _CAPTURED_20261122 = frozenset(
     {"gpt-6.2-astra", "gpt-6.2-sol", "gemini-4-neon", "gemini-4-hydrogen", "qwen4-max"}
 )
+_CAPTURED_20261206 = frozenset({"gemini-4-argon", "glm-5.4", "amazon-ergo", "qwen4-35b-a3b"})
 
 
 def apply_cloud_release_updates(models: dict, preview: dict) -> None:
@@ -105,7 +109,53 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             row.setdefault("long_context_cache_write_12h_per_m", row["in_per_m"] * 5)
         elif row["vendor"] == "Anthropic":
             row.setdefault("default_cache_write_ttl", "5m")
-    models["gpt-5.6-sol"]["price_note"] = "Promotional rates published through 2026-11-30."
+    models["gpt-5.6-sol"].update(
+        in_per_m=5.00,
+        cached_in_per_m=0.50,
+        cache_write_per_m=6.25,
+        cache_write_12h_per_m=12.50,
+        out_per_m=30.00,
+        long_context_in_per_m=10.00,
+        long_context_cached_in_per_m=1.00,
+        long_context_cache_write_per_m=12.50,
+        long_context_cache_write_12h_per_m=25.00,
+        long_context_out_per_m=45.00,
+        pricing_source="https://developers.openai.com/api/docs/models/gpt-5.6-sol",
+        pricing_captured_at="2026-12-06",
+        price_note=(
+            "Standard post-promotion rates effective 2026-12-01 ($5/$0.50/$30 short; "
+            "2x input and 1.5x output above 272K). Historical Aug 21-Nov 30 promo "
+            "($4/$0.40/$20 short; $8/$0.80/$30 long context) retained for explicit dates."
+        ),
+        pricing_history=(
+            {
+                "effective_at": "2026-08-21",
+                "in_per_m": 4.00,
+                "cached_in_per_m": 0.40,
+                "cache_write_per_m": 5.00,
+                "cache_write_12h_per_m": 10.00,
+                "out_per_m": 20.00,
+                "long_context_in_per_m": 8.00,
+                "long_context_cached_in_per_m": 0.80,
+                "long_context_cache_write_per_m": 10.00,
+                "long_context_cache_write_12h_per_m": 20.00,
+                "long_context_out_per_m": 30.00,
+            },
+            {
+                "effective_at": "2026-12-01",
+                "in_per_m": 5.00,
+                "cached_in_per_m": 0.50,
+                "cache_write_per_m": 6.25,
+                "cache_write_12h_per_m": 12.50,
+                "out_per_m": 30.00,
+                "long_context_in_per_m": 10.00,
+                "long_context_cached_in_per_m": 1.00,
+                "long_context_cache_write_per_m": 12.50,
+                "long_context_cache_write_12h_per_m": 25.00,
+                "long_context_out_per_m": 45.00,
+            },
+        ),
+    )
     models["claude-fable-5.2"] = {
         "label": "Claude Fable 5.2",
         "vendor": "Anthropic",
@@ -173,6 +223,13 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             "synchronous output cap; multihop long-decode continuation and repeated-input "
             "billing are not simulated. " + proxy_note,
         }
+    models["gemini-4-argon"]["price_note"] = (
+        "Deprecated 2026-12-01; effective 2026-12-15 removed from Google AI Studio and "
+        "API calls auto-route to gemini-4-carbon at Carbon rates ($4/$0.20/$20). "
+        "Introductory $2/$0.10/$10 rates applied through 2026-11-30. Unified "
+        "input/thinking/output context. Ordinary synchronous output cap; multihop "
+        "long-decode continuation and repeated-input billing are not simulated. " + proxy_note
+    )
     models["gemini-3.7-flash"]["price_note"] = (
         "Deprecated 2026-10-08; retained for saved-scenario compatibility. "
         "Promotional rates published through 2026-12-31."
@@ -263,10 +320,77 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
                 "Output cap is unpublished. " + proxy_note
             ),
         }
+    models["qwen4-35b-a3b"] = {
+        "label": "Qwen4 35B-A3B · Model Studio",
+        "vendor": "Alibaba",
+        "api_model": "qwen4-35b-a3b",
+        "released_at": "2026-12-03",
+        "in_per_m": 0.06,
+        "cached_in_per_m": 0.006,
+        "out_per_m": 0.36,
+        "cache_write_per_m": 0.075,
+        "default_cache_write_ttl": "5m",
+        "max_context_tokens": 1_048_576,
+        "supported_service_tiers": ("standard", "batch"),
+        "service_tier_price_multipliers": {"batch": 0.5},
+        "cache_disabled_service_tiers": ("batch",),
+        "region_price_multipliers": {"global": 0.057 / 0.06},
+        "pricing_source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+        "price_note": (
+            "Alibaba Cloud Model Studio International (Singapore) list rates "
+            "($0.06/$0.36; Global/Beijing $0.057/$0.339; 0<Token<=1M). Explicit context "
+            "cache uses documented 125% write / 10% read multipliers (implicit cache hits "
+            "are typically 20%). Model Studio file Batch is 50% off without cache discounts. "
+            "Output cap unverified in public table. " + proxy_note
+        ),
+    }
+    models["glm-5.4"] = {
+        "label": "GLM-5.4 · Z.ai",
+        "vendor": "Z.ai",
+        "api_model": "glm-5.4",
+        "released_at": "2026-11-23",
+        "in_per_m": 1.40,
+        "cached_in_per_m": 0.26,
+        "cache_storage_per_m_hour": 0.0,
+        "out_per_m": 4.40,
+        "max_context_tokens": 1_000_000,
+        "max_output_tokens": 128_000,
+        "cache_mode": "implicit_only",
+        "supported_service_tiers": ("standard",),
+        "pricing_source": "https://docs.z.ai/guides/overview/pricing",
+        "price_note": (
+            "Z.ai public metered API rates captured 2026-12-06 (pricing doc modified "
+            "2026-12-02); cached input storage is listed as limited-time free. Always-on "
+            "thinking mode. Also hosted on Mistral Cloud at $1.40/$0.14/$4.40 (+10% "
+            "regional toggle). Open weights remain unreleased. " + proxy_note
+        ),
+    }
+    models["amazon-ergo"] = {
+        "label": "Amazon Ergo 1.0 · Bedrock",
+        "vendor": "Amazon",
+        "api_model": "amazon.ergo-1.0",
+        "released_at": "2026-12-01",
+        "in_per_m": 1.00,
+        "cached_in_per_m": 0.03,
+        "out_per_m": 3.00,
+        "max_context_tokens": 1_048_576,
+        "max_output_tokens": 131_072,
+        "cache_mode": "implicit_only",
+        "supported_service_tiers": ("standard",),
+        "pricing_source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
+        "price_note": (
+            "Amazon Bedrock standard rates ($1.00/$0.03/$3.00, zero data retention; "
+            "US and Global cross-region profiles us.amazon.ergo-1.0 / global.amazon.ergo-1.0; "
+            "no single-region endpoint). Turbo mode (~2,200 tok/s on Trainium3SR) is limited "
+            "preview with pricing TBA and is excluded. " + proxy_note
+        ),
+    }
     for key in CLOUD_RELEASE_PROXIES:
         models[key].update(
             pricing_captured_at=(
-                "2026-11-25"
+                "2026-12-06"
+                if key in _CAPTURED_20261206
+                else "2026-11-25"
                 if key in {"hy4", "hy4-flash"}
                 else captured_nov22
                 if key in _CAPTURED_20261122
@@ -276,6 +400,7 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             token_efficiency=1.0,
             capabilities=("tools", "ctx_128k", "images", "reasoning"),
         )
+    models["amazon-ergo"]["capabilities"] = ("tools", "ctx_128k", "reasoning")
     models["gemini-pro"].update(
         cache_storage_per_m_hour=4.5,
         service_tier_component_multipliers={

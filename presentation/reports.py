@@ -207,9 +207,11 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                 lines.append(
                     f"  GPU-resident checkpoint: {model.gpu_weight_bytes(am.prec) / 1e9:.3f} GB"
                 )
-            if model.system_ram_weight_bytes:
+            host_bytes = model.host_weight_bytes(am.prec)
+            if host_bytes:
+                table_name = "N-gram table" if "N-gram" in model.attention_label else "Engram"
                 lines.append(
-                    f"  System RAM for Engram: {model.system_ram_weight_bytes / 1e9:.3f} GB "
+                    f"  System RAM for {table_name}: {host_bytes / 1e9:.3f} GB "
                     "per model copy, outside VRAM; excludes host runtime/loader overhead. "
                     "Provision host RAM separately; capacity and transfer latency are not validated."
                 )

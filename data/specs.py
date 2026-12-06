@@ -151,6 +151,7 @@ class QuantizationProfile:
     retained: tuple[str, ...]
     total_weight_bytes_override: float | None = None
     active_weight_bytes_per_param_override: float | None = None
+    host_weight_bytes_override: float | None = None
     notes: str = ""
     container: str = "safetensors"
     storage_evidence: str = "exact tensor bytes"
@@ -169,6 +170,11 @@ class QuantizationProfile:
             or self.total_weight_bytes_override <= 0
         ):
             raise ValueError("Invalid checkpoint byte total")
+        if self.host_weight_bytes_override is not None and (
+            not math.isfinite(self.host_weight_bytes_override)
+            or self.host_weight_bytes_override < 0
+        ):
+            raise ValueError("Invalid host weight byte total")
         shares = self.compute_precision_shares
         if shares and (
             any(

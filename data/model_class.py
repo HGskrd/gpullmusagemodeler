@@ -655,9 +655,18 @@ class Model:
         """Host table storage per model copy, excluding runtime/loader overhead."""
         return self.conditional_memory_weight_bytes if self.conditional_memory_on_host else 0.0
 
+    def host_weight_bytes(self, prec: str) -> float:
+        """Precision-specific host table storage per model copy (e.g. FP8 vs BF16 N-gram table)."""
+        if not self.conditional_memory_on_host:
+            return 0.0
+        profile = self.quantization_profile(prec)
+        if profile is not None and profile.host_weight_bytes_override is not None:
+            return profile.host_weight_bytes_override
+        return self.system_ram_weight_bytes
+
     def gpu_weight_bytes(self, prec: str) -> float:
         """Resident GPU weights, excluding separately provisioned host tables."""
-        resident = self.weight_bytes(prec) - self.system_ram_weight_bytes
+        resident = self.weight_bytes(prec) - self.host_weight_bytes(prec)
         if (
             normalize_precision(prec) == self.native_precision_key
             and self.native_runtime_weight_bytes
@@ -677,13 +686,14 @@ class Model:
     def weight_memory(self, prec: str) -> WeightMemory:
         checkpoint = self.weight_bytes(prec)
         gpu = self.gpu_weight_bytes(prec)
-        repacking = max(0.0, gpu + self.system_ram_weight_bytes - checkpoint)
+        host = self.host_weight_bytes(prec)
+        repacking = max(0.0, gpu + host - checkpoint)
         return WeightMemory(
             checkpoint,
             gpu,
-            self.system_ram_weight_bytes,
+            host,
             repacking,
-            max(checkpoint, gpu + self.system_ram_weight_bytes),
+            max(checkpoint, gpu + host),
         )
 
     def compute_shares(self, prec: str, phase: str = "decode") -> dict[str, float]:

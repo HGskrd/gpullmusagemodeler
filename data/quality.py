@@ -687,13 +687,18 @@ AA_QUALITY_PLACEHOLDER: frozenset[str] = frozenset(
         "ms32",
         # K3.1 Pro launch has no retained comparable AA quality/verbosity anchor.
         "kimi-k3.1-pro",
-        # November open releases have no directly comparable independent quality anchors.
+        # November/December open releases have no directly comparable independent quality anchors.
         "mistral-large-4",
         "inkling-2-small",
         "inkling-2-mini",
         "hy4",
         "hy4-flash",
         "ling32-air",
+        "qwen4-35b-a3b",
+        "amazon-ergo",
+        "ternary-bonsai-2.5-27b",
+        "minicpm5-15b-a2.5b",
+        "nemotron35-bolt-e2b",
         # Pinned October release batch; vendor protocols are not independent AA anchors.
         "minimax-m3.1-flash",
         "nanbeige43-33b",

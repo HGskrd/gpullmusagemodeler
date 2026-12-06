@@ -71,7 +71,7 @@ def _layout_row(
     partners = [", ".join(f"M{p + 1}" for p in sorted(ps)) for ps in partner_sets]
     _, pp_cross = _pp_boundary_counts(tp, pp, g)
     tp_cross = tp > g.node_size
-    host_per_copy = m.system_ram_weight_bytes
+    host_per_copy = m.host_weight_bytes(am.prec)
     host_by_machine = [0.0] * len(machines)
     for mi in first_stage_machine.values():
         host_by_machine[mi] += host_per_copy
@@ -158,7 +158,7 @@ def placement_view(state: PlannerState, info: dict) -> Optional[dict]:
         "scale_up_gbs": g.scale_up_collective_bw / 1e9,
         "network_gbs": g.inter_node_bw / 1e9,
         "network_gbps": g.inter_node_bw * 8 / 1e9,
-        "host_per_copy_gb": am.model.system_ram_weight_bytes / 1e9,
+        "host_per_copy_gb": am.model.host_weight_bytes(am.prec) / 1e9,
         "colors": COPY_COLORS,
     }
 

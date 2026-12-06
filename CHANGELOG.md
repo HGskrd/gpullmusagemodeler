@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-06
+
+- Updated OpenAI `gpt-5.6-sol` to its post-promotion standard rates ($5/$0.50/$30 short; $10/$1/$45 above 272K) while retaining the Aug 21–Nov 30 promotional snapshot in `pricing_history`, and marked Google `gemini-4-argon` deprecated (auto-routing to `gemini-4-carbon` effective 2026-12-15).
+- Added metered hosted API rows for Z.ai `glm-5.4` ($1.40/$0.26/$4.40), Amazon Bedrock `amazon.ergo-1.0` ($1.00/$0.03/$3.00), and Alibaba Model Studio `qwen4-35b-a3b` ($0.06/$0.006/$0.36).
+- Added five source-pinned local models and artifacts: `Qwen4 35B-A3B` (BF16/FP8 with precision-specific host-offloaded N-gram PLE residency, 30 Gated DeltaNet + 10 Qwen Sparse Attention), `Amazon Ergo 1.1T-A55B` (MXFP4/MXFP8/BF16, 16 global + 48 SWA-512, non-gated ReLU² MoE, + 3.24B DSpark prior), `Ternary Bonsai 2.5 27B` (PTQ1_0 GGUF + MLX 2-bit), `MiniCPM5 15B-A2.5B`, and `Nemotron 3.5 Bolt E2B` (BF16 + Q4_K_M GGUF).
+- Updated `MAC_STUDIO_M5_ULTRA` preview provenance to reflect that 512 GB requires the 36-core/80-core SKU starting at $6,799 (not the $5,499 30-core/64-core SKU) while keeping the unverified BTO quote excluded from TCO.
+
 ## 2026-11-25
 
 - Corrected hosted input billing to charge ordinary input, cache reads and cache writes separately. Applied effective rates to default quotes and refreshed cached recommendations across cutovers. Model Studio file Batch uses uncached rates.
