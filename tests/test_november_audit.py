@@ -22,7 +22,14 @@ from calc import (
     resolve_execution,
     speech_chunk_work,
 )
-from data import CLOUD_MODELS, GPUS, MODEL_ARTIFACT_PROFILES, MODELS, PRECISION_SPECS
+from data import (
+    CLOUD_MODELS,
+    GPUS,
+    MODEL_ARTIFACT_PROFILES,
+    MODELS,
+    PRECISION_SPECS,
+    PREVIEW_ASSUMPTIONS,
+)
 from data.artifacts import artifact_profiles, configured_model, default_artifact_id
 from data.hardware import GPU_TCO_PRICE_USD
 from data.hardware_picker import hardware_choices
@@ -640,3 +647,100 @@ def test_new_gpu_profiles_preserve_sku_and_quote_boundaries():
         )
         assert GPU_TCO_PRICE_USD[key] == price
         assert choices[key].reviewed_at == "2026-11-25"
+
+
+def test_december_06_cloud_pricing_and_lifecycle_updates():
+    sol = CLOUD_MODELS["gpt-5.6-sol"]
+    assert (sol["in_per_m"], sol["cached_in_per_m"], sol["out_per_m"]) == (5.00, 0.50, 30.00)
+    assert (sol["cache_write_per_m"], sol["cache_write_12h_per_m"]) == (6.25, 12.50)
+    assert (
+        sol["long_context_in_per_m"],
+        sol["long_context_cached_in_per_m"],
+        sol["long_context_out_per_m"],
+    ) == (10.00, 1.00, 45.00)
+    assert sol["pricing_captured_at"] == "2026-12-06"
+    # Historical promo remains resolvable for explicit pre-Dec-1 dates.
+    promo_meta, promo_price = cloud_quote(sol, pricing_as_of="2026-11-15")
+    live_meta, live_price = cloud_quote(sol, pricing_as_of="2026-12-06")
+    assert promo_meta["price_effective_at"] == "2026-08-21"
+    assert live_meta["price_effective_at"] == "2026-12-01"
+    assert promo_meta["effective_in_per_m"] == 4.00
+    assert live_meta["effective_in_per_m"] == 5.00
+    assert live_price > promo_price
+
+    argon = CLOUD_MODELS["gemini-4-argon"]
+    assert "Deprecated 2026-12-01" in argon["price_note"]
+    assert "2026-12-15" in argon["price_note"]
+    assert "gemini-4-carbon" in argon["price_note"]
+
+    glm54 = CLOUD_MODELS["glm-5.4"]
+    assert glm54["api_model"] == "glm-5.4"
+    assert (glm54["in_per_m"], glm54["cached_in_per_m"], glm54["out_per_m"]) == (1.40, 0.26, 4.40)
+    assert glm54["max_context_tokens"] == 1_000_000
+    assert glm54["max_output_tokens"] == 128_000
+
+    ergo = CLOUD_MODELS["amazon-ergo"]
+    assert ergo["api_model"] == "amazon.ergo-1.0"
+    assert (ergo["in_per_m"], ergo["cached_in_per_m"], ergo["out_per_m"]) == (1.00, 0.03, 3.00)
+    assert ergo["max_context_tokens"] == 1_048_576
+    assert ergo["max_output_tokens"] == 131_072
+    assert "images" not in ergo["capabilities"]
+
+    qwen4_cloud = CLOUD_MODELS["qwen4-35b-a3b"]
+    assert qwen4_cloud["api_model"] == "qwen4-35b-a3b"
+    assert (
+        qwen4_cloud["in_per_m"],
+        qwen4_cloud["cached_in_per_m"],
+        qwen4_cloud["cache_write_per_m"],
+        qwen4_cloud["out_per_m"],
+    ) == (0.06, 0.006, 0.075, 0.36)
+    assert qwen4_cloud["cache_disabled_service_tiers"] == ("batch",)
+
+
+def test_december_06_qwen4_per_artifact_host_ngram_residency():
+    qwen4_bf16 = configured("qwen4-35b-a3b", "bf16")
+    qwen4_fp8 = configured("qwen4-35b-a3b", "fp8")
+
+    assert qwen4_bf16.weight_bytes("bf16") == 113_646_523_896 - 1_717_249_536
+    assert qwen4_bf16.host_weight_bytes("bf16") == 40_960_917_504
+    assert qwen4_bf16.gpu_weight_bytes("bf16") == (113_646_523_896 - 1_717_249_536 - 40_960_917_504)
+
+    assert qwen4_fp8.weight_bytes("fp8") == 60_156_564_986 - 912_139_776
+    assert qwen4_fp8.host_weight_bytes("fp8") == 20_480_458_752
+    assert qwen4_fp8.gpu_weight_bytes("fp8") == 60_156_564_986 - 912_139_776 - 20_480_458_752
+    assert qwen4_fp8.weight_memory("fp8").host_bytes == 20_480_458_752
+
+
+def test_december_06_local_models_footprints_and_provenance():
+    ergo = MODELS["amazon-ergo"]
+    assert ergo.native_precision_key == "mxfp4"
+    assert ergo.weight_bytes("mxfp4") == 625_993_710_592
+    assert ergo.weight_bytes("fp8") == 1_167_159_589_888
+    assert ergo.weight_bytes("bf16") == 2_215_668_481_024
+    assert ergo.local_attention_layers == 48
+    assert ergo.local_attention_window == 512
+    assert len(ergo.speculative_profiles) == 1
+    assert ergo.speculative_profiles[0].method == "dspark"
+    assert ergo.speculative_profiles[0].exact_weight_bytes == 6_476_221_442
+
+    bonsai = MODELS["ternary-bonsai-2.5-27b"]
+    assert bonsai.weight_bytes("bf16") == 5_993_834_848
+    assert any(
+        p.total_weight_bytes == 8_595_477_990
+        for (k, _), p in MODEL_ARTIFACT_PROFILES.items()
+        if k == "ternary-bonsai-2.5-27b"
+    )
+
+    mcpm = MODELS["minicpm5-15b-a2.5b"]
+    assert mcpm.weight_bytes("bf16") == 30_005_121_920
+    assert mcpm.max_context_tokens == 524_288
+
+    bolt2 = MODELS["nemotron35-bolt-e2b"]
+    assert bolt2.weight_bytes("bf16") == 10_246_357_958
+    assert bolt2.weight_bytes("mxfp4") == 4_094_252_352
+    assert bolt2.gpu_weight_bytes("mxfp4") == 4_094_252_352
+    assert bolt2.kv_layers == 15 and bolt2.local_kv_layers == 12
+
+    m5u = PREVIEW_ASSUMPTIONS["gpu:MAC_STUDIO_M5_ULTRA"]
+    assert m5u["captured_at"] == "2026-12-06"
+    assert "$6,799" in " ".join(m5u["assumptions"])

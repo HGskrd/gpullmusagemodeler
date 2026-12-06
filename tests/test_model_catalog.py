@@ -156,7 +156,6 @@ class ModelCatalogTests(unittest.TestCase):
     def test_cloud_pricing_snapshot_uses_current_september_2026_families(self):
         expected = {
             "gpt-6-astra": ("GPT-6 Astra", 10.00, 1.00, 50.00),
-            "gpt-5.6-sol": ("GPT-5.6 Sol", 4.00, 0.40, 20.00),
             "gpt-5.6-terra": ("GPT-5.6 Terra", 2.00, 0.20, 12.00),
             "gpt-5.6-luna": ("GPT-5.6 Luna", 0.20, 0.02, 1.20),
             "claude-fable": ("Claude Fable 5.1", 10.00, 0.25, 50.00),
@@ -190,7 +189,12 @@ class ModelCatalogTests(unittest.TestCase):
                 self.assertEqual(cloud["pricing_source"], CLOUD_PRICING_SOURCES[cloud["vendor"]])
 
         for key, cloud in CLOUD_MODELS.items():
-            if cloud.get("pricing_captured_at") in {"2026-11-11", "2026-11-22", "2026-11-25"}:
+            if cloud.get("pricing_captured_at") in {
+                "2026-11-11",
+                "2026-11-22",
+                "2026-11-25",
+                "2026-12-06",
+            }:
                 self.assertTrue(cloud["pricing_source"].startswith("https://"))
                 continue
             if key.startswith("kimi") or key in {
@@ -211,7 +215,7 @@ class ModelCatalogTests(unittest.TestCase):
     def test_cloud_context_tiers_and_current_api_ids_are_explicit(self):
         expected_openai_long_context = {
             "gpt-6-astra": (20.00, 2.00, 75.00),
-            "gpt-5.6-sol": (8.00, 0.80, 30.00),
+            "gpt-5.6-sol": (10.00, 1.00, 45.00),
             "gpt-5.6-terra": (4.00, 0.40, 18.00),
             "gpt-5.6-luna": (0.40, 0.04, 1.80),
         }
@@ -278,6 +282,8 @@ class ModelCatalogTests(unittest.TestCase):
                     if key in {"gpu:RUBIN_NVL72", "gpu:CrescentIsland", "gpu:TT_GALAXY_BLACKHOLE"}
                     else "2026-11-25"
                     if key in {"gpu:MI455X", "gpu:HELIOS_MI455X", "gpu:HELIOS_MI450X"}
+                    else "2026-12-06"
+                    if key == "gpu:MAC_STUDIO_M5_ULTRA"
                     else PREVIEW_ASSUMPTIONS_CAPTURED_AT,
                 )
                 self.assertTrue(str(record["source"]).startswith("https://"))

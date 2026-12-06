@@ -41,6 +41,8 @@ def _profile(
     shares=None,
     scheme=None,
     active_bytes=None,
+    host_bytes=None,
+    container="safetensors",
     default=True,
     note="",
     runtime="",
@@ -54,9 +56,12 @@ def _profile(
         or (
             scheme.encoding
             if scheme
-            else {"bf16": "Official BF16", "fp8": "Official FP8", "nvfp4": "Official NVFP4 / FP8"}[
-                precision
-            ]
+            else {
+                "bf16": "Official BF16",
+                "fp8": "Official FP8",
+                "nvfp4": "Official NVFP4 / FP8",
+                "mxfp4": "Official MXFP4",
+            }[precision]
         ),
         source_repo=repo,
         source_revision=rev,
@@ -73,6 +78,7 @@ def _profile(
         quant_algo=scheme.encoding if scheme else precision,
         captured_at=captured_at,
         kv_cache_format="BF16",
+        container=container,
         scheme=scheme,
         storage_evidence="Pinned tensor headers/index; exact subset where explicitly documented.",
     )
@@ -89,6 +95,7 @@ def _profile(
             if active_bytes and model
             else None
         ),
+        host_weight_bytes_override=host_bytes,
         runtime_evidence=runtime
         or "Kernel support and throughput require runtime-specific calibration.",
     )
@@ -1320,3 +1327,439 @@ _profile(
     runtime=f"https://huggingface.co/{_mimo_nvfp4_repo} (vLLM nightly, Blackwell TP8 recipe)",
     captured_at=CAPTURED_AT_NOV25,
 )
+
+
+# December 6 audit: source-pinned local models and artifacts.
+CAPTURED_AT_DEC06 = "2026-12-06"
+
+_qwen4_key = "qwen4-35b-a3b"
+_qwen4_repo = "Qwen/Qwen4-35B-A3B"
+_qwen4_rev = "849378c8db0d4537b7c6731738147378729d8920"
+_qwen4_fp8_repo = "Qwen/Qwen4-35B-A3B-FP8"
+_qwen4_fp8_rev = "4d35041fcd017a5608bd83bb65388757919d029c"
+_qwen4_note = (
+    "56.82B total safetensors parameters (35B MoE backbone + 20.48B N-gram PLE table at "
+    "layer 2 + 0.45B 27L vision encoder + 0.86B hybrid MTP); 3B active. 40 layers: 30 Gated "
+    "DeltaNet (V32/QK16, d=128, conv=4, FP32 state) + 10 Qwen Sparse Attention (Q16/KV2/d=256, "
+    "MQA indexer 4Q/1K d=128, compress 4, budget 2,048), 256 routed (top-8) + 1 shared expert "
+    "(inter=512), 4-branch hyper-connections, 1M context. Target retains 0.893 GB BF16 vision "
+    "and excludes MTP (1.717 GB BF16 / 0.912 GB FP8). Fit assumes host offload of the N-gram "
+    "table per model copy (40.961 GB BF16 / 20.480 GB FP8); host RAM, PCIe transfer latency, "
+    "4-branch residual traffic, NVFP4 KV cache, and MTP acceptance require runtime calibration."
+)
+NOVEMBER_MODELS[_qwen4_key] = Model(
+    key=_qwen4_key,
+    name="Qwen4 35B-A3B (+20.5B N-gram)",
+    cat="Qwen",
+    color="#B45309",
+    total_params=56_823_261_843,
+    active_params=3.0e9,
+    active_weight_params=3.0e9,
+    is_moe=True,
+    layers=40,
+    num_heads=16,
+    kv_heads=2,
+    head_dim=256,
+    is_mla=False,
+    hidden_dim=2048,
+    attention_layers=10,
+    kv_layers=10,
+    linear_attention_layers=30,
+    linear_attention_heads=32,
+    linear_attention_head_dim=128,
+    linear_attention_k_heads=16,
+    linear_attention_k_head_dim=128,
+    linear_attention_conv_kernel=4,
+    sparse_attention_top_k=2048,
+    sparse_indexer_heads=4,
+    sparse_indexer_head_dim=128,
+    sparse_indexer_layers=10,
+    sparse_indexer_compression_ratio=4,
+    sparse_indexer_cache_elements_per_compressed_token=128,
+    moe_intermediate_dim=512,
+    moe_routed_experts=256,
+    moe_active_experts=8,
+    moe_shared_experts=1,
+    conditional_memory_params=20_480_458_752,
+    conditional_memory_weight_bytes=40_960_917_504,
+    conditional_memory_lookup_bytes_per_token=2048 * 2,
+    conditional_memory_layers=(2,),
+    conditional_memory_on_host=True,
+    max_context_tokens=1_048_576,
+    quality_confidence=0.0,
+    extra_capabilities=frozenset({"images", "reasoning"}),
+    attention_label="30 GDN + 10 QSA (2,048 budget) · host N-gram table",
+    native_precision="bf16",
+    native_precision_label="Official BF16 target · 71.0 GB GPU + 41.0 GB host",
+    native_precision_note=_qwen4_note,
+    architecture_note=_qwen4_note,
+)
+_qwen4_routed_active = 40 * 8 * 3 * 2048 * 512
+_qwen4_routed_share = _qwen4_routed_active / 3.0e9
+_profile(
+    _qwen4_key,
+    "bf16",
+    _qwen4_repo,
+    _qwen4_rev,
+    113_646_523_896 - 1_717_249_536,
+    None,
+    shares={"bf16": 1.0},
+    host_bytes=40_960_917_504,
+    label="Official BF16 target (71.0 GB GPU + 41.0 GB host)",
+    note=(
+        "113,646,523,896 indexed bytes minus 1,717,249,536 B MTP = 111,929,274,360 B target "
+        "(70,968,356,856 B GPU-resident + 40,960,917,504 B host-offloaded N-gram table; "
+        "0.893 GB vision retained). " + _qwen4_note
+    ),
+    runtime="https://blog.vllm.ai/ (vLLM Day-0 Qwen4-35B-A3B support)",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_profile(
+    _qwen4_key,
+    "fp8",
+    _qwen4_fp8_repo,
+    _qwen4_fp8_rev,
+    60_156_564_986 - 912_139_776,
+    None,
+    shares={"fp8": _qwen4_routed_share, "bf16": 1.0 - _qwen4_routed_share},
+    active_bytes=_qwen4_routed_active * 1.0 + (3.0e9 - _qwen4_routed_active) * 2.0,
+    host_bytes=20_480_458_752,
+    label="Official block FP8 target (38.8 GB GPU + 20.5 GB host)",
+    note=(
+        "60,156,564,986 indexed bytes minus 912,139,776 B MTP = 59,244,425,210 B target "
+        "(38,763,966,458 B GPU-resident + 20,480,458,752 B FP8 host-offloaded N-gram table). "
+        "Block 128x128 FP8 quantizes routed experts and the N-gram table; embed_tokens, lm_head, "
+        "Gated DeltaNet, shared experts, hyper-connections, indexers, and vision remain BF16. "
+        + _qwen4_note
+    ),
+    runtime="https://blog.vllm.ai/ (vLLM Day-0 Qwen4-35B-A3B support)",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_source(_qwen4_key, _qwen4_repo, _qwen4_rev, _qwen4_note, captured_at=CAPTURED_AT_DEC06)
+
+_ergo_key = "amazon-ergo"
+_ergo_repo = "Amazon-FMR/Ergo"
+_ergo_rev = "6c3135eb42c8ef2ae46eb693e1a503f57432ff26"
+_ergo_note = (
+    "1.106T total / 55B active text-only MoE (64 layers: 16 global + 48 local SWA-512, "
+    "hidden=8192, Q64/KV8/d=128; 1 dense block inter=32768 + 63 MoE layers with 256 routed "
+    "top-8 inter=4096 + shared inter=8192). Experts use non-gated ReLU^2 (2 matrices per "
+    "expert, not 3-matrix SwiGLU); routed experts total 1,082.33B params (33.82B active) and "
+    "are quantized to MXFP4/MXFP8 while attention, dense layer 0, shared experts, and heads "
+    "remain BF16/F32. 1M context / 128K output. Companion 3.24B BF16 DSpark drafter uses an "
+    "explicit uncalibrated conservative planning prior."
+)
+_ergo_routed_active = 63 * 8 * 2 * 8192 * 4096
+_ergo_routed_share = _ergo_routed_active / 55.0e9
+NOVEMBER_MODELS[_ergo_key] = Model(
+    key=_ergo_key,
+    name="Amazon Ergo 1.1T-A55B",
+    cat="Amazon",
+    color="#FF9900",
+    total_params=1_105_550_933_760,
+    active_params=55.0e9,
+    active_weight_params=55.0e9,
+    is_moe=True,
+    layers=64,
+    num_heads=64,
+    kv_heads=8,
+    head_dim=128,
+    is_mla=False,
+    hidden_dim=8192,
+    attention_layers=64,
+    kv_layers=64,
+    local_attention_layers=48,
+    local_kv_layers=48,
+    local_attention_window=512,
+    local_attention_heads=64,
+    local_attention_head_dim=128,
+    local_kv_heads=8,
+    local_kv_head_dim=128,
+    global_kv_heads=8,
+    global_head_dim=128,
+    moe_intermediate_dim=4096,
+    moe_routed_experts=256,
+    moe_active_experts=8,
+    moe_shared_experts=1,
+    max_context_tokens=1_048_576,
+    quality_confidence=0.0,
+    extra_capabilities=frozenset({"reasoning"}),
+    attention_label="16 global + 48 SWA-512 · 256 non-gated ReLU² MoE",
+    native_precision="mxfp4",
+    native_precision_label="Official MXFP4 · 626.0 GB",
+    native_precision_note=_ergo_note,
+    architecture_note=_ergo_note,
+    speculative_profiles=(
+        SpeculativeProfile(
+            label="Amazon Ergo DSpark (3.24B, prior)",
+            method="dspark",
+            draft_params=3_238_110_721,
+            draft_layers=5,
+            parallel_draft=True,
+            default_k=7,
+            acceptance_alpha=0.60,
+            kv_overhead=0.0,
+            source="https://huggingface.co/Amazon-FMR/Ergo-dspark/tree/dd6ea892381880c614a3b6167efb37ebd6dc781f",
+            note=(
+                "Captured 2026-12-06. Official 5-layer BF16 DSpark draft checkpoint "
+                "(6,476,221,442 B, Q64/KV8/d=128, SWA-32768, block_size=8, rank-256 Markov head). "
+                "No independent acceptance-length table is published; alpha=0.60 at k=7 is an "
+                "explicitly conservative uncalibrated planning prior."
+            ),
+            exact_weight_bytes=6_476_221_442,
+            active_params=3_238_110_721,
+            supported_ks=(7,),
+            proposed_tokens=7,
+            verify_anchor_positions=1,
+            draft_compute_precision="bf16",
+            draft_kv_heads=8,
+            draft_head_dim=128,
+            draft_kv_bytes=2.0,
+            draft_window=32_768,
+        ),
+    ),
+)
+_profile(
+    _ergo_key,
+    "mxfp4",
+    _ergo_repo,
+    _ergo_rev,
+    625_993_710_592,
+    None,
+    shares={"mxfp4": _ergo_routed_share, "bf16": 1.0 - _ergo_routed_share},
+    active_bytes=_ergo_routed_active * 0.5625 + (55.0e9 - _ergo_routed_active) * 2.0,
+    label="Official MXFP4 (626.0 GB)",
+    note=(
+        "625,993,710,592 indexed bytes across 65 shards (1,082.33B MXFP4 routed experts + "
+        "20.94B BF16 + 2.28B F32 attention/shared/dense/heads). " + _ergo_note
+    ),
+    runtime="https://recipes.vllm.ai/Amazon-FMR/Ergo",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_profile(
+    _ergo_key,
+    "fp8",
+    "Amazon-FMR/Ergo-mxfp8",
+    "b6194d88041d5270a533cafe46c3855cdc378edb",
+    1_167_159_589_888,
+    None,
+    shares={"fp8": _ergo_routed_share, "bf16": 1.0 - _ergo_routed_share},
+    active_bytes=_ergo_routed_active * 1.03125 + (55.0e9 - _ergo_routed_active) * 2.0,
+    scheme=QuantizationScheme("MXFP8", (32,), "E8M0 block scales (1x32)"),
+    label="Official MXFP8 (1.17 TB)",
+    note=(
+        "1,167,159,589,888 indexed bytes across 65 shards (1,082.33B F8_E4M3 routed experts "
+        "+ 33.82B U8 E8M0 block scales + 20.94B BF16 + 2.28B F32). " + _ergo_note
+    ),
+    runtime="https://recipes.vllm.ai/Amazon-FMR/Ergo",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_profile(
+    _ergo_key,
+    "bf16",
+    "Amazon-FMR/Ergo-bf16",
+    "173c7520f36aca27fd694aeb5835c42b1a182827",
+    2_215_668_481_024,
+    {"BF16": 1_103_267_627_008, "F32": 2_283_306_752},
+    shares={"bf16": 1.0},
+    label="Official BF16 (2.22 TB)",
+    note="2,215,668,481,024 indexed bytes across 65 shards (full BF16 + F32 norms/routers). "
+    + _ergo_note,
+    runtime="https://recipes.vllm.ai/Amazon-FMR/Ergo",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_source(_ergo_key, _ergo_repo, _ergo_rev, _ergo_note, captured_at=CAPTURED_AT_DEC06)
+
+_bonsai25_key = "ternary-bonsai-2.5-27b"
+_bonsai25_repo = "prism-ml/Ternary-Bonsai-2.5-27B-GGUF"
+_bonsai25_rev = "28a7093cc25bc151cc2b284c5570f12ce343fdcf"
+_bonsai25_note = (
+    "Qwen3.8-27B-based ternary/2-bit successor to Ternary Bonsai 2 27B. Default bf16 key selects "
+    "the exact PTQ1_0 GGUF file (5.994 GB; PQ2_0 is 7.253 GB and Q2_0 is 7.673 GB, each +0.239 GB "
+    "with optional MTP) with BF16 compute as a conservative proxy for custom ternary kernels; "
+    "no hardware-native FP4 speedup is assumed. Separate MLX 2-bit pack (8.595 GB) includes "
+    "an FP16 vision tower and signed Hadamard transforms. Quality/verbosity are uncalibrated."
+)
+NOVEMBER_MODELS[_bonsai25_key] = replace(
+    TEXT_MODELS["ternary-bonsai-2-27b"],
+    key=_bonsai25_key,
+    name="Ternary Bonsai 2.5 27B",
+    native_precision="bf16",
+    native_precision_label="Ternary PTQ1_0 GGUF · 5.99 GB",
+    native_precision_note=_bonsai25_note,
+    architecture_note=_bonsai25_note,
+)
+_profile(
+    _bonsai25_key,
+    "bf16",
+    _bonsai25_repo,
+    _bonsai25_rev,
+    5_993_834_848,
+    None,
+    shares={"bf16": 1.0},
+    container="gguf",
+    scheme=QuantizationScheme("TERNARY PTQ1_0", (), "GGUF ternary packing; optional MTP excluded"),
+    label="Ternary PTQ1_0 GGUF (5.99 GB)",
+    note=(
+        "Exact Ternary-Bonsai-2.5-27B-PTQ1_0.gguf size (5,993,834,848 B; optional -mtp file is "
+        "6,232,818,944 B). Companion packings in the same repo: PQ2_0 (7,253,354,848 B) and "
+        "Q2_0 (7,673,194,848 B). Canonical bf16 key uses BF16 compute as a conservative proxy. "
+        + _bonsai25_note
+    ),
+    runtime="https://github.com/PrismML-Eng/Bonsai-demo",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_profile(
+    _bonsai25_key,
+    "bf16",
+    "prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit",
+    "aa432fd0e17612f6684e728d4d3c42b6656bcabb",
+    8_595_477_990,
+    None,
+    shares={"bf16": 1.0},
+    default=False,
+    scheme=QuantizationScheme("MLX 2-bit g128", (128,), "group-128 2-bit + FP16 vision + Hadamard"),
+    label="MLX 2-bit + FP16 vision (8.60 GB)",
+    note=(
+        "Exact model.safetensors size (8,595,477,990 B) for Apple Silicon MLX 2-bit group-128 "
+        "language weights plus FP16 vision tower. Requires signed Hadamard loader; BF16 compute "
+        "is a conservative proxy."
+    ),
+    runtime="https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_source(_bonsai25_key, _bonsai25_repo, _bonsai25_rev, _bonsai25_note, captured_at=CAPTURED_AT_DEC06)
+
+_mcpm5_key = "minicpm5-15b-a2.5b"
+_mcpm5_repo = "openbmb/MiniCPM5-15B-A2.5B"
+_mcpm5_rev = "7fb38b9e63b56bf2bf9558a961bccca65fc2d2b6"
+_mcpm5_note = (
+    "15.00B total / 2.5B active MoE (Apache 2.0): 28 layers (1 dense inter=8192 + 27 MoE with "
+    "16/160 routed + 1 shared inter=512), hidden=2048, Q32/KV2/d=128, gated attention, 524,288 "
+    "context. Official GGUF/MLX/GPTQ siblings exist in openbmb. Quality/verbosity uncalibrated."
+)
+NOVEMBER_MODELS[_mcpm5_key] = Model(
+    key=_mcpm5_key,
+    name="MiniCPM5 15B-A2.5B",
+    cat="OpenBMB",
+    color="#2563EB",
+    total_params=15_002_556_640,
+    active_params=2.5e9,
+    active_weight_params=2.5e9,
+    is_moe=True,
+    layers=28,
+    num_heads=32,
+    kv_heads=2,
+    head_dim=128,
+    is_mla=False,
+    hidden_dim=2048,
+    moe_intermediate_dim=512,
+    moe_routed_experts=160,
+    moe_active_experts=16,
+    moe_shared_experts=1,
+    max_context_tokens=524_288,
+    quality_confidence=0.0,
+    extra_capabilities=frozenset({"reasoning"}),
+    attention_label="28L gated GQA (Q32/KV2) · 16/160+1 MoE · 512K context",
+    native_precision="bf16",
+    native_precision_label="Official BF16 · 30.0 GB",
+    native_precision_note=_mcpm5_note,
+    architecture_note=_mcpm5_note,
+)
+_profile(
+    _mcpm5_key,
+    "bf16",
+    _mcpm5_repo,
+    _mcpm5_rev,
+    30_005_121_920,
+    {"BF16": 15_002_552_320, "F32": 4_320},
+    shares={"bf16": 1.0},
+    label="Official BF16 (30.0 GB)",
+    note="30,005,121,920 indexed bytes across 6 shards. " + _mcpm5_note,
+    runtime="https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_source(_mcpm5_key, _mcpm5_repo, _mcpm5_rev, _mcpm5_note, captured_at=CAPTURED_AT_DEC06)
+
+_bolt2_key = "nemotron35-bolt-e2b"
+_bolt2_repo = "nvidia/NVIDIA-Nemotron-3.5-Bolt-E2B-BF16"
+_bolt2_rev = "a72c56a64fbff24246ca8ffb44e7e445c1d08631"
+_bolt2_note = (
+    "Gemma-4 E2B geometry (35 layers: 28 SWA-512 + 7 full; 15 KV producers: 12 local + 3 global; "
+    "hidden=1536, Q8/KV1/d=256, 131,072 context). 5.123B total resident parameters including "
+    "2.349B PLE/token-lookup table (4.698 GB BF16) and vision/audio towers; 2.30B effective "
+    "active compute parameters. Official Q4_K_M GGUF (NVIDIA-Nemotron-3.5-Bolt-E2B-2GB) is "
+    "4.094 GB on disk; the '2GB' active envelope requires table offload not credited by default."
+)
+NOVEMBER_MODELS[_bolt2_key] = Model(
+    key=_bolt2_key,
+    name="Nemotron 3.5 Bolt E2B",
+    cat="Nemotron",
+    color="#537C88",
+    total_params=5_123_178_051,
+    active_params=2_298_639_651,
+    active_weight_params=2_298_639_651,
+    is_moe=False,
+    layers=35,
+    num_heads=8,
+    kv_heads=1,
+    head_dim=256,
+    is_mla=False,
+    hidden_dim=1536,
+    max_context_tokens=131_072,
+    attention_layers=35,
+    local_attention_layers=28,
+    local_attention_window=512,
+    local_attention_heads=8,
+    local_attention_head_dim=256,
+    local_kv_heads=1,
+    local_kv_head_dim=256,
+    global_kv_heads=1,
+    global_head_dim=256,
+    kv_layers=15,
+    local_kv_layers=12,
+    conditional_memory_params=2_348_810_240,
+    conditional_memory_weight_bytes=4_697_620_480,
+    conditional_memory_on_host=False,
+    quality_confidence=0.0,
+    capabilities_override=frozenset({"tools", "reasoning"}),
+    attention_label="28 SWA-512 + 7 global · 15 KV producers · PLE table",
+    native_precision="bf16",
+    native_precision_label="Official BF16 · 10.25 GB",
+    native_precision_note=_bolt2_note,
+    architecture_note=_bolt2_note,
+)
+_profile(
+    _bolt2_key,
+    "bf16",
+    _bolt2_repo,
+    _bolt2_rev,
+    10_246_357_958,
+    {"BF16": 5_123_178_051},
+    shares={"bf16": 1.0},
+    label="Official BF16 (10.25 GB)",
+    note="10,246,357,958 indexed bytes across 2 shards (full resident model incl. PLE). "
+    + _bolt2_note,
+    runtime="https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E2B-BF16",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_profile(
+    _bolt2_key,
+    "mxfp4",
+    "nvidia/NVIDIA-Nemotron-3.5-Bolt-E2B-2GB",
+    "2d9e14bfc11f514814d65fd3c1f7126ded6cc524",
+    4_094_252_352,
+    None,
+    shares={"bf16": 1.0},
+    container="gguf",
+    scheme=QuantizationScheme("Q4_K_M/Q6_K/Q8_0", (256,), "GGUF block scales"),
+    label="Official Q4_K_M text export (4.09 GB)",
+    note=(
+        "Exact Nemotron-3.5-Bolt-E2B-Q4_K_M.gguf file size (4,094,252,352 B). Full 4.09 GB "
+        "residency; the advertised 2 GB envelope requires table offload/workload assumptions "
+        "not credited. W4A16 BF16 arithmetic is a conservative uncalibrated proxy."
+    ),
+    runtime="https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E2B-2GB",
+    captured_at=CAPTURED_AT_DEC06,
+)
+_source(_bolt2_key, _bolt2_repo, _bolt2_rev, _bolt2_note, captured_at=CAPTURED_AT_DEC06)

@@ -1029,12 +1029,13 @@ PREVIEW_ASSUMPTIONS: dict[str, dict[str, object]] = {
         ),
     },
     "gpu:MAC_STUDIO_M5_ULTRA": {
-        "status": "announced; 512 GB configuration ships late October 2026",
-        "source": "https://www.apple.com/newsroom/2026/08/apple-introduces-new-mac-studio-with-m5-max-and-m5-ultra/",
+        "status": "shipping; 512 GB configuration requires 36-core CPU / 80-core GPU SKU, exact BTO quote unverified",
+        "captured_at": "2026-12-06",
+        "source": "https://www.apple.com/mac-studio/specs/",
         "assumptions": (
             "512 GB, 1.2 TB/s, and 80 GPU cores are public",
             "dense BF16 throughput and 900 GB/s sustained planner bandwidth are explicit proxies",
-            "the $5,499 starting price is not a price for the 512 GB configuration",
+            "the 512 GB option requires the 36-core CPU / 80-core GPU SKU starting at $6,799 ($5,499 is the 30-core/64-core SKU ineligible for 512 GB); exact 512 GB BTO quote is not retrievable from static Apple Store HTML",
         ),
     },
     "model:inkling-small-preview": {

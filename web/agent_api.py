@@ -127,7 +127,9 @@ def _panel_result(state: PlannerState) -> dict:
                     )
                     if key in PREVIEW_ASSUMPTIONS
                 },
-                "system_ram_weight_bytes_per_copy": assignment.model.system_ram_weight_bytes,
+                "system_ram_weight_bytes_per_copy": assignment.model.host_weight_bytes(
+                    assignment.prec
+                ),
             }
         )
     return {
