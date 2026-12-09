@@ -99,11 +99,11 @@ class GPUCatalogTests(unittest.TestCase):
         self.assertEqual(defaulted.gpus[0].cost_per_gpu_hour, GPUS["H100"].default_tco_per_gpu_hour)
         self.assertEqual(suppressed.gpus[0].cost_per_gpu_hour, 0.0)
 
-    def test_vera_rubin_preview_profile_uses_preliminary_vendor_specs(self):
+    def test_vera_rubin_owned_reference_keeps_rental_rates_in_provenance(self):
         gpu = GPUS["RUBIN_NVL72"]
         picker_keys = {option.gpu_key for card in GPU_CARDS for option in card.planner_options}
 
-        self.assertEqual(gpu.name, "Vera Rubin NVL72 Preview 288GB/GPU")
+        self.assertEqual(gpu.name, "Vera Rubin NVL72 288GB/GPU (rack reference)")
         self.assertEqual(gpu.mem, 288e9)
         self.assertEqual(gpu.bw, 19.2e12)
         self.assertEqual(gpu.bf16, 4e15)
@@ -118,6 +118,7 @@ class GPUCatalogTests(unittest.TestCase):
         self.assertIn("RUBIN_NVL72", picker_keys)
         self.assertIn("gpu:RUBIN_NVL72", PREVIEW_ASSUMPTIONS)
         self.assertIn("available now", PREVIEW_ASSUMPTIONS["gpu:RUBIN_NVL72"]["status"])
+        self.assertIn("aws.amazon.com", PREVIEW_ASSUMPTIONS["gpu:RUBIN_NVL72"]["rental_source"])
 
     def test_mi455x_profile_uses_named_helios_accelerator(self):
         gpu = GPUS["MI455X"]

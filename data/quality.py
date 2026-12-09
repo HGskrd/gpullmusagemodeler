@@ -383,6 +383,31 @@ for _k, (_score, _verbosity_m) in AA_MODEL_METRICS.items():
             token_efficiency=aa_output_tokens_to_efficiency(_verbosity_m),
         )
 
+# Hosted evaluation evidence also informs the corresponding open checkpoint.
+# The current pages give weighted output tokens per task, while the legacy
+# efficiency model consumes total output tokens across the evaluation suite.
+AA_LOCAL_RELEASE_SCORES = {
+    "amazon-ergo": (38, "Amazon Bedrock", "amazon-ergo"),
+    "hy4-flash": (24, "Tencent API", "tencent-hy4-flash"),
+    "ling32-flash": (33, "inclusionAI API", "ling-3-2-flash"),
+    "minicpm5-15b-a2.5b": (11, "OpenBMB endpoint", "minicpm5-15b-a2-5b"),
+    "qwen4-35b-a3b": (25, "Alibaba Cloud, xhigh effort", "qwen4-35b-a3b"),
+}
+for _k, (_release_score, _endpoint, _slug) in AA_LOCAL_RELEASE_SCORES.items():
+    _model = MODELS[_k]
+    MODELS[_k] = replace(
+        _model,
+        quality=aa_intelligence_to_quality(_release_score),
+        quality_confidence=0.65,
+        architecture_note=(
+            f"{_model.architecture_note} Artificial Analysis v5.0.2 reports "
+            f"{_release_score} on {_endpoint}, checked 2026-12-09 "
+            f"(https://artificialanalysis.ai/models/{_slug}). "
+            "The local quality estimate transfers endpoint evidence with reduced "
+            "confidence. Local token efficiency remains uncalibrated."
+        ),
+    )
+
 # Confidence is separate from score: direct benchmark rows stay at 1.0, family/proxy rows
 # are discounted by effective_quality(). This is intentionally conservative for models
 # whose public benchmark coverage is missing or weak.
@@ -692,12 +717,8 @@ AA_QUALITY_PLACEHOLDER: frozenset[str] = frozenset(
         "inkling-2-small",
         "inkling-2-mini",
         "hy4",
-        "hy4-flash",
         "ling32-air",
-        "qwen4-35b-a3b",
-        "amazon-ergo",
         "ternary-bonsai-2.5-27b",
-        "minicpm5-15b-a2.5b",
         "nemotron35-bolt-e2b",
         # Pinned October release batch; vendor protocols are not independent AA anchors.
         "minimax-m3.1-flash",
@@ -738,7 +759,7 @@ AA_QUALITY_PLACEHOLDER: frozenset[str] = frozenset(
 
 
 def text_models_missing_quality_anchors() -> list[str]:
-    """Text models lacking both an AA_MODEL_METRICS row and a placeholder justification."""
+    """Text models lacking a benchmark row or a placeholder justification."""
     return sorted(
         key
         for key, model in MODELS.items()
@@ -746,6 +767,7 @@ def text_models_missing_quality_anchors() -> list[str]:
         and not model.is_asr_model
         and not model.is_decision_model
         and key not in AA_MODEL_METRICS
+        and key not in AA_LOCAL_RELEASE_SCORES
         and key not in AA_QUALITY_PLACEHOLDER
     )
 

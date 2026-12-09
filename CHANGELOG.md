@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-09
+
+- Added native FP8 Ling 3.2 Flash with a pinned 566.445 GB target, separate optional MTP weights, and the 262K base context. Added BF16 Cohere Transcribe 2 and Nano as offline ASR with checkpoint-specific encoder and decoder work and distinct Open ASR WER evidence.
+- Added four BF16 SPECTER3 scientific retrieval models. The late-interaction profile includes the separate projection and estimates index storage per token. Scientific benchmark results are recorded on the model cards.
+- Added endpoint-sourced quality anchors with reduced confidence for five local checkpoints. Updated Rubin’s AWS availability, Capacity Block provenance and sparse NVFP4 label, plus Intel D270 sample provenance.
+
 ## 2026-12-06
 
 - Updated OpenAI `gpt-5.6-sol` to its post-promotion standard rates ($5/$0.50/$30 short; $10/$1/$45 above 272K) while retaining the Aug 21–Nov 30 promotional snapshot in `pricing_history`, and marked Google `gemini-4-argon` deprecated (auto-routing to `gemini-4-carbon` effective 2026-12-15).

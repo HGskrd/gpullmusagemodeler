@@ -17,6 +17,7 @@ from .models_embedding import EMBEDDING_MODELS
 from .models_lfm3 import LFM3_MODELS
 from .models_releases_202610 import RELEASE_MODELS
 from .models_releases_202611 import NOVEMBER_MODELS
+from .models_releases_202612 import DECEMBER_MODELS
 from .models_startlux import STARTLUX_MODELS
 from .models_text import TEXT_MODELS
 
@@ -28,6 +29,7 @@ _ALL_MODEL_DEFINITIONS = {
     **LFM3_MODELS,
     **RELEASE_MODELS,
     **NOVEMBER_MODELS,
+    **DECEMBER_MODELS,
     **STARTLUX_MODELS,
 }
 _INITIAL_MODELS = {
@@ -66,6 +68,10 @@ MODEL_ORDER: tuple[str, ...] = (
     "mxbai-edge-colbert-v0-17m",
     "mxbai-edge-colbert-v0-32m",
     "modernbert-embed-base",
+    "specter3-small",
+    "specter3-base",
+    "specter3-large",
+    "specter3-late",
     "kalm-mini-it-v15",
     "pplx-embed-v1-0.6b",
     "pplx-embed-v1-4b",
@@ -115,6 +121,7 @@ MODEL_ORDER: tuple[str, ...] = (
     "hy4-flash",
     "hy4-preview",
     "ling32-air",
+    "ling32-flash",
     "glm45a",
     "glm45",
     "glm46",
@@ -166,6 +173,8 @@ MODEL_ORDER: tuple[str, ...] = (
     "sov-transcribe-1",
     "nvidia-nemotron-3.5-transcribe-30b-a4b",
     "cohere-transcribe-03-2026",
+    "cohere-transcribe-2.0",
+    "cohere-transcribe-2.0-nano",
     "nvidia-parakeet-tdt-0.6b-v3",
     "ms32",
     "mm31",

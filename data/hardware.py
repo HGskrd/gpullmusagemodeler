@@ -277,11 +277,10 @@ GPUS: dict[str, GPU] = {
         100e9,
         2,
     ),
-    # NVIDIA labels every Rubin figure below preliminary and subject to change.
-    # The profile models one GPU inside the rack-only 72-GPU NVLink 6 domain.
+    # NVIDIA reference specs for one GPU in the rack-only 72-GPU NVLink 6 domain.
     "RUBIN_NVL72": GPU(
         "RUBIN_NVL72",
-        "Vera Rubin NVL72 Preview 288GB/GPU",
+        "Vera Rubin NVL72 288GB/GPU (rack reference)",
         "nv",
         288e9,
         19.2e12,
@@ -760,7 +759,7 @@ GPU_TCO_PRICE_USD: dict[str, float] = {
     "B300": 50_000.0,  # proxy: GB300 rack premium over GB200
     "GB300": 3_900_000.0 / 72.0,
     "DGX_STATION_GB300": 110_000.0,  # channel-reported midpoint; no public list price
-    "RUBIN_NVL72": 7_800_000.0 / 72.0,  # Morgan Stanley rack estimate; preview
+    "RUBIN_NVL72": 7_800_000.0 / 72.0,  # Morgan Stanley owned-rack estimate
     "A40": 4_500.0,
     "A30": 4_600.0,
     "T4": 542.0,  # current used-market typical price, not launch MSRP
@@ -948,13 +947,16 @@ for _key, _tco in GPU_TCO_DEFAULTS.items():
 PREVIEW_ASSUMPTIONS_CAPTURED_AT = "2026-09-21"
 PREVIEW_ASSUMPTIONS: dict[str, dict[str, object]] = {
     "gpu:RUBIN_NVL72": {
-        "status": "available now; OCI general availability announced 2026-10-27",
-        "captured_at": "2026-11-11",
+        "status": "available now via OCI and AWS; owned-rack quote pending",
+        "captured_at": "2026-12-09",
         "source": "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/",
+        "availability_source": "https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-ec2-p7-verarubin-rubin-available/",
+        "rental_source": "https://aws.amazon.com/ec2/capacityblocks/pricing/",
         "assumptions": (
             "NVIDIA publishes 288 GB HBM4, 19.2 TB/s memory bandwidth, 4 PF dense BF16, 17.5 PF FP8, and 3 TB/s bidirectional NVLink per GPU; performance remains a roofline, not a benchmark",
-            "the 50 PF NVFP4 inference headline is retained as display evidence but excluded from the dense FP4 planner roofline",
+            "NVIDIA labels 50 PF NVFP4 inference as sparse and 35 PF NVFP4 training as dense",
             "rack-only pool sizes are constrained to multiples of 72",
+            "AWS Dec 1 GA: 72-GPU Virginia Capacity Block $2,082.96/rack-hour; the separate 8-GPU Oregon P7-Rubin has 2,016 GB HBM4 and costs $206.67/instance-hour; neither figure is an acquisition price",
             "board power is omitted until NVIDIA publishes a per-GPU figure",
         ),
     },
@@ -1011,10 +1013,11 @@ PREVIEW_ASSUMPTIONS: dict[str, dict[str, object]] = {
     },
     "gpu:CrescentIsland": {
         "status": "Intel D-series / D270; customer sampling underway, purchasable configuration unverified",
-        "captured_at": "2026-11-11",
+        "captured_at": "2026-12-09",
         "source": "https://www.intc.com/news-events/press-releases/detail/1783/intel-accelerates-open-infrastructure-for-the-agentic-ai-era",
+        "availability_source": "https://www.intel.com/content/www/us/en/newsroom/news/data-center/why-intel-gpu-d270-belongs-in-the-hpc-conversation.html",
         "assumptions": (
-            "up to 480 GB LPDDR5X, 350 W, 32 Xe cores, and 256 XMX engines are public",
+            "Intel's November 16 report distinguishes its 160 GB LPDDR5X card from partner configurations up to 480 GB; the 160 GiB pre-production benchmark used PCIe Gen5 x16 and a 350 W cap",
             "October 12 release publishes 1.5 TB/s and 1.3 PF FP8; dense/sparse semantics are unresolved, so compute rooflines remain conservative proxies",
             "scale-up topology and acquisition price remain proxies; up to 480 GB is configuration-dependent",
         ),
@@ -1110,10 +1113,10 @@ GPU_CARDS: list[GPUCard] = [
         "Vera Rubin NVL72",
         "NVIDIA",
         "Rubin",
-        "72-GPU rack: 288 GB HBM4/GPU (preliminary)",
-        "Next-generation rack-scale agentic inference and training; production shipments announced for fall 2026",
-        (GPUPlannerOption("Add 72-GPU Preview", "RUBIN_NVL72"),),
-        "NVIDIA says the platform is in full-production ramp, but still labels the specifications preliminary. The 50PF NVFP4 inference headline is display-only because NVIDIA does not identify it as dense; pool sizes snap to multiples of 72.",
+        "72-GPU rack: 288 GB HBM4/GPU",
+        "Rack-scale inference and training; generally available via OCI and AWS",
+        (GPUPlannerOption("72-GPU rack reference", "RUBIN_NVL72"),),
+        "AWS Capacity Blocks are rental rates. The owned-rack price remains an estimate. NVIDIA labels the 50 PF NVFP4 inference headline as sparse. Pool sizes snap to multiples of 72.",
     ),
     GPUCard(
         "GB300 NVL72",
