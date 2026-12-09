@@ -20,13 +20,13 @@ from .tinybox import TINYBOX_GPU_CONFIGS, TINYBOX_PRESET_KEYS
 HARDWARE_REVIEWED_AT = "2026-10-17"
 # Do not delete these keys: existing exported scenarios must remain readable.
 UNAVAILABLE_HARDWARE = {
-    "RUBIN_NVL72": "Preliminary platform; purchasable configuration not verified.",
+    "RUBIN_NVL72": "Cloud availability confirmed; owned-rack quote pending.",
     "MI455X": "Helios deployment profile; independent purchase not verified.",
     "HELIOS_MI455X": "Early customer deployments reported; purchase quote required.",
     "HELIOS_MI450X": "Quote-only rack; purchasable configuration unverified.",
     "MI400": "Compatibility alias for saved plans.",
     "CrescentIsland": "Announced product; purchasable configuration not verified.",
-    "MAC_STUDIO_M5_ULTRA": "512GB configuration starts shipping after this review date.",
+    "MAC_STUDIO_M5_ULTRA": "512 GB configuration requires the 80-core GPU and a separate quote.",
     "A2000_MOBILE": "Laptop component without a configuration-matched whole-system profile.",
 }
 LEGACY_HARDWARE = frozenset({"V100", "T4", "A30", "A40", "MI250X", "Gaudi2", "A4000"})

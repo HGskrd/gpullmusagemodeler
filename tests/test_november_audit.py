@@ -1,4 +1,4 @@
-"""Source-backed numerical and serving-contract regressions for the November audit."""
+"""Source-backed numerical and serving-contract regressions for recent catalog audits."""
 
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -29,6 +29,8 @@ from data import (
     MODELS,
     PRECISION_SPECS,
     PREVIEW_ASSUMPTIONS,
+    PUBLISHED_ASR_WER,
+    PUBLISHED_EMBEDDING_QUALITY,
 )
 from data.artifacts import artifact_profiles, configured_model, default_artifact_id
 from data.hardware import GPU_TCO_PRICE_USD
@@ -392,6 +394,13 @@ def test_integer_artifact_labels_do_not_inherit_float_precision_slots(encoding, 
         "inkling-2-mini",
         "sov-transcribe-1",
         "nvidia-nemotron-3.5-transcribe-30b-a4b",
+        "ling32-flash",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-2.0-nano",
+        "specter3-small",
+        "specter3-base",
+        "specter3-large",
+        "specter3-late",
     ],
 )
 def test_new_catalog_entries_execute_and_roundtrip_a_public_planner_report(key):
@@ -428,6 +437,51 @@ def test_new_catalog_entries_execute_and_roundtrip_a_public_planner_report(key):
         replay = client.post("/api/v1/calculate", json={**payload, "scenario": result["scenario"]})
         assert replay.status_code == 200
         assert replay.get_json()["report"] == result["report"]
+
+
+def test_december_09_ling_fp8_target_excludes_mtps_storage():
+    model = configured("ling32-flash", "fp8")
+    profile = MODEL_ARTIFACT_PROFILES[(model.key, model.selected_artifact_id)]
+    assert model.weight_bytes("fp8") == 566_444_528_224
+    assert model.weight_bytes("fp8") + 8_211_859_968 == 574_656_388_192
+    assert _storage_bytes(profile.storage_format_counts) == model.weight_bytes("fp8")
+    assert (model.layers, model.kv_layer_count, model.linear_attention_layers) == (72, 9, 63)
+    assert model.max_context_tokens == 262_144
+    assert not model.speculative_profiles
+
+
+@pytest.mark.parametrize(
+    "key,weight_bytes,encoder_layers,english_wer",
+    [
+        ("cohere-transcribe-2.0", 4_294_604_558, 48, 4.39),
+        ("cohere-transcribe-2.0-nano", 912_037_646, 24, 5.22),
+    ],
+)
+def test_december_09_cohere_asr_uses_offline_encoder_and_decoder(
+    key, weight_bytes, encoder_layers, english_wer
+):
+    model = configured(key)
+    profile = model.realtime_profile
+    assert profile is not None and not profile.streaming
+    assert (profile.audio_chunk_seconds, profile.audio_frame_rate) == (35.0, 12.5)
+    assert profile.audio_attention_layers == encoder_layers
+    assert model.weight_bytes("bf16") == weight_bytes
+    work = speech_chunk_work(model, "bf16")
+    assert work.encoder_flops > work.decode_flops > 0
+    assert work.cross_attention_flops > 0
+    assert PUBLISHED_ASR_WER[key]["en_openasr7_cohere2_20261204"] == english_wer
+    assert "en" not in PUBLISHED_ASR_WER[key]
+
+
+def test_december_09_specter_separates_pooled_and_late_index_storage():
+    base = configured("specter3-base")
+    late = configured("specter3-late")
+    assert late.weight_bytes("bf16") == 1_188_643_200 + 262_144
+    assert embedding_vectors_per_input(base, 4096) == 1
+    assert embedding_vectors_per_input(late, 4096) == 4096
+    assert embedding_output_bytes_per_input(base, 4096) == 1024 * 4
+    assert embedding_output_bytes_per_input(late, 4096) == 4096 * 128 * 4
+    assert {base.key, late.key}.isdisjoint(PUBLISHED_EMBEDDING_QUALITY)
 
 
 def test_november_22_cloud_additions_and_tier_rules():

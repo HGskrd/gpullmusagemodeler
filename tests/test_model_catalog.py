@@ -278,8 +278,10 @@ class ModelCatalogTests(unittest.TestCase):
                 self.assertNotIn("kimi", key)
                 self.assertEqual(
                     record["captured_at"],
-                    "2026-11-11"
-                    if key in {"gpu:RUBIN_NVL72", "gpu:CrescentIsland", "gpu:TT_GALAXY_BLACKHOLE"}
+                    "2026-12-09"
+                    if key in {"gpu:RUBIN_NVL72", "gpu:CrescentIsland"}
+                    else "2026-11-11"
+                    if key == "gpu:TT_GALAXY_BLACKHOLE"
                     else "2026-11-25"
                     if key in {"gpu:MI455X", "gpu:HELIOS_MI455X", "gpu:HELIOS_MI450X"}
                     else "2026-12-06"

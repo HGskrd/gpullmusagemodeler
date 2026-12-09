@@ -518,6 +518,21 @@ ASR_WER_LANGUAGE_SOURCES["nvidia-nemotron-3.5-transcribe-30b-a4b"] = {
 
 # Keep new release protocols distinct from older English/French aggregates.
 
+_COHERE2_OPEN_ASR = "en_openasr7_cohere2_20261204"
+ASR_WER_LANGUAGES += (_COHERE2_OPEN_ASR,)
+ASR_WER_LANGUAGE_LABELS[_COHERE2_OPEN_ASR] = "English · Cohere Open ASR (7 public sets)"
+for _key, _wer, _fr, _rev in (
+    ("cohere-transcribe-2.0", 4.39, 2.73, "48365bd792a8542f8a833ee468c261106a9dc80d"),
+    ("cohere-transcribe-2.0-nano", 5.22, 4.31, "5c711e69110b7a9759876fe2e1ad4d831ab7bdc8"),
+):
+    _card = f"https://huggingface.co/CohereLabs/{_key}/blob/{_rev}/README.md"
+    PUBLISHED_ASR_WER[_key] = {_COHERE2_OPEN_ASR: _wer, "fr_fleurs": _fr}
+    ASR_WER_LANGUAGE_SOURCES[_key] = {
+        _COHERE2_OPEN_ASR: f"{_card} · Open ASR Leaderboard v1.18.0, December 4, 2026, "
+        "seven public English short-form sets, publisher BF16 checkpoint evaluation.",
+        "fr_fleurs": f"{_card} · French FLEURS WER, publisher offline evaluation.",
+    }
+
 for _row in RELEASE_ASR_WER_ROWS:
     if _row["metric"] != "WER":
         continue
