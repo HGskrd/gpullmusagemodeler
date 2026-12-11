@@ -3,15 +3,6 @@
    (workload) keeps A and B side by side. Steps 3 and 4 (results) live outside
    #main-content and are full width. #}
 {% set configs = [("A", A, ECON_A)] + ([("B", B, ECON_B)] if B else []) %}
-<div class="study-start">
-  <template id="study-projects">{% for panel,state,ep in configs %}{% for p in state.projects %}<option data-panel="{{ panel }}" value="{{ p.uid }}">{{ p.name }} · {{ p.uid }} ({{ 'audio seconds' if p.workload_kind=='asr' else 'tokens' if p.workload_kind=='llm' else 'input tokens' }})</option>{% endfor %}{% endfor %}</template>
-  <span>Start with</span> <a href="#step-hardware">Hardware</a> <a href="#model-start">A model</a> <a href="#step-workload">A workload</a>
-  {% for panel,state,ep in configs %}
-    {% set p = ep.p %}
-    {% set quality = p.projects|selectattr('quality_floor_blocked_for_project')|list|length + p.projects|selectattr('slo_blocked_for_project')|list|length %}
-    <span><b>{{ panel }}</b> {% if not p.projects %}Add demand{% elif not p.models %}Assign models{% else %}{% for unit,v in p.volumes_by_unit.items() %}{{ (100*v.served/v.demand if v.demand else 0)|round(1) }}% of {{ unit }} local{{ ', ' if not loop.last }}{% endfor %} · {{ p.total_gpus_used }}/{{ p.total_gpus }} GPUs{% if quality %} · {{ quality }} below quality or success targets{% endif %}{% endif %}</span>
-  {% endfor %}
-</div>
 {% macro step_head(n, anchor, title) %}
 <div class="step-head" id="{{ anchor }}">
   <span class="step-n">{{ n }}</span><span class="step-title">{{ title }}</span>

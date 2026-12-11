@@ -2,13 +2,11 @@
 
 from flask import Blueprint, abort, current_app, g, jsonify, render_template, request
 
-from data import GPUS
-from data.hardware_picker import purchasable_gpu_keys
 from engine.economics import (
     compute_revenue_projection,
     current_cloud_pricing_revision,
 )
-from engine.planning import GOALS, report
+from engine.planning import report
 from planner_service import deserialize_scenario
 from presentation.econ import compute_swap_recs, econ_payload
 from presentation.history import history
@@ -107,18 +105,6 @@ def variant(slug: str):
     return render_template(f"econ/{slug}.html", **_context(slug))
 
 
-@econ_bp.get("/study")
-def study_form():
-    choices = sorted(purchasable_gpu_keys(), key=lambda k: GPUS[k].name)
-    return render_template(
-        "econ/study.html",
-        goals=GOALS,
-        hardware=choices,
-        gpus=GPUS,
-        has_b=_scoped_state("B") is not None,
-    )
-
-
 @econ_bp.post("/study")
 def study_report():
     raw = request.get_json()
@@ -151,6 +137,20 @@ def study_report():
     result["scenario"] = serialize_scenario(state, None)
     result["history"] = history(state, None)
     result["panel"] = panel
+    # Keep export indices stable while showing the strongest alternatives first.
+    ranked = sorted(
+        enumerate(result["plans"][1:], 1),
+        key=lambda pair: (
+            pair[1]["label"] != result["best"],
+            not pair[1]["eligible"],
+            not pair[1]["frontier"],
+            -pair[1]["coverage"],
+        ),
+    )
+
     return jsonify(
-        result=result, html=render_template("econ/study_result.html", r=result, c=result["current"])
+        result=result,
+        html=render_template(
+            "econ/study_result.html", r=result, c=result["current"], ranked=ranked
+        ),
     )

@@ -1,32 +1,52 @@
-{% macro n(x) %}{{ '%.2f'|format(x) if x is not none else '—' }}{% endmacro %}
-{% macro usd(x) %}{{ '$%.2f'|format(x) if x is not none else 'Unknown' }}{% endmacro %}
-{% macro pct(x) %}{{ '%.1f'|format(100*x) }}%{% endmacro %}
-{% set fixes={'Quality floor':'Evaluate a stronger model','Success rate':'Check task evaluations','Context':'Route to a longer context','Latency':'Try faster hardware or lower latency overhead','Capacity':'Add capacity or schedule batch work','Capability':'Choose a compatible model','Memory or format':'Check precision and VRAM','Missing deployment':'Assign a model','Native limits or streaming':'Check sequence or streaming support','Price or capacity':'Review prices and saturation'} %}
-<div class="study-actions"><h2>Config {{ r.panel }} · {{ pct(c.coverage) }} local coverage</h2>
-<button data-save="study">Save study</button><button data-save="probes">Probe definitions</button></div>
-<p>Mean local share across active workloads, giving each equal weight. {{ usd(c.cost) }}/day including {{ usd(c.api) }} in cloud usage. {% if c.cost is none %}Supply missing rates before comparing costs.{% endif %}</p>
-<p class="T">{% if c.calibrated is not none %}{{ pct(c.calibrated) }} of local text attempts use a measured rate. {{ c.matched }} of {{ r.options.records|length }} submitted measurements matched. {% endif %}Other rates and latency are analytical estimates.</p>
-<p id="study-delta"></p>
-<div class="study-table"><table><thead><tr><th>Workload · ID</th><th>Daily demand</th><th>Local</th><th>Local requests</th><th>Cloud</th><th>Lost</th><th>Quality gap¹</th><th>Unserved locally</th></tr></thead>
-<tbody>{% for w in c.rows %}<tr><th>{{ w.name }} · {{ w.uid }}</th><td>{{ w.demand|fmt_num }} {{ w.unit }}</td>
-<td>{% if w.demand %}<meter value="{{ w.served/w.demand }}" max="1"></meter> {{ pct(w.served/w.demand) }}{% else %}—{% endif %}</td>
-<td>{{ pct(w.local_requests/w.requests) if w.requests and w.unit == 'tokens' else '—' }}</td>
-<td>{{ w.cloud|fmt_num }}</td><td>{{ w.lost|fmt_num }}</td><td>{{ '%+.3f'|format(w.gap) if w.gap is not none else '—' }}</td>
-<td>{% for why,v in w.reasons.items() %}<div>{{ why }} · {{ pct(v/w.demand) }} <a href="{{ '#step-workload' if why=='Price or capacity' else '#step-hardware' if why=='Capacity' else '#model-start' }}">{{ fixes.get(why,'Review assignment') }}</a></div>{% else %}—{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
-<p class="T">¹ Best capability-compatible local quality minus the required floor. Negative values fail the floor. Local request share counts requests, while local volume includes their lengths. Input and output presets are treated as independent.</p>
-{% if r.sensitivity %}<p>Local coverage with adjusted quality {% for s in r.sensitivity %} · {{ '%+.2f'|format(s.shift) }} gives {{ pct(s.coverage) }}{% endfor %}</p>{% endif %}
-<h3>{{ 'Best eligible candidate · ' ~ r.best if r.best else 'No candidate meets all limits' }}</h3>
-{% if r.plans|length>1 %}<div id="study-frontier" role="img" aria-label="Daily cost and local coverage of priced candidates, listed below"></div>{% endif %}
-<div class="study-table"><table><thead><tr><th>Candidate</th><th>Local</th><th>Cloud</th><th>$/day</th><th>kWh/day</th><th>LLM quality</th><th>Response (s)</th><th>Constraints</th><th>Scenario</th></tr></thead>
-{% for p in r.plans %}<tr {% if p.label==r.best %}class="study-best"{% endif %}><th><details><summary>{{ p.label }}</summary>{% if p.losses %}<b>Less local work</b><br>{{ p.losses|join(', ') }}<br>{% endif %}{% for g in p.fleet %}{{ g.count }} × {{ g.gpu_type }}<br>{% endfor %}{% for am in p.allocation %}{{ am.model_key }} · {{ am.prec }} · TP{{ am.tp }} PP{{ am.pp }} DP{{ am.dp }}<br>{% endfor %}</details></th>
-<td>{{ pct(p.coverage) }}</td><td>{{ pct(p.cloud) }}</td><td>{{ n(p.cost) }}</td><td>{{ n(p.kwh) }}</td><td>{{ n(p.quality) }}</td><td>{{ n(p.latency) }}</td><td>{{ 'Frontier' if p.frontier else 'Eligible' if p.eligible else p.excluded }}</td><td><button data-plan="{{ loop.index0 }}">Export</button></td></tr>{% endfor %}</table></div>
-<p class="T">Minimum mean coverage is {{ pct(r.minimum) }}. Frontier plans offer the lowest cost for their coverage, with ties allowed. Search is bounded. Expand a name for assignments. Export a candidate to import it in the calculator. Response time and quality average locally served text requests only.</p>
-<h3>Daily economics · current configuration</h3>
-<div class="study-ledger">{% for title,x in [('Local expenditure',c.local),('Cloud expenditure',c.api),('Avoided API spend',c.avoided),('Net savings vs API',c.savings),('Local business value',c.business),('Lost opportunity',c.opportunity),('Ownership cost',c.owned),('Rental quote',c.rental),('Upfront purchase',c.capex)] %}<div>{{ title }}<strong>{{ usd(x) }}</strong></div>{% endfor %}</div>
-<p class="T">Avoided spend uses the selected gateway even with fallback off. Business value and lost opportunity use willingness to pay. {% if c.partial %}Some served work has no comparable API price. Avoided spend is partial.{% elif c.payback %}{% if c.break_even is not none %}Ownership breaks even against the API at about {{ pct(c.break_even) }} of this served load under linear scaling. {% endif %}Simple purchase payback at this load is {{ n(c.payback) }} days against equivalent API use after operating costs.{% else %}No positive payback estimate.{% endif %} {% if r.complete_systems %}Complete systems include {{ r.complete_systems|join(', ') }}.{% endif %}</p>
-{% if c.trace %}<p>Ten-minute FIFO stress test · {{ n(c.trace.p95_s) }} s p95 backlog delay · {{ n(c.trace.dropped) }} dropped of {{ n(c.trace.arrivals) }} offered. One-second fluid steps, synthetic bursts, busiest served text shape only.</p>
-{% if c.trace.mixed %}{% set mix=c.trace.mixed %}<p>Mixed workload on deployment {{ mix.device }} · {{ mix.shapes }} traffic classes · {{ n(mix.p95_s) }} s p95 interactive backlog. Of {{ n(mix.offered) }} service seconds offered, {{ n(mix.served) }} completed, {{ n(mix.pending) }} remain queued and {{ n(mix.dropped) }} exceeded the wait limit. Batch traffic uses spare capacity.</p>{% endif %}{% endif %}
-<details><summary>Text capacity and calibration · {{ c.probes|length }} operating points</summary>
-<p>Top 20 by local attempts. Estimates use the fastest qualifying batch before queueing. Measured values only replace throughput. Downloads include all points.</p>
-<div class="study-table"><table><tr><th>Model</th><th>In / out</th><th>Batch</th><th>First token (ms)</th><th>tok/s/user</th><th>Peak RPS</th><th>Target RPS</th><th>Operating RPS</th><th>Measured RPS</th></tr>
-{% for p in c.probes[:20] %}<tr><th>{{ p.model }} · {{ p.gpu }}</th><td>{{ p.input }} / {{ p.output }}</td><td>{{ p.batch }}</td><td>{{ n(p.ttft_ms) }}</td><td>{{ n(p.tokens_s) }}</td><td>{{ n(p.peak) }}</td><td>{{ n(p.rps) }}</td><td>{{ n(p.operating) }}</td><td>{% if p.fit %}{{ p.fit.n }} runs · {{ n(p.fit.low) }}–{{ n(p.fit.high) }}{% if p.fit.holdouts %} · holdout median error {{ pct(p.fit.raw_error) }} → {{ pct(p.fit.fitted_error) }}{% endif %}{% else %}Uncalibrated{% endif %}</td></tr>{% endfor %}</table></div></details>
+{% macro pct(v) %}{{ '%.1f'|format(100*v) }}%{% endmacro %}
+{% macro usd(v) %}{{ '$%.2f'|format(v) if v is not none else '—' }}{% endmacro %}
+{% macro option(i,p) %}
+{% set delta = (p.coverage-c.coverage)*100 %}
+{% set label=p.label|replace('Current fleet · balanced','Reassign for value')|replace('Current fleet · coverage','Reassign for coverage')|replace('Current fleet · quality','Reassign for quality')|replace('Retune · ','Switch to ') %}
+<details class="alt-row{{ ' alt-current' if not i }}{{ ' alt-best' if p.label==r.best }}">
+  <summary class="alt-grid">
+    <span class="alt-name" title="{{ label }}">{{ label }}{% if p.label==r.best %} <b>Best</b>{% endif %}</span>
+    <span class="alt-scale" aria-hidden="true">
+      <i style="width:{{ 100*p.coverage }}%"></i>
+      <i class="{{ 'alt-loss' if delta<0 else 'alt-gain' }}" style="left:{{ 100*[p.coverage,c.coverage]|min }}%;width:{{ delta|abs }}%"></i>
+      <i class="alt-mark" style="left:{{ 100*c.coverage }}%"></i>
+    </span>
+    <span class="M">{{ pct(p.coverage) }}</span>
+    <span class="M {{ 'good' if delta>0.05 else 'bad' if delta< -0.05 }}" title="Change in percentage points">{{ '%+.1f'|format(delta) if i else '—' }}</span>
+    <span class="M">{{ usd(p.cost) }}</span>
+  </summary>
+  <div class="alt-inspect">
+    {% if p.excluded %}<p>Excluded · {{ p.excluded }}</p>{% endif %}
+    {% for am in p.allocation %}
+    <div><b>{{ am.model_key }}</b> · {{ am.gpu_count }}× {{ am.hardware }} · {{ am.prec|upper }} · TP{{ am.tp }} PP{{ am.pp }} DP{{ am.dp }}</div>
+    {% endfor %}
+    <div>Local {{ usd(p.local) }} · Cloud {{ usd(p.api) }} per day{% if p.latency is not none %} · {{ '%.2f'|format(p.latency) }} s mean text response{% endif %}{% if p.kwh is not none %} · {{ '%.1f'|format(p.kwh) }} kWh/day{% endif %}</div>
+    {% if p.losses %}<div class="alt-warning">Less work served locally · {{ p.losses|join(', ') }}</div>{% endif %}
+    {% if i %}<button type="button" class="ghost sm" data-plan="{{ i }}">Export this setup</button>{% endif %}
+  </div>
+</details>
+{% endmacro %}
+{% if r.panel=='Archive' %}<div class="alt-archive"><span></span> <button class="ghost sm" type="button" data-action="retry">Back to live</button></div>{% endif %}
+<div class="alt-grid alt-head"><span>Configuration</span><span>Local share</span><span>Served</span><span title="Percentage points vs current">Δ pp</span><span>Cost/day</span></div>
+{{ option(0,r.plans[0]) }}
+{% for i,p in ranked[:3] %}{{ option(i,p) }}{% else %}<p class="T">No additional configuration served this workload.</p>{% endfor %}
+{% if ranked|length>3 %}<details class="alt-extra"><summary>Show {{ ranked|length-3 }} more</summary>{% for i,p in ranked[3:] %}{{ option(i,p) }}{% endfor %}</details>{% endif %}
+<p class="T uc-foot">Each use case counts equally. Bars show local coverage across request sizes. The tick marks the current setup. Cost includes GPU and cloud spend.</p>
+<details class="alt-extra"><summary>Current workload breakdown</summary>
+{% for w in c.rows if w.demand %}
+  <div class="alt-work">
+    <span title="{{ w.name }}">{{ w.name }}</span>
+    <span class="uc-bar"><i class="fate-seg served" style="width:{{ 100*w.served/w.demand }}%"></i><i class="fate-seg spilled" style="width:{{ 100*w.cloud/w.demand }}%"></i><i class="fate-seg destroyed" style="width:{{ 100*w.lost/w.demand }}%"></i></span>
+    <span class="M">{{ pct(w.served/w.demand) }}</span>
+    <span title="{{ w.reasons|join(', ') }}">{{ (w.reasons|dictsort(by='value',reverse=true)|first)[0] if w.reasons else 'All local' }}</span>
+  </div>
+{% endfor %}
+</details>
+<details class="alt-extra"><summary>Cost and assumptions</summary>
+<div class="alt-inspect">
+<div>Local business value {{ usd(c.business) }}/day · Lost opportunity {{ usd(c.opportunity) }}/day</div>
+<div>Avoided API spend {{ usd(c.avoided) }}/day{{ ' (partial pricing)' if c.partial }} · Net savings {{ usd(c.savings) }}/day</div>
+<p>Estimates use {{ pct(r.options.util) }} of modeled capacity. Each request size gets its own batch and context check. Best means {{ 'highest local coverage at the lowest tie-breaking cost' if r.options.goal=='coverage' else 'the saved objective' }} among eligible options tested. Expand a row to check trade-offs.</p>
+{% if c.calibrated is not none %}<p>{{ pct(c.calibrated) }} of local text attempts use a measured throughput rate.</p>{% endif %}
+<button type="button" class="ghost sm" data-action="probes">Export probe definitions</button>
+</div></details>

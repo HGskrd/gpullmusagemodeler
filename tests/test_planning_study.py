@@ -148,7 +148,9 @@ def test_candidates_are_detached_and_reproducible():
 
 def test_archive_replay_keeps_project_links_without_replacing_live_session():
     client = create_test_app().test_client()
-    assert client.get("/econ/study").status_code == 200
+    page = client.get("/").text
+    assert 'data-tab="alternatives"' in page
+    assert "planning-study" not in page and "study-form" not in page
     live = client.get("/scenario/export").get_json()
     assert live["history"]["engine"]
     s = portfolio()
@@ -242,3 +244,20 @@ def test_external_run_counters_are_distinct_from_predicted_rates():
     assert evidence["fits"]["point"]["factor"] == pytest.approx(0.18)
     with pytest.raises(ValueError):
         collect([p], [dict(run, id="wrong")])
+
+
+def test_alternatives_use_existing_workload_and_keep_export_indices():
+    client = create_test_app().test_client()
+    scenario = serialize_scenario(portfolio(), None)
+    response = client.post("/econ/study", json={"archive": scenario, "util": 1, "search": True})
+    assert response.status_code == 200
+    data = response.get_json()
+    html = data["html"]
+    assert "<form" not in html and "<input" not in html
+    assert "Current workload breakdown" in html
+    assert html.count('class="alt-mark"') == len(data["result"]["plans"])
+    for i, plan in enumerate(data["result"]["plans"][1:], 1):
+        assert f'data-plan="{i}"' in html
+        assert f'title="{plan["label"].replace("Retune · ", "Switch to ")}"' in html or plan[
+            "label"
+        ].startswith("Current fleet")

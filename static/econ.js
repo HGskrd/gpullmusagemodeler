@@ -213,6 +213,9 @@
       });
       tabs.querySelectorAll('.econ-tab-panel').forEach(function (panel) {
         panel.hidden = panel.dataset.tab !== selectedTab;
+        if (!panel.hidden && selectedTab === "alternatives") {
+          panel.dispatchEvent(new Event("alternatives-visible", {bubbles:true}));
+        }
       });
       // Charts in a freshly revealed panel need a resize to pick up real width.
       tabs.querySelectorAll('.econ-tab-panel:not([hidden]) .econ-chart[data-inited]').forEach(function (el) {

@@ -1,9 +1,17 @@
-# Decision analysis
+# Comparing alternatives
 
-Open **Decision analysis** above Hardware and models. Choose a panel, set
-constraints and run. The study is a detached copy. Editing a study never
-replaces a live configuration. The regular calculator stays available for
-fast estimates at average request lengths.
+In Step 4, open **Show economics → Alternatives**. Each visible panel
+uses its own hardware, models, use cases, pricing and cloud settings. The
+comparison uses full modeled capacity and ranks by mean local coverage.
+The first row shows your setup. A tick marks that baseline on every bar.
+Green shows extra coverage and amber shows coverage lost. Expand an option
+to see the assignments, costs and any workloads losing local service.
+Open **Current workload breakdown** to inspect individual use cases.
+
+The controls for calibration, pipeline connections, ownership scenarios,
+burst traces, alternative objectives, budgets and timing limits are available
+through POST `/econ/study` and saved study files. The calculator does not
+require these inputs. Examples below describe these optional settings.
 
 ## Reading the results
 
@@ -38,7 +46,7 @@ fast estimates at average request lengths.
 
 ## Comparing plans
 
-Select a goal and optionally an alternate hardware type and quantity.
+An API study may set `goal`, `gpu` and `count` for alternative hardware.
 Candidate generation starts from the current assignments and the planner's
 balanced, coverage and quality selections on each candidate fleet. It also
 tests retuning, coordinated precision changes for eligible text deployments,
@@ -53,12 +61,12 @@ costs. Quality and latency objectives use served text requests only. Look
 at workloads losing service in each candidate before making a decision.
 Frontier points have no eligible alternative at least as good in cost and
 coverage and strictly better in one. This bounded search cannot certify a
-global optimum or guarantee resilience. Force local processing to prohibit
+global optimum or guarantee resilience. Disable cloud fallback to prohibit
 cloud routing. Region eligibility follows the configured cloud policy.
 
-Candidate **Export** downloads one calculator panel as a scenario. Import
+**Export this setup** downloads one calculator panel as a scenario. Import
 it to examine assignments. To preserve study-only controls, pipeline,
-calibration, original results and assumptions, use **Save study**. Reopening
+calibration, original results and assumptions, use **Save comparison**. **Open saved**
 recalculates the saved input on the current catalog and shows the previous
 and current cost and coverage, plus revision changes. The next ordinary run
 uses the live calculator. The standard A/B export also includes a quick
@@ -90,7 +98,9 @@ workload mix. Re-run demand scenarios to test saturation.
 
 ## Pipelines and bursts
 
-Add each stage as a normal workload, then connect it in the pipeline editor.
+For a custom study, add each stage as a normal workload. Set `chain` to an
+ordered list such as `[{"uid":1},{"uid":2,"ratio":4}]` with the project IDs
+from the exported scenario.
 For example, use audio seconds for transcription, 4 summary workload tokens
 per completed audio second, then 0.2 indexing input tokens per completed
 summary workload token. These ratios are examples. Supply observed ratios
@@ -112,7 +122,7 @@ scheduler, cache eviction model or measured tail-latency guarantee.
 
 ## Calibration
 
-Download **Probe definitions** for actual operating points. Match hardware,
+Choose **Cost and assumptions → Export probe definitions** for actual operating points. Match hardware,
 topology, checkpoint, precision, backend, cache settings, prefix reuse,
 batch and lengths. Run a separately provisioned runtime after warm-up.
 Use the [benchmark specification](calibration-benchmark.md) for experiments
@@ -131,8 +141,7 @@ from the repository root with the project environment active.
 python -m engine.evidence planner-probes.json measured.jsonl > calibration.json
 ```
 
-Load the output under Research. Raw arrays with measured rps are also
-accepted. Use distinct run IDs and one software and checkpoint revision
+Pass the output’s `records` array as `records` in the study request. Use distinct run IDs and one software and checkpoint revision
 per probe. Reserve independent runs with holdout set to true. Median
 absolute relative error is reported before and after fitting. With at least
 three training observations, their median replaces the target throughput
@@ -141,7 +150,9 @@ verify compatibility with the actual runtime and review holdout error.
 No fitted rate transfers across unmatched probes. Latency, memory, other
 models and quality remain estimates. Records travel with saved studies.
 
-The scoped POST /econ/study endpoint accepts the same settings as JSON.
+The scoped POST /econ/study endpoint accepts JSON. To reproduce the live
+comparison, send `{"panel":"A","search":true,"util":1}`. The response’s
+`result` object can be opened as a saved comparison.
 Use the normal tab header. The optional archive field holds a single
 scenario. Detailed studies allow 1,000 project/model pairs, 32 linked
 stages and 2,000 measurements within request size limits.

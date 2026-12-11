@@ -41,10 +41,6 @@
 {% include "partials/assumptions_bar.html" %}
 <input id="scenarioImportInput" type="file" accept="application/json,.json" hidden onchange="importScenario(this)" />
 
-<details class="study" id="planning-study">
-  <summary>Decision analysis <span class="T">Request sizes, latency targets, ownership and alternatives</span></summary>
-  <div id="study-content"></div>
-</details>
 <div id="main-content" tabindex="-1" aria-label="Planner configuration" {% if needs_tab_sync|default(false) %}inert aria-busy="true"{% endif %}>
   {% block content %}{% endblock %}
 </div>
