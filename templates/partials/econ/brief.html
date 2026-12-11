@@ -10,7 +10,7 @@
       No demand routed yet
     {% elif p.mixed_workload_units %}
       {{ (p.value_capture_rate * 100)|round(0)|int }}% of demand value is served on your GPUs: {{ p.value_served_day|fmt_money }}/day
-    {% elif lost <= 0 %}
+    {% elif f.served_pct >= 99.999999 %}
       All demand is served on your GPUs: {{ p.value_served_day|fmt_money }}/day of equivalent value
     {% else %}
       {{ f.served_pct|round(0)|int }}% of demand is served on your GPUs. {{ lost|fmt_money }}/day {{ 'goes to cloud or is lost' if state.cloud_enabled else 'is lost (no cloud)' }}.
@@ -117,7 +117,7 @@
       <div class="ov-group-head"><i class="sw o-served"></i><strong>Waiting demand close to unlocking</strong><span class="T">slightly cheaper internal price unlocks it</span></div>
       {% for row in near_unlock %}
       {% if loop.index == 4 %}<details class="ov-more"><summary>+{{ near_unlock|length - 3 }} more</summary>{% endif %}
-      <div class="ov-row"><span>{{ row.name }}</span><span class="T">{{ row.cheapest_effective_pm|fmt_price_pm }}/M now, needs ≤ {{ row.unlock_price_per_m|fmt_price_pm }}/M</span><span class="fig">{{ row.latent_jobs_day|fmt_num }} tok/day</span></div>
+      <div class="ov-row"><span>{{ row.name }}</span><span class="T">{{ row.cheapest_effective_pm|fmt_price_pm }}/M now, needs ≤ {{ row.unlock_price_per_m|fmt_price_pm }}/M</span><span class="fig">{{ row.latent_jobs_day|fmt_num }} {{ row.workload_unit|default('tokens') }}/day</span></div>
       {% if loop.last and loop.length > 3 %}</details>{% endif %}
       {% endfor %}
     </div>
@@ -133,24 +133,25 @@
     <p>No use case carries demand yet. Add use cases with demand above zero in the calculator and this brief will describe the routed market.</p>
   {% else %}
   <p>
-    The platform sees <span class="fig">{{ f.total_tokens|fmt_num }} {{ p.workload_unit }}/day</span> of active demand
+    {% if not p.mixed_workload_units %}    The platform sees <span class="fig">{{ f.total_tokens|fmt_num }} {{ p.workload_unit }}/day</span> of active demand
     ({{ p.baseline_tokens_day|fmt_num }} baseline + {{ p.latent_active_tokens_day|fmt_num }} activated latent demand)
     across <span class="fig">{{ p.projects|length }}</span> use case{{ 's' if p.projects|length != 1 }}.
-    Priced at the cheapest compatible cloud substitute, that demand is worth
+{% endif %}
+    Equivalent value uses the cheapest qualifying API when fallback is enabled and available.
+    Otherwise it uses the workload’s willingness to pay. The daily total is
     <span class="fig">{{ opp|fmt_money }}/day</span> in equivalent value.
   </p>
   <p>
     Of that, <span class="fig good">{{ p.value_served_day|fmt_money }}/day</span>
-    ({{ (p.value_capture_rate * 100)|round(0)|int }}% of opportunity, {{ f.served_tokens|fmt_num }} {{ p.workload_unit }})
+    ({{ (p.value_capture_rate * 100)|round(0)|int }}% of opportunity{% if not p.mixed_workload_units %}, {{ f.served_tokens|fmt_num }} {{ p.workload_unit }}{% endif %})
     is served on your GPUs.
     {% if p.value_cloud_day > 0 %}
     <span class="fig warn">{{ p.value_cloud_day|fmt_money }}/day</span> goes to cloud
-    ({{ f.spilled_pct|round(0)|int }}% sent because capacity is saturated,
-    {{ f.leaked_pct|round(0)|int }}% because no compatible or affordable model is deployed).
+    {% if not p.mixed_workload_units %}({{ f.spilled_pct|round(0)|int }}% sent because capacity is saturated,
+    {{ f.leaked_pct|round(0)|int }}% because no compatible or affordable model is deployed).{% endif %}
     {% endif %}
     {% if p.value_destroyed_day > 0 %}
-    <span class="fig bad">{{ p.value_destroyed_day|fmt_money }}/day</span> is lost: even the cloud
-    reference is above what these workloads are willing to pay, so the work is not done.
+    <span class="fig bad">{{ p.value_destroyed_day|fmt_money }}/day</span> is lost because no available route served the work.
     {% endif %}
   </p>
   {% endif %}
@@ -180,9 +181,9 @@
   {% endif %}
 
   <div class="b-foot">
-    Method: demand is routed highest-WTP-first to the cheapest tier-compatible deployed model at or below
-    min(WTP, cloud reference). Value figures are equivalent value priced at the cloud substitute, not booked revenue.
-    Internal cost allocates GPU-day TCO; idle pool GPUs count toward cost but not toward served-token tariffs.
+    Interactive workloads take priority over batch work. Within each group, higher willingness to pay goes first.
+    {% if state.price_driven_demand %}The cheaper of the price ceiling and any eligible cloud reference caps local pricing.{% endif %}
+    Equivalent value is an estimate. GPU costs include idle devices. Decision analysis separates API savings and business value.
   </div>
   </details>
 </div>

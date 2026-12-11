@@ -8,15 +8,18 @@
     <div class="k-val good">{{ p.value_served_day|fmt_money }}</div>
     <div class="k-sub">{% if p.cost_day > 0 %}margin {{ p.margin_day|fmt_money }}/day{% else %}costs not included{% endif %}</div>
   </div>
+  {% if p.mixed_workload_units %}
+  {% for unit,v in p.volumes_by_unit.items() %}<div class="kpi"><div class="k-label">{{ unit }}/day</div><div class="k-val">{{ v.served|fmt_num }}</div><div class="k-sub">served locally of {{ v.demand|fmt_num }}</div></div>{% endfor %}
+  {% else %}
   <div class="kpi">
     <div class="k-label">Active demand</div>
     <div class="k-val">{{ f.total_tokens|fmt_num }}</div>
-    <div class="k-sub">tokens/day routed</div>
+    <div class="k-sub">{{ p.workload_unit }}/day routed</div>
   </div>
   <div class="kpi">
     <div class="k-label">Served internally</div>
     <div class="k-val {{ 'good' if f.served_pct >= 75 else '' }}">{{ f.served_pct|round(0)|int }}%</div>
-    <div class="k-sub">{{ f.served_tokens|fmt_num }} tok on your GPUs</div>
+    <div class="k-sub">{{ f.served_tokens|fmt_num }} {{ p.workload_unit }} on your GPUs</div>
   </div>
   <div class="kpi">
     <div class="k-label">Cloud spend lost / day</div>
@@ -26,9 +29,9 @@
   <div class="kpi">
     <div class="k-label">Destroyed</div>
     <div class="k-val {{ 'bad' if f.destroyed_pct >= 10 else ('warn' if f.destroyed_pct > 0 else '') }}">{{ f.destroyed_pct|round(0)|int }}%</div>
-    <div class="k-sub">{{ f.destroyed_tokens|fmt_num }} tok shelved</div>
+    <div class="k-sub">{{ f.destroyed_tokens|fmt_num }} {{ p.workload_unit }} shelved</div>
   </div>
-</div>
+{% endif %}</div>
 
 <h2 class="section-heading">{{ variants|length }} ways to look at this projection</h2>
 <div class="variant-grid">

@@ -344,7 +344,13 @@ def test_mixed_workload_volume_is_grouped_and_has_no_combined_unit_price():
     html = response.get_data(as_text=True)
     assert 'aria-label="Demand by unit"' in html
     assert "audio seconds/day" in html
-    assert "mixed accounting work units/day" in html
+    assert "tokens/day" in html
+    assert "mixed accounting work units/day" not in html
+    for route in ("/econ/", "/econ/flow"):
+        view = client.get(route, headers=headers)
+        assert view.status_code == 200
+        assert "audio seconds/day" in view.text and "tokens/day" in view.text
+        assert "mixed accounting work units/day" not in view.text
     assert "NaN" not in html
 
 

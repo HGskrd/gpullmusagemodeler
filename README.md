@@ -1,5 +1,7 @@
 # GPU/LLM Usage Modeler
 
+Open **Decision analysis** for distribution-aware routing, constrained fleet comparisons, ownership costs, connected workloads, calibration and saved studies. See the [decision analysis guide](docs/decision-analysis.md).
+
 The [11 November audit ledger](docs/catalog-audit-2026-11-11.md) records capacity
 and billing corrections, five local models, eight hosted choices and exact artifacts.
 The [27 October release ledger](docs/model-releases-2026-10-27.md) records the prior

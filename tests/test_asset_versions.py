@@ -34,7 +34,16 @@ def test_rendered_planner_uses_versions_of_the_served_assets():
     client = create_test_app().test_client()
     html = client.get("/").text
     urls = re.findall(r'(?:href|src)="(/static/[^"?]+\.(?:css|js)\?v=[0-9a-f]+)"', html)
-    assert len(urls) == 6
+    assert {urlsplit(url).path for url in urls} == {
+        "/static/style.css",
+        "/static/econ.css",
+        "/static/study.css",
+        "/static/vendor/echarts.min.js",
+        "/static/vendor/htmx.min.js",
+        "/static/study.js",
+        "/static/app.js",
+        "/static/econ.js",
+    }
     for url in urls:
         response = client.get(url)
         assert response.status_code == 200

@@ -3,12 +3,13 @@
 <div class="econ-card">
   <h2>Deployed models</h2>
   <p class="econ-card-sub">
-    Each card shows capacity pressure (demand placed ÷ daily capacity), the internal tariff,
-    and what the model is actually doing. Saturated models spill; idle models meet no use case's gates.
+    Each card shows the share of deployment time booked, the internal tariff,
+    and what the model is actually doing. Capacity is a reference for one request shape. Actual work varies by project.
   </p>
   {% if p.models %}
   <div class="fleet-grid">
     {% for m in p.models %}
+    {% set unit = 'audio seconds' if m.model.is_asr_model else 'input tokens' if m.model.is_embedding_model or m.model.is_decision_model else 'tokens' %}
     {% set cap_pct = (m.utilization * 100) | round(1) %}
     <div class="fleet-card">
       <div class="fc-head">
@@ -22,12 +23,12 @@
         </span>
       </div>
 
-      <div class="meter" title="Demand placed: {{ m.served_tokens|fmt_num }} of {{ m.daily_tokens_cap|fmt_num }} tokens/day capacity">
+      <div class="meter" title="Demand placed: {{ m.served_tokens|fmt_num }} of {{ m.daily_tokens_cap|fmt_num }} {{ unit }}/day reference capacity">
         <div class="{{ 'm-fill-warn' if m.status == 'SATURATED' else ('m-fill-idle' if m.status == 'IDLE' else 'm-fill-ok') }}" style="width:{{ [cap_pct, 100] | min }}%;"></div>
       </div>
       <div class="meter-label">
         <span>{{ cap_pct|round(0)|int }}% utilized</span>
-        <span>{{ m.served_tokens|fmt_num }} / {{ m.daily_tokens_cap|fmt_num if m.runnable else '—' }} tok/day</span>
+        <span>{{ m.served_tokens|fmt_num }} / {{ m.daily_tokens_cap|fmt_num if m.runnable else '—' }} {{ unit }}/day</span>
       </div>
 
       <div class="fc-stats" style="margin-top:8px;">

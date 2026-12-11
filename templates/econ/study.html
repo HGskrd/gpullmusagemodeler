@@ -1,0 +1,48 @@
+{% macro num(k,label,v,min=0,max=10000000000) -%}
+<label>{{ label }}<input type="number" step="any" name="{{ k }}" required value="{{ v }}" min="{{ min }}" max="{{ max }}"></label>
+{%- endmacro %}
+<form id="study-form">
+<div class="study-fields">
+<label>Configuration<select name="panel"><option>A</option><option {% if not has_b %}disabled{% endif %}>B</option></select></label>
+<label>Objective<select name="goal">{% for k,v in goals.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+{{ num('budget','Daily budget ($)',0) }}{{ num('coverage','Minimum local share',0,0,1) }}
+{{ num('ttft','Max first token (ms)',0) }}{{ num('speed','Min tokens/s per user',0) }}{{ num('util','Usable capacity share',0.8,0.01,1) }}
+</div>
+<p class="T">Zero keeps the current local coverage floor for cost, quality, latency, cloud and energy objectives. Other zero limits are open. Shares run from 0 to 1. Latency targets apply to text generation before queueing. Each request size gets its own batch search.</p>
+<div class="study-actions">
+<label><input name="search" type="checkbox" checked> Compare alternatives</label>
+<label><input name="offline" type="checkbox"> Require local processing</label>
+<label><input name="sensitivity" type="checkbox"> Test quality assumptions ±0.03</label>
+</div>
+<details><summary>Advanced · fleet, timing and demand</summary>
+<div class="study-fields">
+<label>Alternative hardware<select name="gpu"><option value="">Current hardware types</option>{% for k in hardware %}<option value="{{ k }}">{{ gpus[k].name }}</option>{% endfor %}</select></label>
+{{ num('count','Alternative GPU count',8,1,1024) }}{{ num('growth','Demand multiplier',1,0.01,100) }}{{ num('api_factor','API bill multiplier',1,0.01,100) }}
+{{ num('burst','10-second burst factor',3,1,6) }}{{ num('wait','Maximum queue (s)',1,0,600) }}
+</div>
+<label><input type="checkbox" name="simulate"> Simulate ten minutes of bursts on the busiest text request size</label>
+<p class="T">The bill multiplier changes cost after routing. A different hardware type creates a replacement fleet, rounded to whole purchase units.</p>
+</details>
+<details><summary>Ownership · compare purchase, hourly costs and cloud</summary>
+<label><input name="owned" type="checkbox"> Replace configured hourly rates with ownership costs</label>
+<div class="study-fields">
+{{ num('hosts','Extra host & network ($)',0) }}{{ num('life','Useful life (years)',4,1,30) }}{{ num('residual','Residual fraction',0.1,0,1) }}{{ num('finance','Annual financing rate',0.05,0,1) }}{{ num('support','Annual support rate',0.03,0,1) }}{{ num('electricity','Electricity ($/kWh)',0.15) }}{{ num('pue','Facility PUE',1.3,1,5) }}{{ num('idle','Idle share of TDP',0.2,0,1) }}{{ num('spares','Spare fleet fraction',0,0,5) }}{{ num('rent','Rental quote ($/GPU·h)',0) }}
+</div>
+<label>Acquisition quotes per physical GPU, JSON<input name="quotes" placeholder='{"H100":24000}'></label>
+<p class="T">For complete systems divide the system price by its device count and exclude included hosts. Idle spares increase cost and power only. Energy uses GPU TDP and PUE. Add other equipment costs separately.</p>
+</details>
+<details id="study-pipeline"><summary>Pipeline · connect workloads</summary>
+<div class="study-actions"><label>Next stage<select id="study-stage"></select></label><label>Output units per upstream unit<input type="number" step="any" min="0" value="1" id="study-ratio"></label><button type="button" id="stage-add">Add stage</button><button type="button" id="stage-clear">Clear stages</button></div>
+<ol id="stage-list"></ol>
+<label>Pipeline in execution order, JSON<input name="chain" placeholder='[{"uid":1},{"uid":2,"ratio":4}]'></label>
+<p class="T">Use IDs from the results below. Each ratio specifies downstream demand units per completed upstream unit, including cloud completions. Stages run first and replace downstream volume.</p>
+</details>
+<details><summary>Research · evaluation and benchmark evidence</summary>
+<label>Evaluated local quality by project ID/model key, JSON<input name="quality" placeholder='{"1/mi7":0.74}'></label>
+<label>Load benchmark records <input id="study-records" type="file" accept=".json"></label>
+<label>Measurements, JSON array<textarea name="records" rows="3" placeholder='[{"id":"probe ID","rps":4.3,"run":"1","driver":"version","runtime":"version","checkpoint":"revision","holdout":false}]'></textarea></label>
+<p class="T">Download probe definitions after running. Three matching training runs replace the rate with their median. Holdouts only measure prediction error. Keep inputs free of sensitive data.</p>
+</details>
+<div class="study-actions"><button class="acc" type="submit">Run analysis</button><label>Recalculate saved study <input type="file" id="study-open" accept=".json"></label><span id="study-status" role="status"></span></div>
+</form>
+<div id="study-output"></div>

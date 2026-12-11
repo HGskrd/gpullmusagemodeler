@@ -289,7 +289,11 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                 f"{fmt_money(rec['margin_gain_day'])}/day margin, "
                 f"{fmt_money(rec['cloud_reduced_day'])}/day cloud avoided, "
                 f"{fmt_money(rec['destroyed_reduced_day'])}/day destroyed demand recovered, "
-                f"+{fmt_num(rec['served_gain_tokens'])} tok/day served"
+                + (
+                    "see individual workloads"
+                    if p["mixed_workload_units"]
+                    else f"+{fmt_num(rec['served_gain_tokens'])} {'tok' if p['workload_unit'] == 'tokens' else p['workload_unit']}/day served"
+                )
             )
 
     if p["models"]:

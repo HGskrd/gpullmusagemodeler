@@ -13,7 +13,7 @@
   <div>
     <div class="kn-k">Cloud spend / day</div>
     <div class="kn-v {{ 'kn-warn' if p.value_cloud_day > 0 }}">{{ p.value_cloud_day|fmt_money }}</div>
-    <div class="kn-s">{{ f.spilled_pct|round(0)|int }}% out of capacity · {{ f.leaked_pct|round(0)|int }}% wrong model</div>
+    <div class="kn-s">{% if p.mixed_workload_units %}See individual workloads{% else %}{{ f.spilled_pct|round(0)|int }}% out of capacity · {{ f.leaked_pct|round(0)|int }}% wrong model{% endif %}</div>
   </div>
   {% else %}
   <div>
@@ -25,7 +25,7 @@
   <div>
     <div class="kn-k">Lost / day</div>
     <div class="kn-v {{ 'kn-bad' if f.destroyed_pct >= 10 else ('kn-warn' if f.destroyed_pct > 0) }}">{{ p.value_destroyed_day|fmt_money }}</div>
-    <div class="kn-s">{{ f.destroyed_pct|round(0)|int }}% of {{ unit }}{% if not cloud_on %} · unserved demand is lost{% endif %}</div>
+    <div class="kn-s">{% if p.mixed_workload_units %}Across workloads{% else %}{{ f.destroyed_pct|round(0)|int }}% of {{ unit }}{% endif %}{% if not cloud_on %} · unserved demand is lost{% endif %}</div>
   </div>
   <div>
     <div class="kn-k">GPU cost / day</div>

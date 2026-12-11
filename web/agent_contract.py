@@ -192,12 +192,38 @@ PANEL = obj(
         },
     }
 )
+# Optional browser snapshot metadata. Never used as calculation inputs.
+HISTORICAL_PANEL = obj(
+    {
+        "volumes": {
+            "type": "object",
+            "additionalProperties": obj(
+                {"demand": {"type": "number"}, "served": {"type": "number"}}
+            ),
+        },
+        "cost": {"type": ["number", "null"]},
+        "cloud": {"type": "number"},
+        "margin": {"type": ["number", "null"]},
+        "models": array(obj({"key": {"type": "string"}, "rps": {"type": "number"}}), 256),
+    }
+)
+HISTORY = obj(
+    {
+        "engine": {"type": "string"},
+        "catalog": {"type": "string"},
+        "pricing": {"type": "array", "items": {"type": "string"}},
+        "saved": {"type": "string"},
+        "A": HISTORICAL_PANEL,
+        "B": {"anyOf": [HISTORICAL_PANEL, {"type": "null"}]},
+    }
+)
 SCENARIO = obj(
     {
         "type": {"const": "gpullm-scenario"},
         "version": {"enum": [1, 2], "type": "integer"},
         "panel_a": PANEL,
         "panel_b": {"anyOf": [PANEL, {"type": "null"}]},
+        "history": HISTORY,
     },
     ("type", "version", "panel_a"),
 )

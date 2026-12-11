@@ -14,6 +14,7 @@ from flask import (
 from planner_service import (
     deserialize_scenario,
 )
+from presentation.history import history
 from scenarios import (
     serialize_scenario,
 )
@@ -153,6 +154,7 @@ def scenario_export():
     state_a, state_b = get_state(_scope_id()), get_compare_state(_scope_id())
     record_event("scenario_export", state_a, state_b)
     payload = serialize_scenario(state_a, state_b)
+    payload["history"] = history(state_a, state_b)
     body = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
     response = make_response(body)
     response.headers["Content-Type"] = "application/json; charset=utf-8"

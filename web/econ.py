@@ -1,12 +1,18 @@
 """Economics routes: the standalone /econ/ explorations and the swaps panel."""
 
-from flask import Blueprint, abort, current_app, g, render_template, request
+from flask import Blueprint, abort, current_app, g, jsonify, render_template, request
 
+from data import GPUS
+from data.hardware_picker import purchasable_gpu_keys
 from engine.economics import (
     compute_revenue_projection,
     current_cloud_pricing_revision,
 )
+from engine.planning import GOALS, report
+from planner_service import deserialize_scenario
 from presentation.econ import compute_swap_recs, econ_payload
+from presentation.history import history
+from scenarios import serialize_scenario, validate_import_payload
 from web.cache import FingerprintCache, scenario_fingerprint
 from web.session_store import (
     get_compare_state,
@@ -89,6 +95,7 @@ def swaps():
         gpu_recs=p["recommendations"],
         view=request.args.get("view", "table"),
         panel=panel,
+        unit=p["workload_unit"] if not p["mixed_workload_units"] else None,
         cloud_on=bool(getattr(state, "cloud_enabled", True)),
     )
 
@@ -98,3 +105,52 @@ def variant(slug: str):
     if slug not in VARIANTS:
         abort(404)
     return render_template(f"econ/{slug}.html", **_context(slug))
+
+
+@econ_bp.get("/study")
+def study_form():
+    choices = sorted(purchasable_gpu_keys(), key=lambda k: GPUS[k].name)
+    return render_template(
+        "econ/study.html",
+        goals=GOALS,
+        hardware=choices,
+        gpus=GPUS,
+        has_b=_scoped_state("B") is not None,
+    )
+
+
+@econ_bp.post("/study")
+def study_report():
+    raw = request.get_json()
+    if not isinstance(raw, dict):
+        raise ValueError("Expected planning settings.")
+    panel = raw.get("panel", "A")
+    if panel not in ("A", "B"):
+        raise ValueError("Select a panel.")
+    state = _scoped_state(panel)
+    if "archive" in raw:
+        archive = raw["archive"]
+        validate_import_payload(archive)
+        state, _ = deserialize_scenario(archive)
+        # Archived work is detached. Restore project ids referenced by the pipeline
+        # and evaluations, without introducing those ids into the live session.
+        original = archive["panel_a"]["projects"]
+        ids = [item.get("uid") for item in original]
+        if (
+            len(ids) != len(state.projects)
+            or any(type(i) is not int for i in ids)
+            or len(set(ids)) != len(ids)
+        ):
+            raise ValueError("Invalid archived project identities.")
+        for project, uid in zip(state.projects, ids):
+            project.uid = uid
+        panel = "Archive"
+    if state is None:
+        raise ValueError("Panel unavailable.")
+    result = report(state, raw)
+    result["scenario"] = serialize_scenario(state, None)
+    result["history"] = history(state, None)
+    result["panel"] = panel
+    return jsonify(
+        result=result, html=render_template("econ/study_result.html", r=result, c=result["current"])
+    )

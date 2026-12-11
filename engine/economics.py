@@ -46,7 +46,6 @@ from data import (
     effective_quality,
     model_domain_anchor,
     model_profile_quality,
-    model_profile_success_rate,
     normalize_quality_domain,
     normalize_quality_weights,
     quality_weights_label,
@@ -517,7 +516,7 @@ def classify_demand(context: _ProjectionContext) -> _ProjectionContext:
     return replace(context, projects_sorted=tuple(projects_sorted))
 
 
-def allocate_capacity(context: _ProjectionContext) -> _ProjectionContext:
+def allocate_capacity(context: _ProjectionContext, study=None) -> _ProjectionContext:
     """Route useful project demand through compatible affordable capacity."""
     state = context.state
     profile = context.profile
@@ -538,7 +537,7 @@ def allocate_capacity(context: _ProjectionContext) -> _ProjectionContext:
         )
         required_caps = frozenset(getattr(p, "requires", frozenset()) or frozenset())
         project_prefix_hit_rate = min(max(float(getattr(p, "prefix_hit_rate", 0.0)), 0.0), 1.0)
-        project_profile = _project_workload_profile(p, profile)
+        project_profile = study.profile(p) if study else _project_workload_profile(p, profile)
         project_profile["streaming_required"] = p.workload_kind == "asr" and not p.batch_eligible
         cloud_info, cloud_pm = _cloud_price_per_m_in_preset(
             difficulty,
@@ -550,6 +549,7 @@ def allocate_capacity(context: _ProjectionContext) -> _ProjectionContext:
             required_caps,
             quality_domain,
         )
+        reference_pm = cloud_pm if cloud_info and p.workload_kind == "llm" else None
         if not getattr(state, "cloud_enabled", True):
             # No cloud fallback: every use case behaves as if no cloud model qualified.
             cloud_info, cloud_pm = None, 0.0
@@ -575,8 +575,8 @@ def allocate_capacity(context: _ProjectionContext) -> _ProjectionContext:
         for me in supply:
             if model_workload_kind(me["model"]) != p.workload_kind:
                 continue
-            if not me["runnable"]:
-                continue
+            # The portfolio mean can exceed context even when this project fits.
+            # Only the project-specific capacity probe can rule it out.
             runnable_seen = True
             if p.workload_kind == "decision" and not supports_task(me["model"], p.task_primitive):
                 continue
@@ -584,12 +584,12 @@ def allocate_capacity(context: _ProjectionContext) -> _ProjectionContext:
                 continue
             capability_compatible_seen = True
             project_quality = model_profile_quality(me["model"], quality_weights, quality_domain)
+            if study:
+                project_quality = study.quality(p, me, project_quality)
             if p.workload_kind == "llm" and project_quality + 1e-9 < quality_floor:
                 continue
             floor_compatible_seen = True
-            sr = model_profile_success_rate(
-                me["model"], difficulty, quality_weights, quality_domain
-            )
+            sr = success_rate(project_quality, difficulty)
             if p.workload_kind != "llm":
                 # Capacity only: do not infer accuracy or retry rates from LLM quality.
                 sr = 1.0
@@ -605,16 +605,27 @@ def allocate_capacity(context: _ProjectionContext) -> _ProjectionContext:
             # Full-load daily tokens for this use case's request shape; hours are booked
             # against it below. The internal price spreads GPU cost over the tokens that
             # can be sold given when this use case's demand arrives.
-            shape_daily_cap, shape_peak_rps = _deployment_capacity_for_profile(
-                state,
-                me["am"],
-                me["gpu"],
-                project_profile,
-                1.0,
-                project_prefix_hit_rate,
+            shape_daily_cap, shape_peak_rps = (
+                study.capacity(p, me, project_profile)
+                if study
+                else _deployment_capacity_for_profile(
+                    state,
+                    me["am"],
+                    me["gpu"],
+                    project_profile,
+                    1.0,
+                    project_prefix_hit_rate,
+                )
             )
             if shape_daily_cap <= 0:
                 continue
+            if not me["runnable"]:
+                me.update(
+                    runnable=True,
+                    daily_tokens_cap=shape_daily_cap,
+                    peak_rps=shape_peak_rps,
+                    internal_pm=me["gpu_cost_day"] * 1e6 * project_peak_factor / shape_daily_cap,
+                )
             shape_internal_pm = me["gpu_cost_day"] * 1e6 * project_peak_factor / shape_daily_cap
             project_tpt = tokens_per_task(
                 me["model"],
@@ -877,6 +888,9 @@ def allocate_capacity(context: _ProjectionContext) -> _ProjectionContext:
                 for me, useful_t, actual_t, sr in per_model_served
             ],
         }
+        if study:
+            routed[p.uid]["reference_pm"] = reference_pm
+            study.record(p, routed[p.uid])
     project_rows = [routed[p.uid] for p in projects if p.uid in routed]
     return replace(
         context,
@@ -1164,8 +1178,6 @@ def _marginal_model_swap_recommendations(
             continue
         seen.add(key)
         current = am.model
-        if current.is_decision_model:
-            continue
         current_kind = _model_kind_for_swap(current)
         pool = _swap_candidate_shortlist(current, state, current_kind, per_slot_cap)
         current_portfolio_quality, quality_mix, current_anchor_share = _portfolio_domain_quality(
@@ -1668,8 +1680,6 @@ def _marginal_gpu_recommendations(
     seen: set[tuple[int, int]] = set()
     rows: list[dict] = []
     for am, gpu in _iter_resolved_models(state):
-        if am.model.is_decision_model or getattr(am.model, "embedding_profile", None) is not None:
-            continue
         key = (am.uid, am.gpu_uid)
         if key in seen:
             continue

@@ -19,7 +19,7 @@
     {% endfor %}
     {% for rec in grows %}
     <span class="mt-ic grow" aria-hidden="true">+</span>
-    <span class="mt-t" title="Add {{ rec.added_gpus }} {{ rec.gpu_name }} to {{ rec.model_name }} · purchase {{ rec.purchased_gpus }} GPUs · {{ rec.new_gpu_count }} GPUs assigned · +{{ rec.served_gain_tokens|fmt_num }} tok/day served">+{{ rec.added_gpus }} assigned (buy {{ rec.purchased_gpus }}) → <b>{{ rec.model_name|short_model_name }}</b> <span class="T">{{ rec.new_gpu_count }} GPUs</span></span>
+    <span class="mt-t" title="Add {{ rec.added_gpus }} {{ rec.gpu_name }} to {{ rec.model_name }} · purchase {{ rec.purchased_gpus }} GPUs · {{ rec.new_gpu_count }} GPUs assigned{% if unit %} · +{{ rec.served_gain_tokens|fmt_num }} {{ unit }}/day served{% endif %}">+{{ rec.added_gpus }} assigned (buy {{ rec.purchased_gpus }}) → <b>{{ rec.model_name|short_model_name }}</b> <span class="T">{{ rec.new_gpu_count }} GPUs</span></span>
     <span class="r {{ 'good' if rec.margin_gain_day > 0 else 'bad' }}">{{ '+' if rec.margin_gain_day > 0 }}{{ rec.margin_gain_day|fmt_money }}</span>
     {% if cloud_on %}<span class="r">{{ rec.cloud_reduced_day|fmt_money if rec.cloud_reduced_day >= 1 else '—' }}</span>{% endif %}
     <span class="r">{{ rec.destroyed_reduced_day|fmt_money if rec.destroyed_reduced_day >= 1 else '—' }}</span>
@@ -43,7 +43,7 @@
     <span class="fig good">{{ rec.margin_gain_day|fmt_money }}/day</span> margin gain,
     <span class="fig">{{ rec.cloud_reduced_day|fmt_money }}/day</span> of cloud spend avoided, and
     <span class="fig">{{ rec.destroyed_reduced_day|fmt_money }}/day</span> of destroyed work recovered
-    (+{{ rec.served_gain_tokens|fmt_num }} tokens/day served).
+    {% if unit %}(+{{ rec.served_gain_tokens|fmt_num }} {{ unit }}/day served){% endif %}.
   </div>
   {% elif gpu_recs %}
   {% set rec = gpu_recs[0] %}
@@ -53,7 +53,7 @@
     modeled <span class="fig good">{{ rec.margin_gain_day|fmt_money }}/day</span> margin gain,
     <span class="fig">{{ rec.cloud_reduced_day|fmt_money }}/day</span> of cloud spend avoided, and
     <span class="fig">{{ rec.destroyed_reduced_day|fmt_money }}/day</span> of destroyed work recovered
-    (+{{ rec.served_gain_tokens|fmt_num }} tokens/day served).
+    {% if unit %}(+{{ rec.served_gain_tokens|fmt_num }} {{ unit }}/day served){% endif %}.
   </div>
   {% endif %}
 
@@ -98,7 +98,7 @@
     <div class="table-scroll" tabindex="0" style="margin-top:8px;" id="swap-{{ panel }}-Arrows">
     <table class="projection-table">
       <thead>
-        <tr><th>Swap</th><th>On</th><th>Portfolio fit</th><th>Margin / day</th><th>Cloud spend / day</th><th>Destroyed / day</th><th>Served tok / day</th></tr>
+        <tr><th>Swap</th><th>On</th><th>Portfolio fit</th><th>Margin / day</th><th>Cloud spend / day</th><th>Destroyed / day</th>{% if unit %}<th>Served {{ unit }} / day</th>{% endif %}</tr>
       </thead>
       <tbody>
         {% for rec in swap_recs[:3] %}
@@ -109,7 +109,7 @@
           <td>{{ rec.margin_before_day|fmt_money }} → <span class="{{ 'good' if rec.margin_after_day > rec.margin_before_day else ('bad' if rec.margin_after_day < rec.margin_before_day else '') }}">{{ rec.margin_after_day|fmt_money }}</span></td>
           <td>{{ rec.cloud_before_day|fmt_money }} → <span class="{{ 'good' if rec.cloud_after_day < rec.cloud_before_day else ('bad' if rec.cloud_after_day > rec.cloud_before_day else '') }}">{{ rec.cloud_after_day|fmt_money }}</span></td>
           <td>{{ rec.destroyed_before_day|fmt_money }} → <span class="{{ 'good' if rec.destroyed_after_day < rec.destroyed_before_day else ('bad' if rec.destroyed_after_day > rec.destroyed_before_day else '') }}">{{ rec.destroyed_after_day|fmt_money }}</span></td>
-          <td>{{ rec.served_before_tokens|fmt_num }} → <span class="{{ 'good' if rec.served_after_tokens > rec.served_before_tokens else '' }}">{{ rec.served_after_tokens|fmt_num }}</span></td>
+{% if unit %}          <td>{{ rec.served_before_tokens|fmt_num }} → <span class="{{ 'good' if rec.served_after_tokens > rec.served_before_tokens else '' }}">{{ rec.served_after_tokens|fmt_num }}</span></td>{% endif %}
         </tr>
         {% endfor %}
       </tbody>
@@ -119,7 +119,7 @@
     <div class="table-scroll" tabindex="0" style="margin-top:8px;" id="swap-{{ panel }}-Delta" hidden>
     <table class="projection-table">
       <thead>
-        <tr><th>Swap</th><th>On</th><th>Portfolio fit</th><th>Margin / day</th><th>Cloud spend / day</th><th>Destroyed / day</th><th>Served tok / day</th></tr>
+        <tr><th>Swap</th><th>On</th><th>Portfolio fit</th><th>Margin / day</th><th>Cloud spend / day</th><th>Destroyed / day</th>{% if unit %}<th>Served {{ unit }} / day</th>{% endif %}</tr>
       </thead>
       <tbody>
         {% for rec in swap_recs[:3] %}
@@ -131,7 +131,7 @@
           <td class="{{ 'good' if rec.margin_gain_day > 0 else ('bad' if rec.margin_gain_day < 0 else 'muted') }}">{{ ('+' if rec.margin_gain_day > 0 else '') ~ rec.margin_gain_day|fmt_money }}</td>
           <td class="{{ 'good' if rec.cloud_reduced_day > 0 else 'muted' }}">{% if rec.cloud_reduced_day > 0 %}−{{ rec.cloud_reduced_day|fmt_money }}{% else %}±$0{% endif %}</td>
           <td class="{{ 'good' if rec.destroyed_reduced_day > 0 else 'muted' }}">{% if rec.destroyed_reduced_day > 0 %}−{{ rec.destroyed_reduced_day|fmt_money }}{% else %}±$0{% endif %}</td>
-          <td class="{{ 'good' if rec.served_gain_tokens > 0 else 'muted' }}">{% if rec.served_gain_tokens > 0 %}+{{ rec.served_gain_tokens|fmt_num }}{% else %}±0{% endif %}</td>
+{% if unit %}          <td class="{{ 'good' if rec.served_gain_tokens > 0 else 'muted' }}">{% if rec.served_gain_tokens > 0 %}+{{ rec.served_gain_tokens|fmt_num }}{% else %}±0{% endif %}</td>{% endif %}
         </tr>
         {% endfor %}
       </tbody>

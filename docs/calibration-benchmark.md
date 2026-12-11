@@ -1,9 +1,11 @@
 # Calibration benchmark specification
 
+For the implemented operating-point measurement workflow, see [Decision analysis](decision-analysis.md#calibration). The broader efficiency fitting plan below remains a proposal.
+
 Status: proposal, written 2026-10-20; code references refreshed 2026-11-10.
 References use module and symbol names so edits do not invalidate them.
-Nothing here has been measured yet. Every planner number today comes from
-the hand-set priors in `state.PlannerState`, so it is a closed-form
+The repository ships no measured calibration runs. Default efficiency estimates come from
+the hand-set priors in `state.PlannerState`. Each default result is a closed-form
 estimate, not a benchmark result (AGENTS.md, "Catalog and planner correctness").
 
 This document specifies:

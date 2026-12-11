@@ -9,7 +9,7 @@
     </div>
     <div class="view-toggle" data-toggle="bridge" role="group" aria-label="Bridge units">
       <button type="button" class="on" data-view="money">$</button>
-      <button type="button" data-view="tokens">Tokens</button>
+      {% if not p.mixed_workload_units %}<button type="button" data-view="tokens">{{ p.workload_unit|capitalize }}</button>{% endif %}
     </div>
   </div>
   {% if opp > 0 %}
@@ -22,7 +22,7 @@
 {% if p.projects %}
 <div class="econ-card">
   <h2>Demand outcome by use case</h2>
-  <p class="econ-card-sub">Each use case's tokens split by fate — 100% stacked.</p>
+  <p class="econ-card-sub">Each use case’s demand split by fate — 100% stacked.</p>
   <div class="chart-box econ-chart" data-chart="stack" style="height:{{ 90 + p.projects|length * 34 }}px;"></div>
 </div>
 {% endif %}

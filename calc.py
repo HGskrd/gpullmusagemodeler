@@ -275,6 +275,8 @@ class DataResult:
     rps: float
     tps: int
     prefill_frac: float
+    ttft_ms: float = 0.0
+    step_ms: float = 0.0
 
 
 @dataclass
@@ -2482,6 +2484,8 @@ def compute_data(
         rps=round(rps * 100) / 100,
         tps=round(rps * (in_len + out_len)),
         prefill_frac=pf.service_time / total_time if total_time > 0 else 0.0,
+        ttft_ms=pf.service_time * 1000,
+        step_ms=dec.step_ms,
     )
 
 

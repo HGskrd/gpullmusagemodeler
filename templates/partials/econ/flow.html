@@ -1,6 +1,6 @@
 {% set native = state.projects|rejectattr("workload_kind", "equalto", "llm")|list %}
 {% set unit = "work units" if native else "tokens" %}
-{% set p = ep.p %}
+{% set p = ep.p %}{% set unit = p.workload_unit %}
 {% set f = ep.f %}
 {% set margin = ep.margin %}
 {% set opp = p.value_opportunity_day %}
@@ -17,7 +17,9 @@
 </div>
 {% endif %}
 
-{% if f.total_tokens > 0 %}
+{% if p.mixed_workload_units %}
+<div class="econ-card"><h2>Local work by unit</h2>{% for unit,v in p.volumes_by_unit.items() %}<p>{{ v.served|fmt_num }} of {{ v.demand|fmt_num }} {{ unit }}/day</p>{% endfor %}</div>
+{% elif f.total_tokens > 0 %}
 <div class="econ-card">
   <h2>{{ "Workload flow — accounting units" if native else "Token flow — the same day in tokens" }}</h2>
   <p class="econ-card-sub">
