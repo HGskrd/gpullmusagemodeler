@@ -40,7 +40,7 @@ from web.config import (
     _env_bool,
     _env_positive_int,
 )
-from web.econ import econ_bp
+from web.econ import econ_bp, register_studies
 from web.middleware import (
     register_middleware,
 )
@@ -138,6 +138,7 @@ def create_app(config: dict | None = None) -> Flask:
     application.add_template_filter(short_model_name)
     application.add_template_filter(math.log10, "log10")
     application.add_template_filter(log2int)
+    register_studies(application)
     return application
 
 

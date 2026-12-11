@@ -526,7 +526,7 @@ def allocate_capacity(context: _ProjectionContext, study=None) -> _ProjectionCon
     projects_sorted = context.projects_sorted
     supply = [dict(model_supply) for model_supply in context.supply]
     routed: dict[int, dict] = {}
-    for p in projects_sorted:
+    for p in study.buckets(projects_sorted, supply) if study else projects_sorted:
         difficulty = float(getattr(p, "difficulty", 0.5))
         slo = float(getattr(p, "min_success_rate", 0.85))
         quality_floor = float(getattr(p, "quality_floor", 0.0))
@@ -539,7 +539,7 @@ def allocate_capacity(context: _ProjectionContext, study=None) -> _ProjectionCon
         project_prefix_hit_rate = min(max(float(getattr(p, "prefix_hit_rate", 0.0)), 0.0), 1.0)
         project_profile = study.profile(p) if study else _project_workload_profile(p, profile)
         project_profile["streaming_required"] = p.workload_kind == "asr" and not p.batch_eligible
-        cloud_info, cloud_pm = _cloud_price_per_m_in_preset(
+        pricing_args = (
             difficulty,
             slo,
             quality_floor,
@@ -549,6 +549,10 @@ def allocate_capacity(context: _ProjectionContext, study=None) -> _ProjectionCon
             required_caps,
             quality_domain,
         )
+        if study:
+            cloud_info, cloud_pm = study.tariff(_cloud_price_per_m_in_preset, *pricing_args)
+        else:
+            cloud_info, cloud_pm = _cloud_price_per_m_in_preset(*pricing_args)
         reference_pm = cloud_pm if cloud_info and p.workload_kind == "llm" else None
         if not getattr(state, "cloud_enabled", True):
             # No cloud fallback: every use case behaves as if no cloud model qualified.
@@ -583,9 +587,11 @@ def allocate_capacity(context: _ProjectionContext, study=None) -> _ProjectionCon
             if not (required_caps <= me["model"].capabilities):
                 continue
             capability_compatible_seen = True
-            project_quality = model_profile_quality(me["model"], quality_weights, quality_domain)
-            if study:
-                project_quality = study.quality(p, me, project_quality)
+            project_quality = (
+                study.quality(p, me, quality_weights, quality_domain)
+                if study
+                else model_profile_quality(me["model"], quality_weights, quality_domain)
+            )
             if p.workload_kind == "llm" and project_quality + 1e-9 < quality_floor:
                 continue
             floor_compatible_seen = True
@@ -760,6 +766,32 @@ def allocate_capacity(context: _ProjectionContext, study=None) -> _ProjectionCon
         # when cloud is blocked there's no substitute, so use WTP as the realized value.
         value_basis = wtp if cloud_blocked else cloud_pm
         # useful_t is completed work; retry cost and capacity were already charged.
+        if study:
+            # Studies aggregate by parent workload. Avoid materializing the full
+            # UI/quality evidence payload for every request-size bucket.
+            study.record(
+                p,
+                dict(
+                    tokens_day=total,
+                    served=served,
+                    spilled=spilled,
+                    leaked=leaked,
+                    destroyed=destroyed,
+                    reference_pm=reference_pm,
+                    value_spilled=spilled / 1e6 * value_basis,
+                    value_leaked=leaked / 1e6 * value_basis,
+                    has_compatible=bool(candidates),
+                    cap_blocked_for_project=runnable_seen and not capability_compatible_seen,
+                    quality_floor_blocked_for_project=capability_compatible_seen
+                    and not floor_compatible_seen,
+                    slo_blocked_for_project=floor_compatible_seen and not slo_compatible_seen,
+                    per_model_served=[
+                        dict(am_uid=m["am_uid"], tokens=t, actual_tokens=actual)
+                        for m, t, actual, _ in per_model_served
+                    ],
+                ),
+            )
+            continue
         value_served = sum(
             (useful_t / 1e6) * value_basis for _, useful_t, _, _sr in per_model_served
         )
@@ -888,9 +920,6 @@ def allocate_capacity(context: _ProjectionContext, study=None) -> _ProjectionCon
                 for me, useful_t, actual_t, sr in per_model_served
             ],
         }
-        if study:
-            routed[p.uid]["reference_pm"] = reference_pm
-            study.record(p, routed[p.uid])
     project_rows = [routed[p.uid] for p in projects if p.uid in routed]
     return replace(
         context,

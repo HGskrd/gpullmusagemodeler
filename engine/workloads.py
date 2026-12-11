@@ -4,16 +4,17 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from copy import copy
-from dataclasses import asdict, replace
+from dataclasses import asdict
 
 from calc import (
     DATA_BATCH_SIZES,
+    DataPhases,
     _batch_axis_sweep,
     compute_data,
     compute_data_capacity,
     spec_runtime_for,
 )
-from data import DIST_PRESETS, INPUT_BUCKETS, OUTPUT_BUCKETS
+from data import DIST_PRESETS, INPUT_BUCKETS, OUTPUT_BUCKETS, model_profile_quality
 from data.use_case_modalities import workload_unit
 from engine.economics import (
     _native_deployment_capacity,
@@ -23,6 +24,8 @@ from engine.economics import (
     classify_demand,
 )
 from engine.evidence import calibration, digest, mixed_trace, queue_trace
+from engine.study_cache import StudyResources
+from state import project_demand_multiplier
 
 
 def shapes(project):
@@ -42,7 +45,7 @@ def shapes(project):
         yield dict(in_len=i, out_len=j, tokens_per_request=i + j), (i + j) * w / mass
 
 
-def probe(state, me, profile, prefix, opt) -> dict | None:
+def probe(state, me, profile, prefix, opt, phases, spec) -> dict | None:
     am, g = me["am"], me["gpu"]
     il, ol = int(profile["in_len"]), int(profile["out_len"])
     pre = (am.prefill_tp, am.prefill_pp, am.prefill_dp)
@@ -57,9 +60,10 @@ def probe(state, me, profile, prefix, opt) -> dict | None:
         prefix,
         state.prefill_efficiency,
         state.decode_efficiency,
-        spec_runtime_for(state, am, am.model),
+        spec,
     )
-    cap = compute_data_capacity(am.model, pre, dec, *args)
+    model = me["model"]
+    cap = compute_data_capacity(model, pre, dec, *args, phases=phases)
     if cap <= 0:
         return None
     peak = best = 0.0
@@ -67,7 +71,7 @@ def probe(state, me, profile, prefix, opt) -> dict | None:
     for bs in _batch_axis_sweep([cap], DATA_BATCH_SIZES):
         if bs > cap:
             continue
-        d = compute_data(am.model, pre, dec, bs, *args)
+        d = compute_data(model, pre, dec, bs, *args, phases=phases)
         if not d or d.rps <= 0:
             continue
         peak = max(peak, d.rps)
@@ -82,7 +86,7 @@ def probe(state, me, profile, prefix, opt) -> dict | None:
             )
     if not peak:
         return None
-    config = asdict(am)
+    config = vars(am).copy()
     for k in ("uid", "gpu_uid"):
         config.pop(k)
     point.update(
@@ -120,7 +124,13 @@ class WorkloadStudy:
             ):
                 raise ValueError("Measurements need a probe id and optional boolean holdout.")
             self.records[record["id"]].append(record)
-        self.cache = cache
+        self.resources: StudyResources = cache["resources"]
+        self.pricing = cache["pricing"]
+        self.phases: dict = cache["phases"]
+        self.quality_cache: dict = {}
+        self.specs: dict = {}
+        self.project_points: dict = {}
+        self.attempts: list = []
         self.parents: dict[int, int] = {}
         self.profiles: dict[int, dict] = {}
         self.totals: dict[int, Counter] = defaultdict(Counter)
@@ -136,15 +146,82 @@ class WorkloadStudy:
         self.previous = {b["uid"]: a["uid"] for a, b in zip(self.chain, self.chain[1:])}
         self.factors: dict[int, float] = {}
 
-    def expand(self, ctx):
-        items = []
+    def buckets(self, projects, supply):
+        """Replay a project only if every deployment starts with identical free hours.
+
+        An edit that changes consumption invalidates dependent later workloads.
+        Replaying attempts in order also preserves floating point summation order.
+        """
+        sequence = 0
+        settings = digest(
+            [
+                [
+                    self.opt[k]
+                    for k in (
+                        "growth",
+                        "util",
+                        "ttft",
+                        "speed",
+                        "shift",
+                        "quality",
+                        "chain",
+                        "records",
+                    )
+                ],
+                self.pricing,
+                self.state.cloud_enabled,
+                self.state.corpo_cloud,
+                self.state.projection_include_latent,
+                self.state.price_driven_demand,
+                [(self.identities[m["am_uid"]], m["gpu_cost_day"]) for m in supply],
+            ]
+        )
+
         ordered = sorted(
-            ctx.projects_sorted,
+            projects,
             key=lambda p: list(self.links).index(p.uid) if p.uid in self.links else len(self.links),
         )
         for parent in ordered:
+            parent_id = parent.uid
+            prior = self.totals.get(self.previous.get(parent_id))
+            before = tuple((tuple(m["remaining_h"]), m["used_fraction"]) for m in supply)
+            key = (
+                settings,
+                digest(
+                    [
+                        # Generated IDs change between tabs. Only linked stages
+                        # and project-specific evaluations refer to them.
+                        vars(parent)
+                        if self.chain or self.opt["quality"]
+                        else dict(vars(parent), uid=0),
+                        project_demand_multiplier(self.state, parent),
+                        prior,
+                    ]
+                ),
+                before,
+            )
+            cached = self.resources.projects.get(key)
+            if cached is not None:
+                totals, reasons, gap, after, points, attempts = cached
+                self.totals[parent_id] = totals
+                self.reasons[parent_id] = reasons
+                if gap is not None:
+                    self.gaps[parent_id] = gap
+                for m, (remaining, busy) in zip(supply, after):
+                    m["remaining_h"] = list(remaining)
+                    m["used_fraction"] = busy
+                for pid, (pt, fit) in points.items():
+                    self.probes[pid] = pt
+                    if fit:
+                        self.fits[pid] = fit
+                for index, pid, n in attempts:
+                    self.charge(supply[index]["am_uid"], pid, parent.batch_eligible, n)
+                continue
+            self.project_points = {}
+            self.attempts = []
             for profile, share in shapes(parent):
-                uid = len(items) + 1
+                sequence += 1
+                uid = sequence
                 self.parents[uid] = parent.uid
                 self.profiles[uid] = dict(**profile, share=share)
                 # Avoid Project.__post_init__ reapplying a whole-project scale or
@@ -153,8 +230,43 @@ class WorkloadStudy:
                 part.uid = uid
                 part.tokens_day *= share * self.opt["growth"]
                 part.latent_jobs_day *= share * self.opt["growth"]
-                items.append(part)
-        return replace(ctx, projects=tuple(items), projects_sorted=tuple(items))
+                yield part
+            after = tuple((tuple(m["remaining_h"]), m["used_fraction"]) for m in supply)
+            self.resources.projects.put(
+                key,
+                (
+                    self.totals[parent_id],
+                    self.reasons[parent_id],
+                    self.gaps.get(parent_id),
+                    after,
+                    self.project_points,
+                    self.attempts,
+                ),
+            )
+
+    def charge(self, uid, pid, batch, n):
+        self.loads[uid, pid] += n
+        self.mix[uid, pid, batch] += n
+
+    def tariff(self, fn, difficulty, slo, floor, profile, prefix, preset, caps, domain):
+        key = (
+            self.pricing,
+            difficulty,
+            slo,
+            floor,
+            tuple(profile.items()),
+            prefix,
+            preset,
+            caps,
+            domain,
+        )
+        memo = self.resources.tariffs
+        result = memo.get(key)
+        if result is None:
+            result = memo.put(
+                key, fn(difficulty, slo, floor, profile, prefix, preset, caps, domain)
+            )
+        return result
 
     def profile(self, p):
         uid = self.parents[p.uid]
@@ -170,10 +282,13 @@ class WorkloadStudy:
             p.latent_jobs_day = 0
         return self.profiles[p.uid]
 
-    def quality(self, p, me, base):
+    def quality(self, p, me, weights, domain):
         uid = self.parents[p.uid]
         key = f"{uid}/{me['model'].key}"
-        q = self.opt["quality"].get(key, base)
+        pair = (uid, me["am_uid"])
+        if pair not in self.quality_cache:
+            self.quality_cache[pair] = model_profile_quality(me["model"], weights, domain)
+        q = self.opt["quality"].get(key, self.quality_cache[pair])
         if p.workload_kind == "llm":
             q = max(0.0, min(1.0, q + self.opt["shift"]))
             self.gaps[uid] = max(self.gaps.get(uid, -1), q - p.quality_floor)
@@ -182,13 +297,15 @@ class WorkloadStudy:
 
     def capacity(self, p, me, profile):
         am = me["am"]
+        memo = self.resources.points
         if p.workload_kind != "llm":
             native_key = (self.identities[am.uid], digest(profile))
-            if native_key not in self.cache:
-                self.cache[native_key] = _native_deployment_capacity(
-                    self.state, am, me["gpu"], profile
+            native = memo.get(native_key)
+            if native is None:
+                native = memo.put(
+                    native_key, _native_deployment_capacity(self.state, am, me["gpu"], profile)
                 )
-            daily, rps = self.cache[native_key]
+            daily, rps = native
             if not daily:
                 self.blocked[p.uid].add("Native limits or streaming")
             return daily * self.opt["util"], rps
@@ -196,10 +313,24 @@ class WorkloadStudy:
         if il + ol > am.model.max_context_tokens:
             self.blocked[p.uid].add("Context")
             return 0.0, 0.0
-        key = (self.identities[am.uid], il, ol, p.prefix_hit_rate)
-        if key not in self.cache:
-            self.cache[key] = probe(self.state, me, profile, p.prefix_hit_rate, self.opt)
-        point = self.cache[key]
+        identity = self.identities[am.uid]
+        key = (identity, il, ol, p.prefix_hit_rate, self.opt["ttft"], self.opt["speed"])
+        point = memo.get(key, False)
+        if point is False:
+            if identity not in self.phases:
+                self.phases[identity] = DataPhases({}, {})
+            point = memo.put(
+                key,
+                probe(
+                    self.state,
+                    me,
+                    profile,
+                    p.prefix_hit_rate,
+                    self.opt,
+                    self.phases[identity],
+                    self.specs[am.uid],
+                ),
+            )
         if not point or not point["rps"]:
             self.blocked[p.uid].add("Latency" if point else "Memory or format")
             return 0.0, 0.0
@@ -208,6 +339,7 @@ class WorkloadStudy:
             self.probes[pid] = point
             self.fits.update(calibration(self.records[pid], {pid: point}))
         fit = self.fits.get(pid)
+        self.project_points[pid] = (point, fit)
         rps = fit["median"] if fit and fit["n"] >= 3 else point["rps"]
         self.used[p.uid, am.uid] = point
         return rps * 86400 * (il + ol) * self.opt["util"], rps
@@ -240,8 +372,8 @@ class WorkloadStudy:
                 n = part["tokens"] / mass
                 t.update(llm=n, quality=n * self.scores[key], latency=n * point["response_s"])
                 attempts = part["actual_tokens"] / mass
-                self.loads[key[1], point["id"]] += attempts
-                self.mix[key[1], point["id"], p.batch_eligible] += attempts
+                self.attempts.append((self.indices[key[1]], point["id"], attempts))
+                self.charge(key[1], point["id"], p.batch_eligible, attempts)
         if demand - local > max(1e-6, demand * 1e-10):
             reason = next(
                 (
@@ -267,14 +399,31 @@ class WorkloadStudy:
 
     def run(self) -> tuple:
         ctx = classify_demand(build_supply(self.state))
-        self.identities = {
-            me["am_uid"]: digest([dict(asdict(me["am"]), uid=0), asdict(me["gpu"])])
-            for me in ctx.supply
-        }
+        self.identities = {}
+        self.indices = {}
+        env = [
+            self.state.mu,
+            self.state.profiled_non_kv_gb,
+            asdict(self.state.prefill_efficiency),
+            asdict(self.state.decode_efficiency),
+        ]
+        for idx, me in enumerate(ctx.supply):
+            am = me["am"]
+            self.indices[am.uid] = idx
+            spec = spec_runtime_for(self.state, am, me["model"])
+            self.specs[am.uid] = spec
+            self.identities[am.uid] = digest(
+                [
+                    env,
+                    dict(asdict(am), uid=0, gpu_uid=0),
+                    asdict(me["gpu"]),
+                    repr(me["model"]),
+                    spec,
+                ]
+            )
         self.loads: Counter = Counter()
         self.mix: Counter = Counter()
-        expanded = self.expand(ctx)
-        result = allocate_capacity(expanded, self)
+        result = allocate_capacity(ctx, self)
         rows = []
         for p in self.state.projects:
             t = self.totals[p.uid]
@@ -290,12 +439,14 @@ class WorkloadStudy:
             )
         busy = {me["am_uid"]: me["used_fraction"] for me in result.supply}
         probes = []
+        volumes: Counter = Counter()
+        for (_, pid), load in self.loads.items():
+            volumes[pid] += load
         for pid, pt in self.probes.items():
             fit = self.fits.get(pid)
             rate = fit["median"] if fit and fit["n"] >= 3 else pt["rps"]
-            loads = [v for (_, key), v in self.loads.items() if key == pid]
             probes.append(
-                dict(**pt, fit=fit, operating=rate * self.opt["util"], requests=sum(loads))
+                dict(**pt, fit=fit, operating=rate * self.opt["util"], requests=volumes[pid])
             )
         probes.sort(key=lambda item: -item["requests"])
         trace = None

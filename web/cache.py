@@ -6,6 +6,8 @@ import hashlib
 import json
 import threading
 from collections import OrderedDict
+from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -106,3 +108,64 @@ def scenario_fingerprint(state: PlannerState) -> str:
     fingerprint = hashlib.sha256(encoded).hexdigest()
     setattr(state, "_scenario_fingerprint_cache", (state.revision, fingerprint))
     return fingerprint
+
+
+class StudyResponses:
+    """Bounded response bytes. Identical concurrent requests share one computation."""
+
+    def __init__(self, budget: int = 16 * 1024 * 1024):
+        self._budget = budget
+        self._size = 0
+        self._lock = threading.Lock()
+        self._ready: OrderedDict[tuple, bytes] = OrderedDict()
+        self._running: dict[tuple, Future[bytes]] = {}
+
+    def discard(self, visitor: str):
+        with self._lock:
+            for key in list(self._ready):
+                if key[0] == visitor:
+                    self._size -= len(self._ready.pop(key))
+            for key in list(self._running):
+                if key[0] == visitor:
+                    del self._running[key]
+
+    def get(self, key: tuple) -> bytes | None:
+        with self._lock:
+            if key not in self._ready:
+                return None
+            self._ready.move_to_end(key)
+            return self._ready[key]
+
+    def compute(self, key: tuple, build: Callable[[], bytes], release: Callable[[], None]) -> bytes:
+        with self._lock:
+            if key in self._ready:
+                self._ready.move_to_end(key)
+                return self._ready[key]
+            future = self._running.get(key)
+            owner = future is None
+            if future is None:
+                future = Future()
+                self._running[key] = future
+        # Register while still holding the visitor lock so deletion can
+        # invalidate even a request that has only just taken its snapshot.
+        if not owner:
+            release()
+            return future.result()
+        try:
+            release()
+            body = build()
+            with self._lock:
+                if self._running.get(key) is future and len(body) <= self._budget:
+                    self._ready[key] = body
+                    self._size += len(body)
+                    while self._size > self._budget:
+                        self._size -= len(self._ready.popitem(last=False)[1])
+            future.set_result(body)
+            return body
+        except BaseException as exc:
+            future.set_exception(exc)
+            raise
+        finally:
+            with self._lock:
+                if self._running.get(key) is future:
+                    del self._running[key]

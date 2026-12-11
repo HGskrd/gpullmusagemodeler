@@ -8,6 +8,19 @@ Green shows extra coverage and amber shows coverage lost. Expand an option
 to see the assignments, costs and any workloads losing local service.
 Open **Current workload breakdown** to inspect individual use cases.
 
+The server calculates the bundled A and B comparisons once at startup and
+includes the ranked rows in matching pages. Exports use the active tab’s IDs.
+After changes, the browser starts preparing results after 500 ms without
+another update, unless the tab is hidden or data saving is enabled. Opening
+Alternatives early can show a preliminary pair while the remaining options
+are evaluated. Only the complete comparison marks a winner and enables exports.
+
+Search uses a detached snapshot. Duplicate and incompatible assignments are
+screened before detailed simulation. The worker reuses request-size timings
+and workload results when the inputs and remaining hourly capacity match.
+A bounded 16 MiB response cache separates visitors, tabs, panels, settings,
+scenario contents and prices. Restarting the process clears these caches.
+
 The controls for calibration, pipeline connections, ownership scenarios,
 burst traces, alternative objectives, budgets and timing limits are available
 through POST `/econ/study` and saved study files. The calculator does not

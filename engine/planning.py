@@ -6,13 +6,16 @@ import copy
 from dataclasses import asdict
 from statistics import mean
 
+import cloud_policy
 from data import GPUS, MODELS
 from data.hardware import GPU_TCO_COMPLETE_SYSTEMS, GPU_TCO_POWER_WATTS_OVERRIDE, GPU_TCO_PRICE_USD
 from data.hardware_picker import purchasable_gpu_keys
 from data.specs import PRECISIONS
+from engine.economics import current_cloud_pricing_revision
 from engine.evidence import digest, number
+from engine.study_cache import StudyResources
 from engine.workloads import WorkloadStudy
-from placement import apply_gpu_expansion, auto_select_models, retune_models
+from placement import _model_serves_project, apply_gpu_expansion, auto_select_models, retune_models
 from state import add_gpu, set_model_prec
 
 GOALS = {
@@ -264,17 +267,23 @@ def candidates(state, o):
             yield f"Expand {am.model_key} · slot {state.models.index(am) + 1}", alt
 
 
-def report(state, raw: dict) -> dict:
-    o = options(raw, state)
-    state = copy.deepcopy(state)
-    if o["offline"]:
-        state.cloud_enabled = False
-    if not state.projects:
-        raise ValueError("Add a workload first.")
-    cache: dict = {}
+def pricing_key():
+    return (
+        current_cloud_pricing_revision(),
+        digest([cloud_policy.effective_catalog(), cloud_policy.corpo_presets()]),
+    )
+
+
+def screened_candidates(state, o, first_pair):
+    """Shortlist by compatible projects, never by a blended context proxy.
+
+    Only impossible or duplicate plans are dropped from the final search.
+    The preliminary pair gets the same complete bucket evaluation as the
+    final comparison. It is not a prediction of which plan will win.
+    """
+    challenger = None
+    best = (-1, 0)
     seen = set()
-    plans = []
-    base: dict = {}
     for label, alt in candidates(state, o):
         sig = digest(
             [
@@ -285,6 +294,38 @@ def report(state, raw: dict) -> dict:
         if sig in seen:
             continue
         seen.add(sig)
+        if label == "Current" or o["quality"] or o["shift"]:
+            yield label, alt
+            continue
+        models = [a.model for a in alt.models if a.gpu_count > 0]
+        matches = (any(_model_serves_project(m, p) for m in models) for p in alt.projects)
+        if not first_pair:
+            if any(matches):
+                yield label, alt
+            continue
+        count = sum(matches)
+        # Prefer fewer separate deployments for a faster first comparison.
+        score = (count, -len(models))
+        if count and score > best:
+            challenger = (label, alt)
+            best = score
+    if challenger is not None:
+        yield challenger
+
+
+def report(
+    state, raw: dict, *, resources: StudyResources | None = None, first_pair: bool = False
+) -> dict:
+    o = options(raw, state)
+    state = copy.deepcopy(state)
+    if o["offline"]:
+        state.cloud_enabled = False
+    if not state.projects:
+        raise ValueError("Add a workload first.")
+    cache: dict = dict(resources=resources or StudyResources(), pricing=pricing_key(), phases={})
+    plans = []
+    base: dict = {}
+    for label, alt in screened_candidates(state, o, first_pair):
         result = evaluate(alt, o, cache)
         if label == "Current":
             base = result

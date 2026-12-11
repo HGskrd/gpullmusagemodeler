@@ -261,3 +261,188 @@ def test_alternatives_use_existing_workload_and_keep_export_indices():
         assert f'title="{plan["label"].replace("Retune · ", "Switch to ")}"' in html or plan[
             "label"
         ].startswith("Current fleet")
+
+
+def test_incremental_replay_preserves_downstream_capacity(monkeypatch):
+    from engine.study_cache import StudyResources
+    from engine.workloads import WorkloadStudy
+
+    state = portfolio()
+    state.projects.append(Project(4, "Later", 0.1, 200000, 1, min_success_rate=0.5))
+    resources = StudyResources()
+    original = WorkloadStudy.record
+    seen = set()
+
+    def record(self, part, row):
+        seen.add(self.parents[part.uid])
+        original(self, part, row)
+
+    monkeypatch.setattr(WorkloadStudy, "record", record)
+    for project, expected in [(None, {3, 4}), (1, {4}), (0, {3, 4}), (None, set())]:
+        if project is not None:
+            state.projects[project].tokens_day *= 2
+        seen.clear()
+        actual = report(state, {}, resources=resources)
+        assert seen == expected
+        assert actual == report(state, {})
+    for settings in ({"ttft": 20}, {"chain": [{"uid": 3}, {"uid": 4}]}, {"simulate": True}):
+        assert report(state, settings, resources=resources) == report(state, settings)
+
+
+def test_progressive_response_cache_and_pricing(monkeypatch):
+    from uuid import uuid4
+
+    import web.econ as econ
+    from web.session_store import replace_scope_states
+
+    client = create_test_app().test_client()
+    visitor = str(uuid4())
+    client.set_cookie("planner_vid", visitor)
+    replace_scope_states(visitor + ":comparison", portfolio(), None)
+    headers = {"X-Tab-ID": "comparison"}
+    payload = dict(panel="A", search=True, util=1)
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(kwargs["first_pair"])
+        return report(*args, **kwargs)
+
+    monkeypatch.setattr(econ, "report", counted)
+
+    def fetch(first=False):
+        response = client.post(
+            "/econ/study", json=payload, headers={**headers, "X-Study-First": str(int(first))}
+        )
+        assert response.status_code == 200
+        return response.get_json()
+
+    preview = fetch(True)
+    assert preview["partial"] and "alt-best" not in preview["html"]
+    complete = fetch()
+    assert complete["result"]["best"]
+    assert fetch(True) == fetch() == complete
+    assert calls == [True, False]
+    monkeypatch.setattr(econ, "pricing_key", lambda: "new prices")
+    fetch()
+    assert calls == [True, False, False]
+
+
+def test_study_does_not_block_same_tab_edits(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from uuid import uuid4
+
+    import web.econ as econ
+    from web.session_store import replace_scope_states
+
+    app = create_test_app()
+    visitor = str(uuid4())
+    client, editor = app.test_client(), app.test_client()
+    for c in (client, editor):
+        c.set_cookie("planner_vid", visitor)
+    headers = {"X-Tab-ID": "concurrent"}
+    s = portfolio()
+    s.cloud_enabled = True
+    replace_scope_states(visitor + ":concurrent", s, None)
+    started, resume = Event(), Event()
+
+    def slow(state, *args, **kwargs):
+        started.set()
+        assert resume.wait(10)
+        return report(state, *args, **kwargs)
+
+    monkeypatch.setattr(econ, "report", slow)
+    with ThreadPoolExecutor(2) as pool:
+        read = pool.submit(client.post, "/econ/study", json={}, headers=headers)
+        try:
+            assert started.wait(5)
+            edit = pool.submit(editor.post, "/cloud/toggle", data={"value": "off"}, headers=headers)
+            assert edit.result(timeout=5).status_code == 200
+        finally:
+            resume.set()
+        before = read.result().get_json()["result"]
+    after = client.post("/econ/study", json={}, headers=headers).get_json()["result"]
+    assert before["scenario"]["panel_a"]["cloud_enabled"]
+    assert not after["scenario"]["panel_a"]["cloud_enabled"]
+
+
+def test_screen_skips_only_duplicates_and_unusable_alternatives(monkeypatch):
+    import engine.planning as planning
+
+    state = portfolio()
+    empty = copy.deepcopy(state)
+    empty.models.clear()
+    viable = copy.deepcopy(state)
+    viable.models[0].prec = "int8"
+    choices = [
+        ("Current", state),
+        ("duplicate", copy.deepcopy(state)),
+        ("empty", empty),
+        ("viable", viable),
+    ]
+    monkeypatch.setattr(planning, "candidates", lambda *_: iter(choices))
+    assert [
+        label
+        for label, _ in planning.screened_candidates(state, planning.options({}, state), False)
+    ] == ["Current", "viable"]
+    actual = report(state, {})
+    monkeypatch.setattr(
+        planning, "screened_candidates", lambda *_: iter([choices[0], *choices[2:]])
+    )
+    assert report(state, {}) == actual
+
+
+def test_default_study_matches_fresh_session_and_exports():
+    from engine.planning import pricing_key
+    from planner_service import create_default_scenario
+    from web.cache import scenario_fingerprint
+    from web.econ import _bind_default, prepare_default_studies
+
+    app = create_test_app()
+    with app.app_context():
+        prepare_default_studies(app)
+    client = app.test_client()
+    page = client.get("/").text
+    assert page.count("data-prepared") == 2
+    assert page.count("alt-best") == 2
+    assert "data-prepared" not in client.post("/cloud/toggle", data={"value": "on"}).text
+    for state in create_default_scenario():
+        template = app.extensions["default_studies"][scenario_fingerprint(state), pricing_key()]
+        expected = report(state, {"search": True, "util": 1})
+        actual = _bind_default(template, state)
+        assert actual["current"] == expected["current"]
+        for result in (actual, expected):
+            for plan in result["plans"]:
+                for am in plan["allocation"]:
+                    assert am["gpu_uid"] in {g["uid"] for g in plan["fleet"]}
+                    am.pop("uid", None)
+        assert actual == expected
+        assert template["current"]["rows"][0]["uid"] != state.projects[0].uid
+
+
+def test_study_response_cache_eviction_failure_and_deletion():
+    from web.cache import StudyResponses
+
+    cache = StudyResponses(budget=4)
+    a, b = ("visitor", "A"), ("visitor", "B")
+
+    def release():
+        pass
+
+    cache.compute(a, lambda: b"aaa", release)
+    cache.compute(b, lambda: b"bb", release)
+    assert cache.get(a) is None
+    assert cache.get(b) == b"bb"
+
+    def failed():
+        raise ValueError("invalid study")
+
+    with pytest.raises(ValueError, match="invalid study"):
+        cache.compute(a, failed, release)
+
+    def deleted_during_search():
+        cache.discard("visitor")
+        return b"aa"
+
+    assert cache.compute(a, deleted_during_search, release) == b"aa"
+    assert cache.get(a) is cache.get(b) is None

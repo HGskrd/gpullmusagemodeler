@@ -2412,6 +2412,93 @@ def compute_embedding_distribution(
     )
 
 
+@dataclass
+class DataPhases:
+    """Scratch space for one fixed deployment, runtime and efficiency configuration."""
+
+    prefill: dict[tuple[int, int, int], Optional[PrefillResult]]
+    decode: dict[tuple[int, int, int], Optional[DecodeResult]]
+
+
+def _data_phases(
+    m: Model,
+    prefill_strat: tuple[int, int, int],
+    decode_strat: tuple[int, int, int],
+    bs: int,
+    in_len: int,
+    out_len: int,
+    g: GPU,
+    mu: float,
+    profiled_non_kv_gb: float,
+    prec: str,
+    prefix_hit_rate: float,
+    prefill_eff: EfficiencyParams,
+    decode_eff: EfficiencyParams,
+    spec: Optional[SpecRuntime],
+    phases: Optional[DataPhases],
+) -> Optional[tuple[PrefillResult, DecodeResult]]:
+    if m.is_decision_model or not context_supported(m, in_len, out_len):
+        return None
+    # One assignment owns one GPU pool and one memory reservation. Independent P/D
+    # layouts would require two explicitly allocated pools; accepting them here would
+    # count the same GPUs and VRAM twice.
+    if prefill_strat != decode_strat:
+        return None
+    prefill_tp, prefill_pp, prefill_dp = prefill_strat
+    decode_tp, decode_pp, decode_dp = decode_strat
+    pf_in = effective_prefill_length(in_len, prefix_hit_rate)
+    key = (bs, in_len, pf_in)
+    if phases is not None and key in phases.prefill:
+        pf = phases.prefill[key]
+    else:
+        pf = compute_prefill(
+            m,
+            prefill_tp,
+            prefill_pp,
+            bs,
+            prefill_dp,
+            pf_in,
+            g,
+            mu,
+            profiled_non_kv_gb,
+            prec,
+            prefill_eff,
+            spec,
+            kv_residency_seq_len=in_len,
+        )
+        if phases is not None:
+            phases.prefill[key] = pf
+    if pf is None:
+        return None
+
+    key = (bs, in_len, out_len)
+    if phases is not None and key in phases.decode:
+        dec = phases.decode[key]
+    else:
+        dec = _compute_decode_core(
+            m,
+            decode_tp,
+            decode_pp,
+            bs,
+            decode_dp,
+            g,
+            mu,
+            profiled_non_kv_gb,
+            prec,
+            in_len,
+            out_len,
+            decode_eff,
+            paged_oh=fixed_paged_oh(in_len + out_len / 2.0, decode_eff),
+            spec=spec,
+        )
+        if phases is not None:
+            phases.decode[key] = dec
+    if dec is None:
+        return None
+
+    return pf, dec
+
+
 def compute_data(
     m: Model,
     prefill_strat: tuple[int, int, int],
@@ -2427,54 +2514,29 @@ def compute_data(
     prefill_eff: EfficiencyParams,
     decode_eff: EfficiencyParams,
     spec: Optional[SpecRuntime] = None,
+    *,
+    phases: Optional[DataPhases] = None,
 ) -> Optional[DataResult]:
-    if m.is_decision_model or not context_supported(m, in_len, out_len):
-        return None
-    # One assignment owns one GPU pool and one memory reservation. Independent P/D
-    # layouts would require two explicitly allocated pools; accepting them here would
-    # count the same GPUs and VRAM twice.
-    if prefill_strat != decode_strat:
-        return None
-    prefill_tp, prefill_pp, prefill_dp = prefill_strat
-    decode_tp, decode_pp, decode_dp = decode_strat
-    pf_in = effective_prefill_length(in_len, prefix_hit_rate)
-    pf = compute_prefill(
+    pair = _data_phases(
         m,
-        prefill_tp,
-        prefill_pp,
+        prefill_strat,
+        decode_strat,
         bs,
-        prefill_dp,
-        pf_in,
-        g,
-        mu,
-        profiled_non_kv_gb,
-        prec,
-        prefill_eff,
-        spec,
-        kv_residency_seq_len=in_len,
-    )
-    if pf is None:
-        return None
-
-    dec = _compute_decode_core(
-        m,
-        decode_tp,
-        decode_pp,
-        bs,
-        decode_dp,
-        g,
-        mu,
-        profiled_non_kv_gb,
-        prec,
         in_len,
         out_len,
+        g,
+        mu,
+        profiled_non_kv_gb,
+        prec,
+        prefix_hit_rate,
+        prefill_eff,
         decode_eff,
-        paged_oh=fixed_paged_oh(in_len + out_len / 2.0, decode_eff),
-        spec=spec,
+        spec,
+        phases,
     )
-    if dec is None:
+    if pair is None:
         return None
-
+    pf, dec = pair
     decode_time = out_len * dec.step_ms / 1000
     interference = min(max(max(prefill_eff.pd_interference, decode_eff.pd_interference), 0.0), 1.0)
     overlap_time = max(pf.service_time, decode_time)
@@ -2503,51 +2565,30 @@ def compute_data_capacity(
     prefill_eff: EfficiencyParams,
     decode_eff: EfficiencyParams,
     spec: Optional[SpecRuntime] = None,
+    *,
+    phases: Optional[DataPhases] = None,
 ) -> int:
-    if m.is_decision_model or not context_supported(m, in_len, out_len):
-        return 0
-    if prefill_strat != decode_strat:
-        return 0
-    prefill_tp, prefill_pp, prefill_dp = prefill_strat
-    decode_tp, decode_pp, decode_dp = decode_strat
-    pf_in = effective_prefill_length(in_len, prefix_hit_rate)
-    pf = compute_prefill(
+    bs = max(prefill_strat[2], 1)
+    pair = _data_phases(
         m,
-        prefill_tp,
-        prefill_pp,
-        max(prefill_dp, 1),
-        prefill_dp,
-        pf_in,
-        g,
-        mu,
-        profiled_non_kv_gb,
-        prec,
-        prefill_eff,
-        spec,
-        kv_residency_seq_len=in_len,
-    )
-    if pf is None:
-        return 0
-
-    dec = _compute_decode_core(
-        m,
-        decode_tp,
-        decode_pp,
-        max(decode_dp, 1),
-        decode_dp,
-        g,
-        mu,
-        profiled_non_kv_gb,
-        prec,
+        prefill_strat,
+        decode_strat,
+        bs,
         in_len,
         out_len,
+        g,
+        mu,
+        profiled_non_kv_gb,
+        prec,
+        prefix_hit_rate,
+        prefill_eff,
         decode_eff,
-        paged_oh=fixed_paged_oh(in_len + out_len / 2.0, decode_eff),
-        spec=spec,
+        spec,
+        phases,
     )
-    if dec is None:
+    if pair is None:
         return 0
-
+    pf, dec = pair
     return min(pf.max_batch, dec.max_slots)
 
 

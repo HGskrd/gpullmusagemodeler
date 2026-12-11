@@ -1,9 +1,10 @@
-<div class="econ-tab-panel alternatives" data-tab="alternatives" data-config="{{ panel }}" hidden>
-  <div class="alt-output"></div>
+{% set prepared = prepared_study(state) %}
+<div class="econ-tab-panel alternatives" data-tab="alternatives" data-config="{{ panel }}" {% if prepared %}data-prepared{% endif %} hidden>
+  <div class="alt-output">{{ prepared|safe }}</div>
   <div class="alt-tools T">
-    <span role="status">Comparing model assignments and GPU counts…</span>
+    <span role="status">{% if not prepared %}Comparing model assignments and GPU counts…{% endif %}</span>
     <button type="button" class="ghost sm" data-action="retry" hidden>Retry</button>
-    <button type="button" class="ghost sm" data-action="save" hidden>Save comparison</button>
+    <button type="button" class="ghost sm" data-action="save" {% if not prepared %}hidden{% endif %}>Save comparison</button>
     <button type="button" class="ghost sm" data-action="load">Open saved</button>
     <input type="file" accept=".json" aria-label="Open saved comparison" hidden>
   </div>

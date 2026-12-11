@@ -131,6 +131,7 @@ def session_data_delete():
     visitor_lock = get_scope_lock(f"visitor:{visitor_id}")
     with visitor_lock:
         states_deleted = delete_visitor_states(visitor_id)
+        current_app.extensions["study_responses"].discard(visitor_id)
         snapshots_deleted = current_app.extensions["snapshot_store"].delete_visitor(visitor_id)
     g.suppress_identity_cookie = True
     response = jsonify(

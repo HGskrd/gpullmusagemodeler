@@ -22,16 +22,17 @@
     {% endfor %}
     <div>Local {{ usd(p.local) }} · Cloud {{ usd(p.api) }} per day{% if p.latency is not none %} · {{ '%.2f'|format(p.latency) }} s mean text response{% endif %}{% if p.kwh is not none %} · {{ '%.1f'|format(p.kwh) }} kWh/day{% endif %}</div>
     {% if p.losses %}<div class="alt-warning">Less work served locally · {{ p.losses|join(', ') }}</div>{% endif %}
-    {% if i %}<button type="button" class="ghost sm" data-plan="{{ i }}">Export this setup</button>{% endif %}
+    {% if i and not partial %}<button type="button" class="ghost sm" data-plan="{{ i }}">Export this setup</button>{% endif %}
   </div>
 </details>
 {% endmacro %}
 {% if r.panel=='Archive' %}<div class="alt-archive"><span></span> <button class="ghost sm" type="button" data-action="retry">Back to live</button></div>{% endif %}
 <div class="alt-grid alt-head"><span>Configuration</span><span>Local share</span><span>Served</span><span title="Percentage points vs current">Δ pp</span><span>Cost/day</span></div>
 {{ option(0,r.plans[0]) }}
-{% for i,p in ranked[:3] %}{{ option(i,p) }}{% else %}<p class="T">No additional configuration served this workload.</p>{% endfor %}
+{% for i,p in ranked[:3] %}{{ option(i,p) }}{% else %}{% if not partial %}<p class="T">No additional configuration served this workload.</p>{% endif %}{% endfor %}
 {% if ranked|length>3 %}<details class="alt-extra"><summary>Show {{ ranked|length-3 }} more</summary>{% for i,p in ranked[3:] %}{{ option(i,p) }}{% endfor %}</details>{% endif %}
 <p class="T uc-foot">Each use case counts equally. Bars show local coverage across request sizes. The tick marks the current setup. Cost includes GPU and cloud spend.</p>
+{% if not partial %}
 <details class="alt-extra"><summary>Current workload breakdown</summary>
 {% for w in c.rows if w.demand %}
   <div class="alt-work">
@@ -50,3 +51,4 @@
 {% if c.calibrated is not none %}<p>{{ pct(c.calibrated) }} of local text attempts use a measured throughput rate.</p>{% endif %}
 <button type="button" class="ghost sm" data-action="probes">Export probe definitions</button>
 </div></details>
+{% endif %}

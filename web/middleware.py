@@ -165,7 +165,8 @@ def _protect_and_lock_request_scope():
     return None
 
 
-def _release_request_scope_lock(_error=None):
+def release_request_scope(_error=None):
+    """Release once, at teardown or immediately after a read-only snapshot."""
     scope_id = g.pop("planner_scope_lease", None)
     if scope_id is not None:
         release_scope_lease(scope_id)
@@ -288,7 +289,7 @@ def _serve_static(filename: str):
 def register_middleware(application: Flask) -> None:
     """Register middleware in the same effective order as the legacy app."""
     application.before_request(_protect_and_lock_request_scope)
-    application.teardown_request(_release_request_scope_lock)
+    application.teardown_request(release_request_scope)
     application.after_request(_set_identity_cookie)
     application.after_request(_set_security_headers)
     application.after_request(_compress_large_text_responses)

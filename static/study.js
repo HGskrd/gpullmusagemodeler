@@ -22,22 +22,43 @@
     const retry = panel.querySelector('.alt-tools [data-action=retry]');
     const save = panel.querySelector('[data-action=save]');
     retry.hidden = save.hidden = true;
-    output.replaceChildren();
+    const prepared = !saved && panel.hasAttribute('data-prepared');
+    if (!prepared) {
+      panel.removeAttribute('data-prepared');
+      output.replaceChildren();
+    }
     results.delete(panel);
-    status.textContent = 'Comparing model assignments and GPU counts…';
+    status.textContent = prepared ? 'Preparing export…' : 'Comparing model assignments and GPU counts…';
     try {
       // Match the quick planner's full-capacity assumption. No second set
       // of user inputs or hidden headroom adjustment.
       const settings = saved ? {...saved.options, archive:saved.scenario}
         : {panel:panel.dataset.config, search:true, util:1};
-      const response = await fetch('/econ/study', {
-        method:'POST', headers:requestHeaders({'Content-Type':'application/json'}),
-        body:JSON.stringify(settings), signal:controller.signal
-      });
-      const {html, result, error} = await response.json();
-      if (running.get(panel) !== controller || !panel.isConnected) return;
-      if (!response.ok) throw Error(error || 'Comparison unavailable.');
+      async function load(first) {
+        const headers = requestHeaders({'Content-Type':'application/json'});
+        if (first) headers['X-Study-First'] = '1';
+        const response = await fetch('/econ/study', {
+          method:'POST', headers, body:JSON.stringify(settings), signal:controller.signal
+        });
+        const data = await response.json();
+        if (!response.ok) throw Error(data.error || 'Comparison unavailable.');
+        return data;
+      }
+      const current = () => running.get(panel) === controller && panel.isConnected;
+      let data = await load(!saved);
+      if (!current()) return;
+      if (data.partial) {
+        output.innerHTML = data.html;
+        status.textContent = 'Checking remaining alternatives…';
+        data = await load(false);
+        if (!current()) return;
+      }
+      const {html, result} = data;
+      const expanded = [...output.querySelectorAll('.alt-row[open] .alt-name')].map(n => n.title);
       output.innerHTML = html;
+      output.querySelectorAll('.alt-name').forEach(n => {
+        if (expanded.includes(n.title)) n.closest('details').open = true;
+      });
       if (saved) {
         const old = saved.current;
         const now = result.current;
@@ -60,7 +81,34 @@
     }
   }
 
-  // Observe only the selected tab, including after out-of-band updates.
+  // Prepare the exact comparison during idle time. Never queue a backlog
+  // of obsolete searches while the user is dragging sliders.
+  const warming = new Set();
+  let timer;
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (document.hidden || navigator.connection?.saveData ||
+          !document.querySelector('#main-content:not([inert])')) return;
+      for (const panel of document.querySelectorAll(selector)) {
+        const id = panel.dataset.config;
+        if (panel.hasAttribute('data-prepared') || warming.has(id) ||
+            running.has(panel) || results.has(panel)) continue;
+        warming.add(id);
+        compare(panel).finally(() => {
+          warming.delete(id);
+          if (!panel.isConnected) schedule();
+        });
+      }
+    }, 500);
+  }
+  for (const event of ['refreshChart', 'htmx:afterSwap', 'htmx:oobAfterSwap']) {
+    document.body.addEventListener(event, schedule);
+  }
+  document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('DOMContentLoaded', schedule);
+
+  // If opened before preparation finishes, reuse the in-flight comparison.
   const observer = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
       if (!isIntersecting) continue;
@@ -68,14 +116,21 @@
       if (target.isConnected && !results.has(target) && !running.has(target)) compare(target);
     }
   });
-  document.addEventListener('alternatives-visible', event => observer.observe(event.target));
-  document.addEventListener('click', event => {
+  document.addEventListener('alternatives-visible', event => {
+    if (!event.target.hasAttribute('data-prepared')) observer.observe(event.target);
+  });
+  document.addEventListener('click', async event => {
     const button = event.target.closest('button');
     const panel = button?.closest(selector);
     if (!panel) return;
     const {action, plan} = button.dataset;
     if (action === 'retry') return compare(panel);
     if (action === 'load') return panel.querySelector('input[type=file]').click();
+    if (panel.hasAttribute('data-prepared') && !results.has(panel)) {
+      if (running.has(panel)) return;
+      await compare(panel);
+      if (!panel.isConnected) return;
+    }
     const result = results.get(panel);
     if (!result) return;
     if (action === 'save') download(result, 'planning-study');
