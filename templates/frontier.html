@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Model frontier · GPU/LLM Usage Modeler</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='frontier.css') }}">
+<script defer src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='gpu_picker.js') }}"></script>
+<script defer src="{{ url_for('static', filename='frontier.js') }}"></script>
+</head>
+<body>
+<header class="topbar">
+  <h1>GPU/LLM Usage Modeler</h1>
+  <nav class="app-tabs" aria-label="Primary">
+    <a href="{{ url_for('planner.index') }}">Calculator</a>
+    <a href="{{ url_for('planner.frontier') }}" class="on" aria-current="page">Model frontier</a>
+    <a href="{{ url_for('planner.explainer') }}">User guide</a>
+    <a href="{{ url_for('use_cases.use_cases') }}">Use cases</a>
+  </nav>
+</header>
+<main>
+  <h2>Model frontier</h2>
+  <p>How many concurrent users can each model serve at your minimum speed?</p>
+  <div class="settings">
+    <div class="hardware">
+      <span>Hardware</span>
+      <button id="hardware" aria-expanded="false" aria-controls="picker" type="button">8 × H100</button>
+      <div id="picker" class="picker" hidden></div>
+    </div>
+    <label>Minimum speed
+      <span><input id="floor" type="number" min="0.01" step="any" value="50" required> tok/s per user</span>
+    </label>
+    <label>Intelligence
+      <select id="metric">
+        <option value="elo">Arena Text Elo</option>
+        <option value="aa">AA Intelligence Index</option>
+      </select>
+    </label>
+  </div>
+  <div class="summary">
+    <strong id="status" role="status"></strong>
+    <span id="legend">Highest score available at each user count</span>
+  </div>
+  <div id="plot" role="img" aria-label="Model scores by maximum concurrent users. Full results follow in the table."></div>
+  <p class="T">Each model uses the entire pool on its own. Estimates use the calculator’s Chat workload, 90% memory cap, 4 GB runtime reserve per GPU and no speculative decoding. The search maximizes concurrent decoding users across supported layouts and artifacts, including estimated conversions. Validate with your runtime.</p>
+  <p class="T">Scores describe the evaluated model and may differ after quantization. Rounded <a href="https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/tree/59bcb8bdf6ece76553766e8d78e5008db9c636e9">LMArena Text overall ratings</a> from 22 Nov 2026 (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). The alternative scale uses the planner’s Artificial Analysis Index equivalents, including proxies.</p>
+  <div class="results" tabindex="0" role="region" aria-label="Qualifying models">
+    <table>
+      <thead><tr><th>Model</th><th>Users</th><th>tok/s per user</th><th>Elo</th><th>AA</th><th>Layout</th><th>Weights</th><th>Arena variant</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

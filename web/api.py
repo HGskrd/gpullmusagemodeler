@@ -1,5 +1,7 @@
 """JSON and picker routes: chart data, the text report, pickers and health."""
 
+from math import isfinite
+
 from flask import (
     Blueprint,
     current_app,
@@ -18,7 +20,8 @@ from data import (
     MODEL_KINDS,
     models_by_kind,
 )
-from data.hardware_picker import picker_vendors
+from data.hardware import normalize_gpu_count
+from data.hardware_picker import picker_vendors, purchasable_gpu_keys
 from data.tinybox import (
     TINYBOX_GPU_CONFIGS,
     TINYBOX_OPTIONS,
@@ -42,12 +45,14 @@ from presentation.charts import (
     decision_use_cases,
     embedding_quality_axis_range,
 )
+from presentation.frontier import frontier_rows
 from presentation.model_cards import (
     get_model_infos,
 )
 from presentation.model_picker import panel_quality_floor, picker_rows
 from presentation.reports import format_projection_report
 from state import (
+    GpuPool,
     PlannerState,
     get_use_case_defs,
 )
@@ -208,6 +213,23 @@ def projection_report():
     sb = get_compare_state(_scope_id())
     record_event("export_report", sa, sb)
     return jsonify({"text": format_projection_report(sa, sb)})
+
+
+@api_bp.get("/api/frontier")
+def frontier_data():
+    key = request.args.get("gpu", "")
+    count = request.args.get("count", type=int)
+    floor = request.args.get("floor", type=float)
+    if key not in purchasable_gpu_keys() or count is None or count < 1:
+        return jsonify(error="Select available hardware and a positive quantity."), 400
+    if floor is None or not isfinite(floor) or floor <= 0:
+        return jsonify(error="Enter a positive speed in tokens per second."), 400
+    try:
+        count = normalize_gpu_count(key, count)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    pool = GpuPool(1, key, count)
+    return jsonify(hardware=f"{count} × {pool.gpu.name}", rows=frontier_rows(pool, floor))
 
 
 @api_bp.route("/picker/gpu")

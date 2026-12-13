@@ -258,6 +258,7 @@ class DecodeResult:
     lat: float
     step_ms: float
     max_slots: int
+    per_user_tps: float  # Unrounded slowest replica for speed-floor comparisons.
     spec_tau: float = 0.0  # tokens emitted per speculative cycle; 0 when spec is off
     spec_speedup: float = 1.0  # per-token latency ratio vs the same topology without spec
 
@@ -1864,6 +1865,7 @@ def _compute_decode_core(
         spec_speedup = baseline_step / per_token if per_token > 0 else 1.0
     return DecodeResult(
         tps=round(total_tps),
+        per_user_tps=1 / per_token,
         lat=round(per_token * 1e5) / 100,
         step_ms=round(per_token * 1e5) / 100,
         max_slots=max_slots * dp,

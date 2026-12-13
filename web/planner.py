@@ -110,6 +110,11 @@ from web.session_store import (
 planner_bp = Blueprint("planner", __name__)
 
 
+@planner_bp.get("/frontier")
+def frontier():
+    return render_template("frontier.html")
+
+
 @planner_bp.route("/")
 def index():
     tab_id = _tab_id(optional=True)

@@ -32,6 +32,7 @@
     </span>
     <nav class="app-tabs" aria-label="Primary">
       <a href="{{ url_for('planner.index') }}" class="on">Calculator</a>
+      <a href="{{ url_for('planner.frontier') }}">Model frontier</a>
       <a href="{{ url_for('planner.explainer') }}" title="What this calculator does and how to use it">User guide</a>
       <a href="{{ url_for('use_cases.use_cases') }}" title="Detailed explanation of the built-in use-case presets">Use cases</a>
     </nav>
@@ -73,6 +74,7 @@
   <button type="button" class="ghost sm" onclick="deleteStoredScenarios(this)">Delete my stored scenarios</button>
 </details>
 
+<script src="{{ url_for('static', filename='gpu_picker.js') }}" defer></script>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 <script src="{{ url_for('static', filename='econ.js') }}" defer></script>
 </body>

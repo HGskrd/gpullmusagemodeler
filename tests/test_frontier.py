@@ -1,0 +1,59 @@
+from app_factory import create_test_app
+
+from calc import compute_decode
+from data import GPUS, MODELS
+from data.arena import ARENA_TEXT
+from presentation.frontier import _capacity
+from state import PlannerState
+
+
+def test_capacity_checks_exact_floor_and_memory_boundary():
+    state = PlannerState()
+    model, gpu = MODELS["l8"], GPUS["H100"]
+
+    def decode(users):
+        return compute_decode(
+            model,
+            1,
+            1,
+            users,
+            1,
+            gpu,
+            state.mu,
+            state.profiled_non_kv_gb,
+            "bf16",
+            state.in_dist,
+            state.out_dist,
+            state.decode_efficiency,
+        )
+
+    args = state, model, gpu, "bf16", 1, 1
+    point = decode(12)
+    assert _capacity(*args, point.per_user_tps, 1) == (12, point.per_user_tps)
+    assert _capacity(*args, point.per_user_tps + 0.00001, 1)[0] < 12
+    assert _capacity(*args, 0.01, 1)[0] == point.max_slots
+    assert _capacity(*args, point.per_user_tps, 13) == (0, 0)
+
+
+def test_frontier_includes_unrated_models_and_filters_at_speed():
+    client = create_test_app().test_client()
+    page = client.get("/frontier")
+    assert page.status_code == 200 and "/picker/model" not in page.text
+    assert ARENA_TEXT.keys() <= MODELS.keys()
+    url = "/api/frontier?gpu=H100&count=2&floor="
+    rows = client.get(url + "50").get_json()["rows"]
+    models = {row["key"]: row for row in rows}
+    assert len(models) == len(rows)
+    assert models["g31"]["elo"] == 1443
+    assert any(row["elo"] is None for row in rows)
+    for key, row in models.items():
+        m = MODELS[key]
+        assert not (m.hidden or m.is_embedding_model or m.is_asr_model or m.is_decision_model)
+        assert row["users"] >= 1 and row["speed"] >= 50
+    faster = client.get(url + "200").get_json()["rows"]
+    assert 0 < len(faster) < len(rows)
+    assert all(r["users"] <= models[r["key"]]["users"] for r in faster)
+    assert not client.get(url + "10000000").get_json()["rows"]
+    for floor in ("nan", "inf", "0", "-1", "bad"):
+        assert client.get(url + floor).status_code == 400
+    assert client.get("/api/frontier?gpu=unknown&count=1&floor=50").status_code == 400
