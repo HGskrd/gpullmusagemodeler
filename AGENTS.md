@@ -28,9 +28,6 @@
 - Treat a single-model addition as a bounded catalog task. Start with one analogous
   entry and its tests; expand into planner internals only when a required field or
   observed result cannot be explained by that pattern.
-- Batch initial status, relevant dirty diffs, and targeted reads. Use `rg -n` to
-  locate symbols, then read the needed ranges once; avoid repeated whole-file
-  dumps and broad searches over every ASR/realtime reference.
 - Fetch the official model card, config, and checkpoint metadata together where
   possible. Pin one revision and reuse the results. Consult implementation code
   or the technical report for missing or conflicting fields. Stop researching
@@ -42,9 +39,7 @@
   `data/model_sources.py`; use `tests/test_model_catalog.py` and
   `tests/test_realtime_capacity.py` for focused coverage. Read `data/groups.py`
   and `data/model_class.py` only for routing or schema questions.
-- Make one coherent edit, format touched files, run focused tests while iterating,
-  then the final verification matrix and one representative planner report.
-  Retain source checks, key/cache invariants, units, and proxy caveats.
+- Verify the addition with the final checks above and a representative planner report.
 - Browser acceptance: start with a blank test scenario, add a suitable GPU, select
   the new model in its correct tab, and inspect assignment, model card, and the
   relevant chart. Avoid selecting the model before resetting and doing it again.
@@ -55,23 +50,9 @@
 - Report the result, source/assumption caveat, checks, and any outstanding failure
   concisely. Further research or verification needs a concrete unresolved question.
 
-## Local tooling recovery
+## Local setup
 
-- On this Mac the legacy path
-  `~/Documents/ProgrammingProjects/gpullmusagemodeler` is a
-  symlink to `~/Documents/OngoingProjects/gpu-calculator`.
-  Use the physical checkout for new project setup and command working directories.
-- If a tool reports a symlinked writable-root initialization failure, changing
-  `cwd` alone may not repair the session's configured roots. Record the failure
-  once and use an approved outside-sandbox command when available; do not retry
-  the same failed initialization through multiple wrappers. If the patch tool
-  has that same failure, use a narrow `git apply` patch or an exact, guarded file
-  edit through the approved command path, then review the diff. Never bypass an
-  approval rejection. If the in-app Browser fails for this reason, use the
-  documented headless Playwright fallback and close it afterward.
-- A durable sandbox repair requires starting the project/session with the physical
-  directory as its writable root; repository instructions cannot change an
-  already-running session's sandbox configuration.
+Use the physical checkout on this Mac. The legacy `~/Documents/ProgrammingProjects/gpullmusagemodeler` symlink can break sandbox initialization. If the configured root is wrong, start the session at the physical path. Changing the working directory alone may leave the root unchanged. Respect approval decisions. If needed, use the documented headless Playwright fallback and close owned resources.
 
 ## Catalog and planner correctness
 
