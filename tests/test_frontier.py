@@ -61,3 +61,33 @@ def test_frontier_includes_unrated_models_and_filters_at_speed():
     for floor in ("nan", "inf", "0", "-1", "bad"):
         assert client.get(url + floor).status_code == 400
     assert client.get("/api/frontier?gpu=unknown&count=1&floor=50").status_code == 400
+
+
+def test_estimated_elo_is_separate_and_shared_across_artifacts():
+    from data.elo import EVIDENCE, estimate
+
+    assert all(estimate(key) is None for key in ARENA_TEXT)
+    assert all(k in MODELS or k.startswith("external:") for k in EVIDENCE)
+    assert estimate("hy-memory-30b-a3b") is None
+    assert "clipped" in estimate("ternary-bonsai-2-2b")["sources"][0]
+    client = create_test_app().test_client()
+    rows = client.get("/api/frontier?gpu=H100&count=2&floor=50").get_json()["rows"]
+    q9 = [r for r in rows if r["key"] == "q9"]
+    assert len(q9) > 1
+    assert all(r["elo"] is None and r["elo_estimate"] == estimate("q9") for r in q9)
+    assert all(r["elo_estimate"] is None for r in rows if r["elo"] is not None)
+
+
+def test_publisher_validation_and_pairwise_correlations():
+    from data.elo import CATALOG, FAMILY, INPUTS, RATINGS, calibration, fit, ranks, validation
+
+    assert ranks([1, 4, 4, 6]) == [0, 1.5, 1.5, 3]
+    assert CATALOG <= FAMILY.keys()
+    assert len(RATINGS) > 200
+    assert fit("aa_legacy", "zai") != fit("aa_legacy")
+    folds = validation(INPUTS, catalog_only=True)
+    assert {k for k, _, _ in folds} == set(ARENA_TEXT)
+    report = calibration()
+    assert report["mae"] < report["baseline"]
+    assert report["p90"] >= report["mae"]
+    assert all(-1 <= r <= 1 and -1 <= rho <= 1 for _, _, r, rho, _, _ in report["scales"])

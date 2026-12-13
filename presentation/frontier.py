@@ -4,6 +4,7 @@ from calc import compute_decode, strategy_label, valid_strategies
 from data import GPU, MODELS, Model, quality_to_aa_intelligence
 from data.arena import ARENA_TEXT
 from data.artifacts import artifact_options, configured_model
+from data.elo import estimate
 from state import GpuPool, PlannerState
 
 
@@ -58,6 +59,7 @@ def frontier_rows(pool: GpuPool, floor: float) -> list[dict]:
     for key, base in MODELS.items():
         if base.hidden or base.is_decision_model or base.is_asr_model or base.is_embedding_model:
             continue
+        projected = estimate(key)
         for option in artifact_options(base):
             best = 0
             model = configured_model(key, option["key"], "auto", "auto", "auto")
@@ -83,6 +85,7 @@ def frontier_rows(pool: GpuPool, floor: float) -> list[dict]:
                         artifact_id=option["key"],
                         precision=prec,
                         elo=elo,
+                        elo_estimate=projected,
                         variant=variant,
                         aa=round(quality_to_aa_intelligence(base.quality), 1)
                         if base.quality_confidence

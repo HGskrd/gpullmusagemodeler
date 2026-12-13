@@ -47,7 +47,7 @@ document.addEventListener('click', event => {
 
 function displayMessage(message) {
   byId('status').textContent = message;
-  plot.hidden = byId('legend').hidden = document.querySelector('.results').hidden = true;
+  plot.hidden = byId('legend').hidden = byId('rows').closest('.results').hidden = true;
 }
 async function refresh() {
   clearTimeout(timer);
@@ -76,8 +76,11 @@ async function refresh() {
 function render() {
   if (!rows.length) return;
   const key = metric.value;
-  const formats = [...byId('formats').querySelectorAll('input:checked')].map(input => input.value);
-  const visible = rows.filter(r => formats.includes(r.precision));
+  const include = key === 'elo' && byId('estimates').checked;
+  byId('estimateToggle').hidden = byId('calibration').hidden = key !== 'elo';
+  const formats = [...byId('formats').querySelectorAll('input[value]:checked')].map(input => input.value);
+  const visible = rows.filter(r => formats.includes(r.precision)).map(row =>
+    include && row.elo_estimate ? {...row, elo:row.elo_estimate.score, predicted:true} : row);
   if (!visible.length) return displayMessage('Select another weight format to see qualifying variants.');
   const rated = visible.filter(r => r[key] != null).sort((a,b) => b.users-a.users || b[key]-a[key]);
   const missing = visible.filter(r => r[key] == null);
@@ -87,14 +90,17 @@ function render() {
   }
   best.reverse();
   const modelCount = items => new Set(items.map(r => r.key)).size;
-  byId('status').textContent = modelCount(visible) + ' models · ' + modelCount(rated) + ' scored · ' + visible.length + ' weight variants';
+  const scored = key === 'elo'
+    ? modelCount(rated.filter(r => !r.predicted)) + ' published · ' + modelCount(rated.filter(r => r.predicted)) + ' estimated'
+    : modelCount(rated) + ' scored';
+  byId('status').textContent = modelCount(visible) + ' models · ' + scored + ' · ' + modelCount(missing) + ' unrated · ' + visible.length + ' variants';
   byId('legend').hidden = !rated.length;
-  plot.hidden = document.querySelector('.results').hidden = false;
+  plot.hidden = byId('rows').closest('.results').hidden = false;
   const body = byId('rows');
   body.replaceChildren();
   for (const r of [...rated.sort((a,b) => b[key]-a[key]), ...missing.sort((a,b) => b.users-a.users)]) {
     const row = body.insertRow();
-    for (const v of [r.name,r.precision.toUpperCase(),r.users,r.speed.toFixed(2),r.elo,r.aa,r.layout,r.artifact,r.variant]) {
+    for (const v of [r.name,r.precision.toUpperCase(),r.users,r.speed.toFixed(2),r.predicted ? "≈"+r.elo : r.elo,r.aa,r.layout,r.artifact,r.predicted ? r.elo_estimate.sources.join(" · ") : r.variant]) {
       row.insertCell().textContent = v || '—';
     }
   }
@@ -122,8 +128,9 @@ function render() {
     const peers = groups.get(r.users + '/' + (r[key] ?? r.precision));
     const offset = (peers.indexOf(r) - (peers.length - 1) / 2) * Math.min(7, 32 / peers.length);
     return {
-      name:r.name + ' · ' + r.precision.toUpperCase(),
+      name:(r.predicted ? '≈ ' : '') + r.name + ' · ' + r.precision.toUpperCase(),
       value:[x(r.users),r[key] ?? formats.indexOf(r.precision)], row:r,
+      symbol:r.predicted ? 'diamond' : 'circle',
       symbolOffset:[offset,0], itemStyle:{color:color(r.precision)}
     };
   };
@@ -141,22 +148,23 @@ function render() {
     {type:'scatter', data:rated.filter(r => !best.includes(r)).map(point), symbolSize:8},
     {type:'scatter', data:best.map(point), symbolSize:11, itemStyle:{borderColor:color('acc2'),borderWidth:2,opacity:1},
       label:{show:plot.clientWidth>600, formatter:'{b}', position:'top',distance:12,color:color('fg0'),fontSize:11},
-      labelLayout:({labelRect}) => ({hideOverlap:true, x:Math.min(labelRect.x,plot.clientWidth-labelRect.width-4), y:labelRect.y-5, verticalAlign:'top', align:'left'})},
+      labelLayout:({labelRect}) => ({hideOverlap:true, x:Math.max(4,Math.min(labelRect.x,plot.clientWidth-labelRect.width-4)), y:labelRect.y-5, verticalAlign:'top', align:'left'})},
     {type:'scatter',xAxisIndex:1,yAxisIndex:1,data:missing.map(point),symbolSize:6}
   ];
   chart.setOption({
     animation:false, textStyle:{color:color('fg1'),fontFamily:'IBM Plex Sans'},
     grid:[{left:66,right:34,top:50,bottom:stripHeight+80},{left:66,right:34,height:stripHeight,bottom:53}],
     xAxis:[{...axis,axisLabel:{show:false}}, {...axis,gridIndex:1,name:'Concurrent users' + (log?' (log scale)':''),nameLocation:'middle',nameGap:30}],
-    yAxis:[{type:'value',scale:true,show:!!rated.length,name:metric.selectedOptions[0].text,nameLocation:'end',
+    yAxis:[{type:'value',scale:true,show:!!rated.length,name:metric.selectedOptions[0].text,nameLocation:'end',nameGap:31,
       nameTextStyle:{align:'left'},splitLine:{lineStyle:{color:color('b1')}}},
       {gridIndex:1,type:'category',data:formats.map(f => f.toUpperCase()),inverse:true,name:'Unrated',nameLocation:'start',
         nameGap:3,nameTextStyle:{align:'right',padding:[0,8,0,0]},axisLabel:{fontSize:10},axisTick:{show:false},axisLine:{show:false}}],
     tooltip:{trigger:'item',confine:true,renderMode:'richText',formatter:({data}) => {
       const r = data.row;
       return data.name+'\n'+r.users+' users · '+r.speed.toFixed(2)+' tok/s each\n'+
-        (r[key] == null ? 'Unrated' : metric.selectedOptions[0].text+' '+r[key])+'\n'+r.layout+'\n'+
-        r.artifact.split(' · ').join('\n');
+        (r[key] == null ? 'Unrated' : (r.predicted ? 'Estimated Elo ≈' : metric.selectedOptions[0].text+' ')+r[key])+'\n'+r.layout+'\n'+
+        r.artifact.split(' · ').join('\n') +
+        (r.predicted ? '\n'+r.elo_estimate.sources.join('\n') : '');
     }},
     series
   },true);

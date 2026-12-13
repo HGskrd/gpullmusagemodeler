@@ -26,6 +26,7 @@ from data import (
     TASK_PRESETS,
     aa_intelligence_to_quality,
 )
+from data.elo import calibration
 from data.hardware_picker import purchasable_gpu_keys
 from placement import (
     auto_select_models,
@@ -112,7 +113,7 @@ planner_bp = Blueprint("planner", __name__)
 
 @planner_bp.get("/frontier")
 def frontier():
-    return render_template("frontier.html")
+    return render_template("frontier.html", calibration=calibration())
 
 
 @planner_bp.route("/")

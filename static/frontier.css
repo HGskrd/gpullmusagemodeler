@@ -41,3 +41,9 @@ main a { color:var(--acc); }
 #formats input[value="fp8"] { accent-color:var(--fp8); }
 #formats input[value="nvfp4"] { accent-color:var(--nvfp4); }
 #formats input[value="mxfp4"] { accent-color:var(--mxfp4); }
+#formats #estimateToggle[hidden] { display:none; }
+#formats #estimateToggle { font-family:var(--sans); }
+#calibration { margin:8px 0; font-size:13px; max-width:860px; }
+#calibration summary { cursor:pointer; color:var(--acc); font-weight:600; }
+#calibration p, #calibration .results { margin:8px 0; }
+.results td:last-child { white-space:normal; min-width:190px; }
