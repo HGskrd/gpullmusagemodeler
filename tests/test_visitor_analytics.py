@@ -297,3 +297,25 @@ class AdminRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_final_plan_reports_assigned_pool_and_count_per_model():
+    from web.analytics import _final
+
+    final = _final(
+        {
+            "g": [[1, "H100", 8], [2, "A100", 4]],
+            "m": [
+                [1, "a", "fp8", 2, 2, True, 12],
+                [2, "b", "bf16", 1, 3, False, 240],
+                [3, "c", "bf16", 99, 0, None, None],
+            ],
+        }
+    )
+    assert final is not None
+    assert [(m["gpu"], m["qty"], m["fits"]) for m in final["models"]] == [
+        ("A100", 2, True),
+        ("H100", 3, False),
+        (None, 0, None),
+    ]
+    assert final["fit"] is False

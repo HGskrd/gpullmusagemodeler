@@ -18,6 +18,22 @@
 {% endblock %}
 {% block content %}
   <section class="card">
+    <div class="card-head"><h2>Recent configurations</h2>
+      <span class="seg" id="outcomes" role="group" aria-label="Final plan outcome">
+        {% for key, label in [('all', 'All'), ('yes', 'Fits'), ('no', 'Doesn’t fit'), ('unknown', 'Unknown')] %}
+        <button type="button" data-mode="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>
+        {% endfor %}
+      </span>
+    </div>
+    <p class="q">Latest 12 human visits ending with a model. Select a location to inspect the visitor’s history.</p>
+    <div id="recent" class="dc-readout"></div>
+  </section>
+  <section class="card">
+    <h2>Most frequent failures</h2>
+    <div class="q">Model and GPU pairings ranked by failed placements in final plans.</div>
+    <div id="failures" class="dc-readout"></div>
+  </section>
+  <section class="card">
     <div class="card-head"><h2>From landing to a plan they take away</h2><span class="spacer"></span><span class="muted" style="font-size:12px">Human visitors · counted once per person</span></div>
     <div class="q">Each bar is the share of all human visitors who reached that stage.</div>
     <div class="funnel" id="funnel"></div>
@@ -121,7 +137,7 @@
     for (const v of hs) for (const s of v.sessions) {
       const ev = s.events;
       for (let i = 0; i < ev.length; i++) {
-        const failed = (ev[i].type === "result" && !ev[i].fits) || (ev[i].type === "model_rejected" && ev[i].reason === "fits_nowhere");
+        const failed = (ev[i].type === "result" && ev[i].fits === false) || (ev[i].type === "model_rejected" && ev[i].reason === "fits_nowhere");
         if (!failed) continue;
         const nx = ev.slice(i + 1).find((e) => e.type !== "result");
         const k = !nx ? "Left" : nx.type === "model_prec" ? "Changed precision" : nx.type === "gpu_qty" || nx.type === "gpu_add" ? "Added GPUs" :
@@ -161,8 +177,8 @@
     const rejectedModels = (reason) => (ex) => countBy(ex.flatMap(({ s }) => s.events.filter((e) => e.type === "model_rejected" && e.reason === reason).map((e) => shortModel(e.model))), (x) => x).slice(0, 3).map(([m]) => esc(m)).join(", ");
     const sig = [
       ["✕", "Doesn’t fit, never recovered", "A failed fit and the visit ended without everything fitting",
-        ({ s }) => s.events.some((e) => e.type === "result" && !e.fits) && !(s.final && s.final.fit),
-        (ex) => countBy(ex.flatMap(({ s }) => s.events.filter((e) => e.type === "result" && !e.fits && e.model).map((e) => shortModel(e.model))), (x) => x).slice(0, 3).map(([m]) => esc(m)).join(", ")],
+        ({ s }) => s.events.some((e) => e.type === "result" && e.fits === false) && !(s.final && s.final.fit),
+        (ex) => countBy(ex.flatMap(({ s }) => s.events.filter((e) => e.type === "result" && e.fits === false && e.model).map((e) => shortModel(e.model))), (x) => x).slice(0, 3).map(([m]) => esc(m)).join(", ")],
       ["✕", "Model rejected outright", "Added a model that fits on no configured GPU pool at any precision",
         rejected("fits_nowhere"), rejectedModels("fits_nowhere")],
       ["?", "Model before hardware", "Picked a model while no GPU pool existed (usually right after a reset)",
@@ -246,8 +262,11 @@
     const vs = visible();
     setCount(vs.length);
     const hs = vs.filter((v) => v.persona !== "agent");
+    Insights.recent(hs, 12);
+    Insights.failures(hs);
     funnel(hs); segHeat(hs); recovery(hs); lastStep(hs); friction(vs); paths(hs); ttfm(hs);
   }
+  Insights.controls(render);
   UI.start(render);
 })();
 </script>

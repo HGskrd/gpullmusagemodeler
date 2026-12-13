@@ -68,3 +68,30 @@ setImmediate(() => {
 });
 """
     )
+
+
+def test_admin_final_placements_count_people_once_and_exclude_unknown_fit():
+    source = (ROOT / "static/admin/insights.js").read_text()
+    run_js(
+        """
+const assert = require('node:assert/strict');
+const window = {};
+const UI = {fmt: String, esc: String, shortGpu: String, shortModel: String,
+            pct: n => Math.round(n * 100) + "%"};
+const output = {};
+const document = {getElementById: () => output};
+"""
+        + source
+        + """
+const visit = fits => ({final: {models: [
+  {key: 'm', gpu: 'A100', qty: 2, fits},
+  {key: 'other', gpu: null, qty: 0, fits: false}
+]}});
+const visitors = [{id:'a', sessions:[visit(false), visit(true)]},
+                  {id:'b', sessions:[visit(null)]}];
+const rows = window.Insights.placements(visitors);
+assert.deepEqual(rows.map(p => [p.gpu, p.qty]), Array(3).fill(['A100', 2]));
+window.Insights.failures(visitors);
+assert.ok(output.innerHTML.includes("<td>m</td><td>A100</td><td>2</td><td>1</td><td>50%</td>"));
+"""
+    )
