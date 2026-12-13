@@ -42,17 +42,21 @@ def test_frontier_includes_unrated_models_and_filters_at_speed():
     assert ARENA_TEXT.keys() <= MODELS.keys()
     url = "/api/frontier?gpu=H100&count=2&floor="
     rows = client.get(url + "50").get_json()["rows"]
-    models = {row["key"]: row for row in rows}
-    assert len(models) == len(rows)
-    assert models["g31"]["elo"] == 1443
+    variants = {(row["key"], row["artifact_id"]): row for row in rows}
+    assert len(variants) == len(rows)
+    gemma = [r for r in rows if r["key"] == "g31"]
+    assert {r["precision"] for r in gemma} == {"bf16", "fp8", "nvfp4", "mxfp4"}
+    assert {r["elo"] for r in gemma} == {1443}
+    assert len({r["users"] for r in gemma}) > 1
+    assert len([r for r in rows if r["key"] == "qwen38-27b" and r["precision"] == "nvfp4"]) == 2
     assert any(row["elo"] is None for row in rows)
-    for key, row in models.items():
+    for (key, _), row in variants.items():
         m = MODELS[key]
         assert not (m.hidden or m.is_embedding_model or m.is_asr_model or m.is_decision_model)
         assert row["users"] >= 1 and row["speed"] >= 50
     faster = client.get(url + "200").get_json()["rows"]
     assert 0 < len(faster) < len(rows)
-    assert all(r["users"] <= models[r["key"]]["users"] for r in faster)
+    assert all(r["users"] <= variants[r["key"], r["artifact_id"]]["users"] for r in faster)
     assert not client.get(url + "10000000").get_json()["rows"]
     for floor in ("nan", "inf", "0", "-1", "bad"):
         assert client.get(url + floor).status_code == 400

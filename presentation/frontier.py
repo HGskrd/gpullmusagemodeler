@@ -58,8 +58,8 @@ def frontier_rows(pool: GpuPool, floor: float) -> list[dict]:
     for key, base in MODELS.items():
         if base.hidden or base.is_decision_model or base.is_asr_model or base.is_embedding_model:
             continue
-        best = 0
         for option in artifact_options(base):
+            best = 0
             model = configured_model(key, option["key"], "auto", "auto", "auto")
             prec = option["precision"]
             for tp, pp, dp in valid_strategies(
@@ -68,24 +68,25 @@ def frontier_rows(pool: GpuPool, floor: float) -> list[dict]:
                 users, rate = _capacity(state, model, gpu, prec, tp, pp, floor, best // dp + 1)
                 if users:
                     best = users * dp
-                    artifact = option["label"]
                     layout = strategy_label(tp, pp, dp)
                     speed = rate
-        if best:
-            variant, elo = ARENA_TEXT.get(key, ("", None))
-            rows.append(
-                dict(
-                    key=key,
-                    name=base.name,
-                    users=best,
-                    speed=speed,
-                    layout=layout,
-                    artifact=artifact,
-                    elo=elo,
-                    variant=variant,
-                    aa=round(quality_to_aa_intelligence(base.quality), 1)
-                    if base.quality_confidence
-                    else None,
+            if best:
+                variant, elo = ARENA_TEXT.get(key, ("", None))
+                rows.append(
+                    dict(
+                        key=key,
+                        name=base.name,
+                        users=best,
+                        speed=speed,
+                        layout=layout,
+                        artifact=option["label"],
+                        artifact_id=option["key"],
+                        precision=prec,
+                        elo=elo,
+                        variant=variant,
+                        aa=round(quality_to_aa_intelligence(base.quality), 1)
+                        if base.quality_confidence
+                        else None,
+                    )
                 )
-            )
     return rows
