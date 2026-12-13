@@ -91,3 +91,40 @@ def test_publisher_validation_and_pairwise_correlations():
     assert report["mae"] < report["baseline"]
     assert report["p90"] >= report["mae"]
     assert all(-1 <= r <= 1 and -1 <= rho <= 1 for _, _, r, rho, _, _ in report["scales"])
+
+
+def test_aa_estimates_use_independent_scales_and_holdouts():
+    from data.elo import AA_INPUTS, AA_REFERENCE, calibration, estimate
+
+    assert "aa_legacy" not in AA_INPUTS
+    assert all(estimate(k, aa=True) is None for k in AA_REFERENCE)
+    assert estimate("hy-memory-30b-a3b", aa=True) is None
+    assert "Arena Text Elo 1288" in estimate("gpt-oss-20b", aa=True)["sources"]
+    assert estimate("ternary-bonsai-2-9b", aa=True)["sources"] == ["GPQA Diamond 69.9"]
+    report = calibration(aa=True)
+    assert report["n"] >= 50 and 0 < report["mae"] < report["baseline"]
+    client = create_test_app().test_client()
+    rows = client.get("/api/frontier?gpu=DGX_SPARK&count=1&floor=50").get_json()["rows"]
+    assert any(r["aa_estimate"] for r in rows)
+    assert all(r["aa"] is None or r["aa_estimate"] is None for r in rows)
+
+
+def test_paired_quantization_losses_and_transfer_limits():
+    from data.artifacts import artifact_options
+    from data.quantization_quality import quantization_loss
+
+    def losses(key, precision):
+        m = MODELS[key]
+        return [quantization_loss(m, o) for o in artifact_options(m) if o["precision"] == precision]
+
+    assert losses("g31", "bf16")[0]["elo"] == 0
+    gemma = losses("g31", "nvfp4")[0]
+    assert (gemma["elo"], gemma["aa"]) == (1.6, 0.4)
+    assert "Paired" in gemma["basis"]
+    assert "proxy" in losses("q9", "mxfp4")[0]["basis"]
+    assert {q["elo"] for q in losses("qwen38-27b", "nvfp4")} == {0.9, 3.2}
+    assert losses("gpt-oss-20b", "mxfp4")[0]["elo"] == 0
+    assert losses("gpt-oss-20b", "bf16")[0]["elo"] is None
+    assert losses("ternary-bonsai-2-2b", "nvfp4")[0]["elo"] is None
+    assert losses("nemotron35-lightning", "nvfp4")[0]["elo"] == 0
+    assert losses("nemotron35-super-vl", "fp8")[0]["elo"] is None

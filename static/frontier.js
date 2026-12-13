@@ -7,6 +7,8 @@ const plot = byId('plot');
 const initial = new URLSearchParams(location.search);
 let gpu = initial.get('gpu') || 'H100', count = Number(initial.get('count')) || 8;
 let rows = [], chart, request, timer;
+metric.value = initial.get('metric') === 'aa' ? 'aa' : 'elo';
+for (const id of ['loss','estimates']) byId(id).checked = initial.get(id) !== 'off';
 if (initial.has('floor')) floorInput.value = initial.get('floor');
 if (initial.has('gpu')) hardware.textContent = count + ' × ' + gpu;
 
@@ -63,7 +65,7 @@ async function refresh() {
     const data = await response.json();
     if (signal.aborted) return;
     if (!response.ok) return displayMessage(data.error || 'Could not calculate capacity.');
-    history.replaceState(null, '', location.pathname + '?' + params);
+    updateLink();
     hardware.textContent = data.hardware;
     rows = data.rows;
     if (!rows.length) return displayMessage('No models meet this speed. Lower the minimum or choose more hardware.');
@@ -73,14 +75,30 @@ async function refresh() {
   }
 }
 
+function updateLink() {
+  const params = new URLSearchParams({gpu, count, floor:floorInput.value, metric:metric.value});
+  for (const id of ['loss','estimates']) if (!byId(id).checked) params.set(id, 'off');
+  history.replaceState(null, '', location.pathname + '?' + params);
+}
+
 function render() {
-  if (!rows.length) return;
   const key = metric.value;
-  const include = key === 'elo' && byId('estimates').checked;
-  byId('estimateToggle').hidden = byId('calibration').hidden = key !== 'elo';
+  const include = byId('estimates').checked;
+  const adjust = byId('loss').checked;
+  const unit = key === 'elo' ? 'Elo' : 'AA';
+  byId('scoreLabel').textContent = unit;
+  byId('eloCalibration').hidden = key !== 'elo';
+  byId('aaCalibration').hidden = key !== 'aa';
+  if (!rows.length) return;
   const formats = [...byId('formats').querySelectorAll('input[value]:checked')].map(input => input.value);
-  const visible = rows.filter(r => formats.includes(r.precision)).map(row =>
-    include && row.elo_estimate ? {...row, elo:row.elo_estimate.score, predicted:true} : row);
+  const visible = rows.filter(r => formats.includes(r.precision)).map(row => {
+    const prediction = include ? row[key + '_estimate'] : null;
+    const reference = row[key] ?? prediction?.score ?? null;
+    const loss = row.loss[key];
+    const adjusted = reference != null && adjust && loss > 0;
+    const score = adjusted ? Number((reference-loss).toFixed(1)) : reference;
+    return {...row, [key]:score, reference, prediction, adjusted, predicted:!!prediction};
+  });
   if (!visible.length) return displayMessage('Select another weight format to see qualifying variants.');
   const rated = visible.filter(r => r[key] != null).sort((a,b) => b.users-a.users || b[key]-a[key]);
   const missing = visible.filter(r => r[key] == null);
@@ -90,9 +108,9 @@ function render() {
   }
   best.reverse();
   const modelCount = items => new Set(items.map(r => r.key)).size;
-  const scored = key === 'elo'
-    ? modelCount(rated.filter(r => !r.predicted)) + ' published · ' + modelCount(rated.filter(r => r.predicted)) + ' estimated'
-    : modelCount(rated) + ' scored';
+  const scored = modelCount(rated.filter(r => !r.predicted)) +
+    (key === 'elo' ? ' published' : ' anchored') + ' · ' +
+    modelCount(rated.filter(r => r.predicted)) + ' estimated';
   byId('status').textContent = modelCount(visible) + ' models · ' + scored + ' · ' + modelCount(missing) + ' unrated · ' + visible.length + ' variants';
   byId('legend').hidden = !rated.length;
   plot.hidden = byId('rows').closest('.results').hidden = false;
@@ -100,8 +118,11 @@ function render() {
   body.replaceChildren();
   for (const r of [...rated.sort((a,b) => b[key]-a[key]), ...missing.sort((a,b) => b.users-a.users)]) {
     const row = body.insertRow();
-    for (const v of [r.name,r.precision.toUpperCase(),r.users,r.speed.toFixed(2),r.predicted ? "≈"+r.elo : r.elo,r.aa,r.layout,r.artifact,r.predicted ? r.elo_estimate.sources.join(" · ") : r.variant]) {
-      row.insertCell().textContent = v || '—';
+    const source = r.prediction?.sources.join(' · ') || (key === 'elo' ? r.variant : r.aa != null ? 'Planner AA' : '');
+    const score = r.predicted || r.adjusted ? '≈' + r[key] : r[key];
+    for (const v of [r.name,r.precision.toUpperCase(),r.users,r.speed.toFixed(2),
+      score,r.reference,r.loss[key],r.layout,r.artifact,r.loss.basis,source]) {
+      row.insertCell().textContent = v == null || v === '' ? '—' : v;
     }
   }
   if (!chart) {
@@ -128,7 +149,7 @@ function render() {
     const peers = groups.get(r.users + '/' + (r[key] ?? r.precision));
     const offset = (peers.indexOf(r) - (peers.length - 1) / 2) * Math.min(7, 32 / peers.length);
     return {
-      name:(r.predicted ? '≈ ' : '') + r.name + ' · ' + r.precision.toUpperCase(),
+      name:(r.predicted || r.adjusted ? '≈ ' : '') + r.name + ' · ' + r.precision.toUpperCase(),
       value:[x(r.users),r[key] ?? formats.indexOf(r.precision)], row:r,
       symbol:r.predicted ? 'diamond' : 'circle',
       symbolOffset:[offset,0], itemStyle:{color:color(r.precision)}
@@ -161,10 +182,12 @@ function render() {
         nameGap:3,nameTextStyle:{align:'right',padding:[0,8,0,0]},axisLabel:{fontSize:10},axisTick:{show:false},axisLine:{show:false}}],
     tooltip:{trigger:'item',confine:true,renderMode:'richText',formatter:({data}) => {
       const r = data.row;
-      return data.name+'\n'+r.users+' users · '+r.speed.toFixed(2)+' tok/s each\n'+
-        (r[key] == null ? 'Unrated' : (r.predicted ? 'Estimated Elo ≈' : metric.selectedOptions[0].text+' ')+r[key])+'\n'+r.layout+'\n'+
-        r.artifact.split(' · ').join('\n') +
-        (r.predicted ? '\n'+r.elo_estimate.sources.join('\n') : '');
+      const score = r[key] == null ? 'Unrated' : unit + ' ' + r[key] +
+        (r.adjusted ? ' (≈' + r.reference + ' − ' + r.loss[key] + ')' : '');
+      const basis = r.loss[key] == null ? 'No loss estimate' : r.loss.basis.split(' · ').join('\n');
+      return [data.name,r.users+' users · '+r.speed.toFixed(2)+' tok/s each',
+        score,adjust ? basis : 'Quantization adjustment off',r.layout,
+        ...r.artifact.split(' · '),...(r.prediction?.sources || [])].join('\n');
     }},
     series
   },true);
@@ -176,7 +199,9 @@ floorInput.oninput = () => {
   clearTimeout(timer);
   timer = setTimeout(refresh,250);
 };
-byId('formats').onchange = render;
-metric.onchange = render;
+byId('formats').onchange = metric.onchange = () => {
+  updateLink();
+  render();
+};
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',render);
 refresh();

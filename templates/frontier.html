@@ -35,7 +35,7 @@
     <label>Intelligence
       <select id="metric">
         <option value="elo">Arena Text Elo</option>
-        <option value="aa">AA Intelligence Index</option>
+        <option value="aa">AA Intelligence Index (planner scale)</option>
       </select>
     </label>
   </div>
@@ -47,31 +47,37 @@
     {% for precision in ['bf16', 'fp8', 'nvfp4', 'mxfp4'] %}
     <label><input type="checkbox" checked value="{{ precision }}"> {{ precision|upper }}</label>
     {% endfor %}
-    <label id="estimateToggle"><input type="checkbox" id="estimates" checked> ◇ Include estimated Elo</label>
+    <label id="estimateToggle"><input type="checkbox" id="estimates" checked> ◇ Include estimated scores</label>
+    <label id="lossToggle"><input type="checkbox" id="loss" checked> Adjust for quantization</label>
   </div>
   <div id="plot" role="img" aria-label="Model scores by maximum concurrent users. Full results follow in the table."></div>
-  <details id="calibration">
-    <summary>How reliable are the estimates? · {{ calibration.mae }} Elo average error</summary>
-    <p>Circles show published Arena Text ratings. Diamonds show predictions for models without a match. To predict each score, we fit a line from each available benchmark to Arena Text Elo and take the median prediction. Inputs outside the observed range are clipped. The table below the plot lists the inputs for each model.</p>
-    <p>We held out one publisher at a time across {{ calibration.n }} rated catalog models. The average absolute error was {{ calibration.mae }} Elo, versus {{ calibration.baseline }} for the training median. The 90th percentile error was {{ calibration.p90 }} Elo. Small models, indirect proxies and unusual workloads may have larger errors.</p>
-    <p>Each row compares a scale with Arena Text on matching models, including external models. Pearson measures linear correlation and Spearman measures rank correlation. Error is the mean absolute difference in Elo on publisher holdouts.</p>
-    <div class="results" tabindex="0" role="region" aria-label="Cross-correlations with Arena Text">
+  {% for scale, unit, report in [('elo','Elo',calibration), ('aa','AA',aa_calibration)] %}
+  <details class="calibration" id="{{ scale }}Calibration" {% if scale == 'aa' %}hidden{% endif %}>
+    <summary>How reliable are the estimates? · {{ report.mae }} {{ unit }} points average error</summary>
+    <p>Circles start from {{ 'published Arena Text ratings' if scale == 'elo' else 'the planner’s earlier AA anchors, including proxies' }}. Diamonds start from predictions. We fit one line per benchmark and take the median prediction. Inputs outside the observed range are clipped. The table lists the inputs for each model.</p>
+    {% if scale == 'aa' %}<p>AA v5 uses a different scale. Where only v5 is available, we use it as an input to estimate a comparable planner score. Published Arena ratings can also contribute. Predicted Elo never feeds into AA.</p>{% endif %}
+    <p>Holding out one publisher at a time across {{ report.n }} models gave an average absolute error of {{ report.mae }} {{ unit }} points, versus {{ report.baseline }} for the training median. The 90th percentile error was {{ report.p90 }} points. These errors apply before quantization adjustments.</p>
+    <p>Each row compares a scale with {{ 'Arena Text' if scale == 'elo' else 'the planner AA index' }} on matching models. Pearson measures linear correlation and Spearman measures rank correlation. Error is the mean absolute difference on publisher holdouts.</p>
+    <div class="results" tabindex="0" role="region" aria-label="Cross-correlations with {{ unit }}">
       <table>
         <thead><tr><th>Scale</th><th>Pairs</th><th>Pearson</th><th>Spearman</th><th>Error</th><th>Baseline</th></tr></thead>
         <tbody>
-        {% for name,n,r,rho,error,baseline in calibration.scales %}
+        {% for name,n,r,rho,error,baseline in report.scales %}
           <tr><td>{{ name }}</td><td>{{ n }}</td><td>{{ "%.2f"|format(r) }}</td><td>{{ "%.2f"|format(rho) }}</td><td>{{ "%.1f"|format(error) }}</td><td>{{ "%.1f"|format(baseline) }}</td></tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
-    <p>Sources include Arena, <a href="https://artificialanalysis.ai/leaderboards/models">Artificial Analysis</a>, <a href="https://www.livebench.ai/v1/table_2026_06_25.csv">LiveBench</a> and model cards. Benchmark settings vary by publisher. Vision, Document and Search have no matches among the unrated catalog models.</p>
+    <p>Sources include Arena, <a href="https://artificialanalysis.ai/leaderboards/models">Artificial Analysis</a>, <a href="https://www.livebench.ai/v1/table_2026_06_25.csv">LiveBench</a> and model cards. Benchmark settings vary by publisher.</p>
+    <p>Quantization losses are exploratory. We convert paired GPQA Diamond differences using the cross-model slope for {{ unit }}. This assumes a similar effect within a model. No direct {{ unit }} loss was measured. We ignore apparent gains and keep the reference when a conversion has no comparison.</p>
+    <p>For untested BF16 conversions we use the median change for that format. NVFP4 has eight pairs, including two Qwen variants. FP8 relies on <a href="https://huggingface.co/reflection/Beam-1.0-501B-A23B-FP8">Beam</a> alone and MXFP4 on <a href="https://huggingface.co/EmbeddedLLM/Inkling-Small-MXFP4">Inkling Small</a> alone. These small differences may be evaluation noise.</p>
   </details>
+  {% endfor %}
   <p class="T">Each model uses the entire pool on its own. Estimates use the calculator’s Chat workload, 90% memory cap, 4 GB runtime reserve per GPU and no speculative decoding. The search maximizes concurrent decoding users across supported layouts and artifacts, including estimated conversions. Validate with your runtime.</p>
-  <p class="T">Each dot represents one weight variant. Variants share the model’s reference score. Quantization can change quality. Unrated means no score under the current settings. Rounded <a href="https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/tree/59bcb8bdf6ece76553766e8d78e5008db9c636e9">LMArena Text overall ratings</a> from 22 Nov 2026 (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). The alternative scale uses the planner’s Artificial Analysis Index equivalents, including proxies.</p>
+  <p class="T">Each dot represents one weight variant. ≈ marks a prediction or an estimated quantization adjustment. A dash in the loss column means no comparable pair. Unrated means no score under the current settings. Rounded <a href="https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/tree/59bcb8bdf6ece76553766e8d78e5008db9c636e9">LMArena Text overall ratings</a> from 22 Nov 2026 (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). The alternative scale uses the planner’s Artificial Analysis Index equivalents, including proxies.</p>
   <div class="results" tabindex="0" role="region" aria-label="Qualifying models">
     <table>
-      <thead><tr><th>Model</th><th>Format</th><th>Users</th><th>tok/s per user</th><th>Elo</th><th>AA</th><th>Layout</th><th>Weights</th><th>Arena variant or prediction inputs</th></tr></thead>
+      <thead><tr><th>Model</th><th>Format</th><th>Users</th><th>tok/s per user</th><th id="scoreLabel">Elo</th><th>Reference</th><th>Est. loss</th><th>Layout</th><th>Weights</th><th>Loss basis</th><th>Reference or prediction inputs</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div>

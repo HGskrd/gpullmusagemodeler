@@ -113,7 +113,9 @@ planner_bp = Blueprint("planner", __name__)
 
 @planner_bp.get("/frontier")
 def frontier():
-    return render_template("frontier.html", calibration=calibration())
+    return render_template(
+        "frontier.html", calibration=calibration(), aa_calibration=calibration(aa=True)
+    )
 
 
 @planner_bp.route("/")

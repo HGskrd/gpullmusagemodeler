@@ -1,10 +1,11 @@
 """Independent, full-pool alternatives for the hardware explorer."""
 
 from calc import compute_decode, strategy_label, valid_strategies
-from data import GPU, MODELS, Model, quality_to_aa_intelligence
+from data import GPU, MODELS, Model
 from data.arena import ARENA_TEXT
 from data.artifacts import artifact_options, configured_model
-from data.elo import estimate
+from data.elo import AA_REFERENCE, estimate
+from data.quantization_quality import quantization_loss
 from state import GpuPool, PlannerState
 
 
@@ -60,6 +61,7 @@ def frontier_rows(pool: GpuPool, floor: float) -> list[dict]:
         if base.hidden or base.is_decision_model or base.is_asr_model or base.is_embedding_model:
             continue
         projected = estimate(key)
+        aa_projected = estimate(key, aa=True)
         for option in artifact_options(base):
             best = 0
             model = configured_model(key, option["key"], "auto", "auto", "auto")
@@ -87,9 +89,9 @@ def frontier_rows(pool: GpuPool, floor: float) -> list[dict]:
                         elo=elo,
                         elo_estimate=projected,
                         variant=variant,
-                        aa=round(quality_to_aa_intelligence(base.quality), 1)
-                        if base.quality_confidence
-                        else None,
+                        aa=AA_REFERENCE.get(key),
+                        aa_estimate=aa_projected,
+                        loss=quantization_loss(base, option),
                     )
                 )
     return rows

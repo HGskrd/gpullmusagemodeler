@@ -1,6 +1,6 @@
 # Estimating missing Arena Text ratings
 
-The frontier compares published ratings and estimates. Predictions only affect the frontier. They do not update model quality, routing, assignment, capacity, or economics. Every weight variant uses its model's score. There is no quantization adjustment or duplication of training examples by artifact.
+The frontier compares published ratings and estimates. Predictions only affect the frontier. They do not update model quality, routing, assignment, capacity, or economics. Every weight variant starts from its model’s reference score. The optional quantization adjustment is applied after prediction. Each model occurs once per fit.
 
 ## Reproduction
 
@@ -22,3 +22,17 @@ For each scale, fit ordinary least squares with an intercept against Arena Text 
 Validation holds out all checkpoints from one Arena organization, including external rows, and refits the lines and clipping bounds. The single-scale table uses each scale's paired population. The combined check uses the 36 rated catalog models across 13 publishers and the eight scales available on at least one unrated model. Vision, Search and Document are diagnostic only. The baseline uses the training median with the same scale eligibility. Combined mean absolute error is 37 Elo versus 61 for that baseline. The 90th percentile absolute error is 89 Elo. These figures describe the holdouts and do not guarantee an interval for any prediction.
 
 The samples are small and uneven. Many benchmarks share tasks or publishers. Strong correlations on a narrow subset may fail to transfer to other models. The validation models generally have richer coverage than small unrated models. Low scores outside the calibration range can be overestimated, especially on AA v5. This is a cross-sectional exercise using snapshots from different dates, not a forward forecast.
+
+## Planner AA estimates
+
+Use the legacy AA anchors as the target, including documented proxies. Published Text Elo replaces the legacy AA column among the predictors. Neither predicted nor adjusted scores enter any fit. AA v5 is an input on a separate scale, including for the five catalog entries previously displayed directly as v5 scores. This keeps the frontier on one scale without changing the saved planner. The continuous prediction may fall below the lowest planner routing anchor.
+
+Group the reference models by the publisher of their pinned checkpoint, combining Meta and Cohere aliases. Among 51 models with other scores, publisher holdouts give mean absolute error 5.9 index points, versus 15.3 using the training median. The 90th percentile error is 11.8. These errors are relative to the planner’s anchors, some of which are proxies. Reproduce with `python -c 'from data.elo import calibration; print(calibration(aa=True))'`.
+
+## Quantization sensitivity
+
+The [paired observations](../data/quantization_quality.py) use GPQA Diamond percentages from the exact Hugging Face model-card revisions in each key, reviewed 2026-12-13. For example, [Gemma 4 31B](https://huggingface.co/nvidia/Gemma-4-31B-IT-NVFP4/blob/e5ef03afa233c35cb000323ff098d4291e1dd07c/README.md) scores 85.80 in BF16 and 85.35 in NVFP4. The estimated loss multiplies the 0.45 percentage-point difference by the fitted slope for each scale, about 3.53 Elo or 0.837 AA per percentage point. That gives 1.6 Elo or 0.4 AA for this checkpoint. The chart subtracts the loss from the reference before selecting the frontier. The same method applies to original Kimi K3 versus its NVFP4 release.
+
+For other BF16 conversions use the median signed difference by format. The eight NVFP4 pairs cover Beam, two Gemma models, Glimmer, two Qwen variants and two Nemotron models. For FP8 only [Beam](https://huggingface.co/reflection/Beam-1.0-501B-A23B-FP8/blob/077872da1757aa43e0330ab924b834825c54ecbc/README.md) is available. The [Inkling Small comparison](https://huggingface.co/EmbeddedLLM/Inkling-Small-MXFP4/blob/06b2c86cbd876383c10f02b306f0a6edac58dd41/README.md) covers MXFP4 routed experts only. Both single-pair transfers have particularly weak support. Zero is the lower bound on losses. A gain in a small benchmark does not justify a score bonus. Do not penalize native weights, apply BF16 transfer assumptions to an already compressed source, or add a second penalty to an explicitly NVFP4 Arena reference.
+
+These are sensitivity estimates. The slope across different models may not describe the change within a model. Rounding, sampling noise, decoding settings, calibration data and quantization recipes can outweigh the effect. No direct Elo or AA penalty is established by these comparisons. The publisher holdouts above do not validate quantization loss.

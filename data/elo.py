@@ -6,6 +6,7 @@ from pathlib import Path
 from statistics import correlation, linear_regression, mean, median, quantiles
 
 from .arena import ARENA_TEXT
+from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES
 
 SCALES = {
     "webdev": "Arena WebDev",
@@ -41,12 +42,31 @@ with Path(__file__).with_name("arena_overlap.csv").open(encoding="utf-8") as fil
         EVIDENCE.setdefault(key, {}).update({s: float(row[s]) for s in SCALES if row.get(s)})
 
 
+# AA v5 has a different scale. Use it as an input rather than pooling it
+# with the planner's earlier index. Only published Elo can be an AA input.
+AA_REFERENCE = {k: r["aa_legacy"] for k, r in EVIDENCE.items() if "aa_legacy" in r}
+for _key in CATALOG:
+    EVIDENCE[_key]["elo"] = RATINGS[_key]
+AA_GROUP: dict[str, str] = {}
+for _key in AA_REFERENCE:
+    _source = OPEN_MODEL_ARCHITECTURE_SOURCES.get(_key)
+    _org = _source.repository.split("/")[3].lower() if _source else "mistralai"
+    AA_GROUP[_key] = {"cohereforai": "coherelabs", "meta-models": "meta-llama"}.get(_org, _org)
+
+
+def _target(aa: bool):
+    return (AA_REFERENCE, AA_GROUP) if aa else (RATINGS, FAMILY)
+
+
 @lru_cache(maxsize=512)
-def fit(scale: str, exclude: str = "") -> tuple[float, float, float, float] | None:
+def fit(
+    scale: str, exclude: str = "", *, aa: bool = False
+) -> tuple[float, float, float, float] | None:
+    ratings, groups = _target(aa)
     pairs = [
         (EVIDENCE[k][scale], rating)
-        for k, rating in RATINGS.items()
-        if scale in EVIDENCE.get(k, {}) and FAMILY.get(k, k) != exclude
+        for k, rating in ratings.items()
+        if scale in EVIDENCE.get(k, {}) and groups.get(k, k) != exclude
     ]
     if len(pairs) < 6 or len({x for x, _ in pairs}) < 2:
         return None
@@ -55,30 +75,35 @@ def fit(scale: str, exclude: str = "") -> tuple[float, float, float, float] | No
     return slope, intercept, min(x), max(x)
 
 
-def predict(key: str, scales: list[str], exclude: str = "") -> dict[str, float]:
+def predict(
+    key: str, scales: list[str], exclude: str = "", *, aa: bool = False
+) -> dict[str, float]:
     estimates = {}
     for scale, value in EVIDENCE.get(key, {}).items():
         if scale not in scales:
             continue
-        model = fit(scale, exclude)
+        model = fit(scale, exclude, aa=aa)
         if model:
             slope, intercept, lo, hi = model
             estimates[scale] = intercept + slope * min(hi, max(lo, value))
     return estimates
 
 
-def validation(scales: list[str], catalog_only: bool = False) -> list[tuple[str, float, float]]:
+def validation(
+    scales: list[str], catalog_only: bool = False, *, aa: bool = False
+) -> list[tuple[str, float, float]]:
+    ratings, groups = _target(aa)
     results = []
-    for key, score in RATINGS.items():
+    for key, score in ratings.items():
         if catalog_only and key not in CATALOG:
             continue
-        group = FAMILY.get(key, key)
-        estimates = predict(key, scales, group)
+        group = groups.get(key, key)
+        estimates = predict(key, scales, group, aa=aa)
         if estimates:
             baseline = median(
                 v
-                for k, v in RATINGS.items()
-                if FAMILY.get(k, k) != group and any(s in EVIDENCE.get(k, {}) for s in scales)
+                for k, v in ratings.items()
+                if groups.get(k, k) != group and any(s in EVIDENCE.get(k, {}) for s in scales)
             )
             results.append((key, abs(score - median(estimates.values())), abs(score - baseline)))
     return results
@@ -89,10 +114,11 @@ def ranks(values: list[float]) -> list[float]:
     return [ordered.index(v) + (ordered.count(v) - 1) / 2 for v in values]
 
 
-def stats(scale: str) -> tuple[int, float, float, float, float]:
-    x = [row[scale] for k, row in EVIDENCE.items() if k in RATINGS and scale in row]
-    y = [float(RATINGS[k]) for k, row in EVIDENCE.items() if k in RATINGS and scale in row]
-    errors = validation([scale])
+def stats(scale: str, *, aa: bool = False) -> tuple[int, float, float, float, float]:
+    ratings, _ = _target(aa)
+    x = [row[scale] for k, row in EVIDENCE.items() if k in ratings and scale in row]
+    y = [float(ratings[k]) for k, row in EVIDENCE.items() if k in ratings and scale in row]
+    errors = validation([scale], aa=aa)
     return (
         len(x),
         correlation(x, y),
@@ -107,31 +133,41 @@ def stats(scale: str) -> tuple[int, float, float, float, float]:
 INPUTS = ["webdev", "agent", "aa_legacy", "aa_v5", "gpqa", "terminal", "mmlu_pro", "livebench"]
 
 
-def estimate(key: str) -> dict | None:
-    if key in RATINGS:
+AA_INPUTS = ["elo" if s == "aa_legacy" else s for s in INPUTS]
+AA_NAMES = {s: ("Arena Text Elo" if s == "elo" else SCALES[s]) for s in AA_INPUTS}
+
+
+def estimate(key: str, *, aa: bool = False) -> dict | None:
+    ratings, _ = _target(aa)
+    if key in ratings or key.startswith("external:"):
         return None
-    votes = predict(key, INPUTS)
+    votes = predict(key, AA_INPUTS if aa else INPUTS, aa=aa)
     if not votes:
         return None
     sources = []
     for scale in votes:
         value = EVIDENCE[key][scale]
-        model = fit(scale)
+        model = fit(scale, aa=aa)
         limited = model is not None and not model[2] <= value <= model[3]
-        sources.append(f"{SCALES[scale]} {value:g}" + (" (clipped)" if limited else ""))
-    return {"score": round(median(votes.values())), "sources": sources}
+        name = AA_NAMES[scale] if aa else SCALES[scale]
+        sources.append(f"{name} {value:g}" + (" (clipped)" if limited else ""))
+    return {
+        "score": round(median(votes.values()), 1) if aa else round(median(votes.values())),
+        "sources": sources,
+    }
 
 
-@lru_cache(maxsize=1)
-def calibration() -> dict:
-    results = validation(INPUTS, catalog_only=True)
+@lru_cache(maxsize=2)
+def calibration(*, aa: bool = False) -> dict:
+    results = validation(AA_INPUTS if aa else INPUTS, catalog_only=not aa, aa=aa)
+    decimals = 1 if aa else None
     errors = [e for _, e, _ in results]
     return dict(
         n=len(results),
-        mae=round(mean(errors)),
-        baseline=round(mean(b for _, _, b in results)),
-        p90=round(quantiles(errors, n=10, method="inclusive")[-1]),
-        scales=[(name, *stats(s)) for s, name in SCALES.items()],
+        mae=round(mean(errors), decimals),
+        baseline=round(mean(b for _, _, b in results), decimals),
+        p90=round(quantiles(errors, n=10, method="inclusive")[-1], decimals),
+        scales=[(name, *stats(s, aa=aa)) for s, name in (AA_NAMES if aa else SCALES).items()],
     )
 
 

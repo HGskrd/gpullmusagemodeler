@@ -19,7 +19,7 @@ main a { color:var(--acc); }
 .results { margin-top:20px; overflow:auto; max-height:65vh; }
 .results table { width:100%; border-collapse:collapse; font:12px var(--mono); }
 .results :is(td,th) { text-align:right; padding:7px; border-bottom:1px solid var(--b1); white-space:nowrap; }
-.results :is(td,th):first-child, .results :is(td,th):nth-child(n+7) { text-align:left; font-family:var(--sans); }
+.results :is(td,th):first-child, .results :is(td,th):nth-child(n+8) { text-align:left; font-family:var(--sans); }
 .results th { background:var(--bg1); position:sticky; top:0; font-family:var(--sans); }
 .results tr:hover { background:var(--bg1); }
 @media(max-width:680px) {
@@ -41,9 +41,9 @@ main a { color:var(--acc); }
 #formats input[value="fp8"] { accent-color:var(--fp8); }
 #formats input[value="nvfp4"] { accent-color:var(--nvfp4); }
 #formats input[value="mxfp4"] { accent-color:var(--mxfp4); }
-#formats #estimateToggle[hidden] { display:none; }
+#formats #lossToggle { font-family:var(--sans); }
 #formats #estimateToggle { font-family:var(--sans); }
-#calibration { margin:8px 0; font-size:13px; max-width:860px; }
-#calibration summary { cursor:pointer; color:var(--acc); font-weight:600; }
-#calibration p, #calibration .results { margin:8px 0; }
-.results td:last-child { white-space:normal; min-width:190px; }
+.calibration { margin:8px 0; font-size:13px; max-width:860px; }
+.calibration summary { cursor:pointer; color:var(--acc); font-weight:600; }
+.calibration p, .calibration .results { margin:8px 0; }
+#rows td:nth-last-child(-n+2) { white-space:normal; min-width:180px; }
