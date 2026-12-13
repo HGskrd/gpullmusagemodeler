@@ -1,0 +1,14 @@
+{# Shared primary header across Calculator, Model frontier, User guide, and Use cases.
+   Pass `active_nav` ('planner' | 'frontier' | 'explainer' | 'use_cases') and `page_subtitle`. #}
+<header class="topbar">
+  <div class="topbar-brand">
+    <h1>GPU/LLM Usage Modeler</h1>
+    <p class="T" title="{{ page_subtitle }}">{{ page_subtitle }}</p>
+  </div>
+  <nav class="app-tabs" aria-label="Primary">
+    <a href="{{ url_for('planner.index') }}" data-label="Calculator" class="{{ 'on' if active_nav == 'planner' }}"{% if active_nav == 'planner' %} aria-current="page"{% endif %}>Calculator</a>
+    <a href="{{ url_for('planner.frontier') }}" data-label="Model frontier" class="{{ 'on' if active_nav == 'frontier' }}"{% if active_nav == 'frontier' %} aria-current="page"{% endif %}>Model frontier</a>
+    <a href="{{ url_for('planner.explainer') }}" data-label="User guide" class="{{ 'on' if active_nav == 'explainer' }}"{% if active_nav == 'explainer' %} aria-current="page"{% endif %} title="What this calculator does and how to use it">User guide</a>
+    <a href="{{ url_for('use_cases.use_cases') }}" data-label="Use cases" class="{{ 'on' if active_nav == 'use_cases' }}"{% if active_nav == 'use_cases' %} aria-current="page"{% endif %} title="Detailed explanation of the built-in use-case presets">Use cases</a>
+  </nav>
+</header>

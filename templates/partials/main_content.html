@@ -22,6 +22,7 @@
   <div class="cp">{% with label="Config " ~ panel %}
     <div class="hm-cell">{% include "partials/panel_cluster.html" %}</div>
     <div class="hm-cell">{% include "partials/panel_models.html" %}</div>
+    <div class="hm-cell">{% include "partials/panel_memory.html" %}</div>
   {% endwith %}</div>
   {% endfor %}
 </div>
@@ -30,7 +31,10 @@
 <div class="hm-row">
   {% with label="" %}
   <div class="hm-cell">{% include "partials/panel_cluster.html" %}</div>
-  <div class="hm-cell">{% include "partials/panel_models.html" %}</div>
+  <div class="hm-stack">
+    <div class="hm-cell">{% include "partials/panel_models.html" %}</div>
+    <div class="hm-cell">{% include "partials/panel_memory.html" %}</div>
+  </div>
   {% endwith %}
 </div>
 {% endfor %}

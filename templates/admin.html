@@ -3,51 +3,44 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Planner Admin</title>
+<title>Planner Admin · Raw snapshots</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='admin/admin.css') }}">
 <style>
   :root {
-    color-scheme: light;
-    --bg: #f5f2eb;
-    --panel: #fffdf8;
-    --line: #ddd4c5;
-    --text: #1f1d18;
-    --muted: #6a6357;
-    --accent: #245c73;
-    --chip: #ece5d7;
+    --vc-head: #eaeae4;
+    --vc-latest: #f5f5f0;
+    --vc-th: #eaeae4;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--bg); color: var(--text); font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; font-size: 13px; line-height: 1.4; }
-
-  .page { padding: 18px 22px; max-width: 1300px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-
-  /* Topbar */
-  .topbar { display: flex; justify-content: space-between; align-items: center; }
-  h1 { font-size: 17px; font-weight: 600; }
-  .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --vc-head: #1a1a18;
+      --vc-latest: #151513;
+      --vc-th: #1a1a18;
+    }
+  }
+  .meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
   .meta strong { color: var(--text); }
-  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 12px; font: inherit; font-size: 12px; cursor: pointer; color: var(--text); }
-  .btn:hover { background: var(--chip); }
 
   /* Filter bar */
   .filterbar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .search {
-    border: 1px solid var(--line); background: var(--panel); border-radius: 6px;
-    padding: 5px 10px; font: inherit; font-size: 12px; width: 260px; outline: none; color: var(--text);
+    border: 1px solid var(--line); background: var(--bg); border-radius: 5px;
+    padding: 4px 9px; font: inherit; font-size: 11.5px; width: 260px; outline: none; color: var(--text);
   }
   .search:focus { border-color: var(--accent); }
   .fbtn {
-    border: 1px solid var(--line); background: var(--panel); border-radius: 6px;
-    padding: 4px 10px; font: inherit; font-size: 11px; cursor: pointer; color: var(--muted);
+    border: 1px solid var(--line); background: var(--bg); border-radius: 4px;
+    padding: 3px 9px; font: inherit; font-size: 11px; cursor: pointer; color: var(--muted);
   }
-  .fbtn:hover { background: var(--chip); }
+  .fbtn:hover { background: var(--chip); color: var(--text); }
   .fbtn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .vis-count { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .vis-count { font-size: 11.5px; color: var(--muted); margin-left: auto; }
 
   /* Visitor card */
   .vc {
-    background: var(--panel);
+    background: var(--bg);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 6px;
     overflow: hidden;
   }
   .vc.hidden { display: none; }
@@ -55,8 +48,8 @@
   /* Card header */
   .vc-head {
     display: flex; align-items: baseline; gap: 10px;
-    padding: 9px 14px;
-    background: #ede8df;
+    padding: 8px 12px;
+    background: var(--vc-head);
     border-bottom: 1px solid var(--line);
   }
   .vid { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; font-weight: 700; color: var(--accent); }
@@ -64,33 +57,33 @@
 
   /* Latest config snapshot */
   .vc-latest {
-    padding: 9px 14px 10px;
+    padding: 8px 12px 9px;
     border-bottom: 1px solid var(--line);
-    background: #fffcf4;
+    background: var(--vc-latest);
     display: flex; flex-direction: column; gap: 3px;
   }
-  .vc-hw { font-size: 13px; font-weight: 600; color: var(--text); }
-  .vc-models { font-size: 12px; color: var(--muted); }
+  .vc-hw { font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .vc-models { font-size: 11.5px; color: var(--muted); }
   .vc-cmp { font-size: 11px; color: var(--muted); margin-top: 2px; }
-  .vc-cmp-label { font-weight: 600; color: #5a3a7e; }
-  .vc-empty { font-size: 12px; color: var(--muted); font-style: italic; padding: 9px 14px 10px; border-bottom: 1px solid var(--line); }
+  .vc-cmp-label { font-weight: 600; color: var(--accent); }
+  .vc-empty { font-size: 12px; color: var(--muted); font-style: italic; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 
   /* Timeline table */
   .vc-tbl { width: 100%; border-collapse: collapse; }
-  .vc-tbl td { padding: 5px 10px; border-bottom: 1px solid #ece7dd; vertical-align: top; }
+  .vc-tbl td { padding: 5px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
   .vc-tbl tr:last-child td { border-bottom: 0; }
-  .vc-tbl tr.dr:hover td { background: rgba(245,242,235,0.6); }
+  .vc-tbl tr.dr:hover td { background: var(--panel); }
   .vc-tbl tr.hidden { display: none; }
 
   /* Timeline header row */
   .vc-tbl thead th {
     padding: 5px 10px;
-    background: #f5f1ea;
+    background: var(--vc-th);
     color: var(--muted);
     font-size: 10px;
     text-transform: uppercase;
-    letter-spacing: 0.07em;
-    font-weight: 700;
+    letter-spacing: 0.06em;
+    font-weight: 600;
     text-align: left;
     border-bottom: 1px solid var(--line);
   }
@@ -106,12 +99,12 @@
   .hwb { color: var(--muted); font-size: 11px; }
 
   /* Badges */
-  .badge { display: inline-block; border-radius: 4px; padding: 1px 6px; font-size: 11px; white-space: nowrap; line-height: 1.6; }
-  .b-gpu     { background: #dce9f2; color: #1a4762; }
-  .b-model   { background: #d8f0e5; color: #1a5a32; }
+  .badge { display: inline-block; border-radius: 4px; padding: 1px 6px; font-size: 10.5px; white-space: nowrap; line-height: 1.5; }
+  .b-gpu     { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); color: var(--accent); }
+  .b-model   { background: color-mix(in srgb, var(--good) 14%, var(--bg)); color: var(--good-ink); }
   .b-open    { background: var(--chip); color: var(--muted); }
-  .b-compare { background: #ecdff5; color: #5a3a7e; }
-  .b-other   { background: #f2e9cc; color: #5a4010; }
+  .b-compare { background: color-mix(in srgb, #7a52b3 16%, var(--bg)); color: var(--text); }
+  .b-other   { background: var(--banner); color: var(--banner-ink); }
 
   /* JSON */
   .jtog { font-size: 11px; color: var(--accent); cursor: pointer; background: none; border: none; font: inherit; text-decoration: underline dotted; padding: 0; white-space: nowrap; }

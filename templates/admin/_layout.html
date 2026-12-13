@@ -15,7 +15,7 @@
     <div class="topbar-brand"><h1>GPU/LLM Usage Modeler</h1><p class="T">Admin · {{ title }} · {{ subtitle }}</p></div>
     <nav class="nav" aria-label="Admin pages">
       {% for endpoint, _template, label, _title, _sub in pages %}
-      <a href="{{ url_for('admin.' ~ endpoint) }}" class="{{ 'on' if endpoint == page else '' }}">{{ label }}</a>
+      <a href="{{ url_for('admin.' ~ endpoint) }}" class="{{ 'on' if endpoint == page else '' }}"{% if endpoint == page %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
       <a href="{{ url_for('admin.snapshots') }}">Raw snapshots</a>
     </nav>

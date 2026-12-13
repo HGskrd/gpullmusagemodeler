@@ -11,10 +11,9 @@
   {% set dist = state.embedding_doc_dist %}
   {% set buckets = EMBEDDING_DOC_BUCKETS %}
   {% set norm = normalize_dist(dist) %}
-  <div class="flex" style="margin-bottom:4px;">
+  <div class="seg-ctl" style="margin-bottom:6px;" role="group" aria-label="Document length preset">
     {% for tk in EMBEDDING_DOC_PRESETS.keys() %}
-    <button class="sm"
-            style="{{ 'background:var(--fg0);color:var(--bg0);border-color:var(--fg0);' if state.embedding_doc_pre == tk else '' }}"
+    <button type="button" aria-pressed="{{ 'true' if state.embedding_doc_pre == tk else 'false' }}"
             hx-post="/task/preset" hx-target="#main-content"
             hx-vals='{"panel":"{{ panel }}","key":"{{ tk }}"}'>{{ tk }}</button>
     {% endfor %}

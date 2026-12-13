@@ -16,30 +16,24 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 
-<div class="topbar">
-  <div>
-    <h1>GPU/LLM Usage Modeler</h1>
-    <p class="T">Accelerator roofline and capacity planner · continuous batching · profiled non-KV anchored KV capacity</p>
-  </div>
-  <div class="flex" style="gap:6px;">
-    <div class="flex" id="compareControls" style="gap:6px;">
+{% set active_nav = 'planner' %}
+{% set page_subtitle = 'Accelerator roofline and capacity planner · continuous batching · profiled non-KV anchored KV capacity' %}
+{% include "partials/topbar.html" %}
+
+<div class="subbar">
+  {% include "partials/assumptions_bar.html" %}
+  <div class="subbar-actions">
+    <div class="flex" id="compareControls" style="gap:4px;">
       {% include "partials/compare_controls.html" %}
     </div>
+    <span class="subbar-sep" aria-hidden="true"></span>
     <span class="scenario-actions" aria-label="Scenario actions">
       <button type="button" class="ghost sm" hx-post="/session/reset" hx-target="#main-content">Start blank</button>
       <button type="button" class="ghost sm" onclick="exportScenario()">Export</button>
       <button type="button" class="ghost sm" onclick="document.getElementById('scenarioImportInput').click()">Import</button>
     </span>
-    <nav class="app-tabs" aria-label="Primary">
-      <a href="{{ url_for('planner.index') }}" class="on">Calculator</a>
-      <a href="{{ url_for('planner.frontier') }}">Model frontier</a>
-      <a href="{{ url_for('planner.explainer') }}" title="What this calculator does and how to use it">User guide</a>
-      <a href="{{ url_for('use_cases.use_cases') }}" title="Detailed explanation of the built-in use-case presets">Use cases</a>
-    </nav>
   </div>
 </div>
-
-{% include "partials/assumptions_bar.html" %}
 <input id="scenarioImportInput" type="file" accept="application/json,.json" hidden onchange="importScenario(this)" />
 
 <div id="main-content" tabindex="-1" aria-label="Planner configuration" {% if needs_tab_sync|default(false) %}inert aria-busy="true"{% endif %}>
@@ -75,6 +69,7 @@
 </details>
 
 <script src="{{ url_for('static', filename='gpu_picker.js') }}" defer></script>
+<script src="{{ url_for('static', filename='chart_style.js') }}" defer></script>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 <script src="{{ url_for('static', filename='econ.js') }}" defer></script>
 </body>

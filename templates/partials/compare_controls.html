@@ -2,16 +2,15 @@
         type="button"
         hx-post="/compare/duplicate"
         hx-target="#main-content"
-        style="font-size:10px;"
-        class="{{ 'on' if B else '' }}">
-  ⊞ {{ 'Replace B with A' if B else 'Duplicate A to compare' }}
+        class="sm {{ 'outline-acc' if B else '' }}">
+  ⊞ {{ 'Replace B with A' if B else 'Compare A/B' }}
 </button>
 {% if B %}
 <button id="closeCompareBtn"
         type="button" aria-label="Close comparison and remove configuration B"
         hx-post="/compare/close"
         hx-target="#main-content"
-        style="font-size:10px;">
+        class="ghost sm">
   ✕ Close Compare
 </button>
 {% endif %}

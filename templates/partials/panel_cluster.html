@@ -1,4 +1,4 @@
-{# Hardware for one config: GPU pools, memory budget, engine tuning, per-GPU memory. #}
+{# Hardware for one config: GPU pools, TCO, machine shape and D2 allocation map. #}
 <div class="panel">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
     <h2 style="margin:0;">Hardware{% if label %} · {{ label }}{% endif %}</h2>
@@ -27,18 +27,21 @@
                hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}"}' />
         <button type="button" aria-label="Add {{ count_step }} {{ gpu.name }} GPU{{ 's' if count_step != 1 else '' }}" hx-post="/gpu/qty" hx-target="#main-content" hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}","delta":"{{ count_step }}"}'>+</button>
       </div>
-      <button class="ghost sm" aria-label="Remove {{ gpu.name }} pool" title="Remove {{ gpu.name }} pool" hx-post="/gpu/remove" hx-target="#main-content" hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}"}' data-fast-remove style="color:var(--red);padding:2px 7px;">✕</button>
+      <button class="ghost sm rm-btn" aria-label="Remove {{ gpu.name }} pool" title="Remove {{ gpu.name }} pool" hx-post="/gpu/remove" hx-target="#main-content" hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}"}' data-fast-remove>✕</button>
     </div>
-    <div style="display:flex;align-items:center;gap:4px;margin-top:4px;">
-      <label class="T tip" for="gpu-cost-{{ panel }}-{{ gp.uid }}" style="white-space:nowrap;" title="Amortized total cost of ownership per GPU-hour: hardware capex spread over its useful life, plus power, cooling, datacenter, and ops. New pools are pre-filled from the researched catalog default; edit it to match your quote, or set 0 to suppress economics.">TCO $/GPU·hr</label>
+    <div style="display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap;">
+      <label class="T tip" for="gpu-cost-{{ panel }}-{{ gp.uid }}" style="white-space:nowrap;" title="Amortized total cost of ownership per GPU-hour: hardware capex spread over its useful life, plus power, cooling, datacenter, and ops. New pools are pre-filled from the researched catalog default; edit it to match your quote, or set 0 to suppress economics.">TCO</label>
       {# Text, not type=number: number inputs render the browser locale's decimal
          comma ("1,32"). The route accepts either separator; posting on change
          keeps a half-typed "1," from re-rendering under the cursor. #}
-      <input id="gpu-cost-{{ panel }}-{{ gp.uid }}" type="text" inputmode="decimal" name="value"
-             style="width:60px;font-size:11px;font-family:var(--mono);"
-             value="{{ "%.2f"|format(gp.cost_per_gpu_hour) }}"
-             hx-post="/gpu/cost" hx-target="#main-content" hx-trigger="change"
-             hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}"}' />
+      <span class="u-input">
+        <span class="u-affix" aria-hidden="true">$</span>
+        <input id="gpu-cost-{{ panel }}-{{ gp.uid }}" type="text" inputmode="decimal" name="value"
+               value="{{ "%.2f"|format(gp.cost_per_gpu_hour) }}"
+               hx-post="/gpu/cost" hx-target="#main-content" hx-trigger="change"
+               hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}"}' />
+        <span class="u-affix r" aria-hidden="true">/GPU·hr</span>
+      </span>
       {% if gp.cost_per_gpu_hour == 0 and gpu.default_tco_per_gpu_hour == 0 %}
       <span class="T" title="{{ gpu.price_note }}">Quote required · cost excluded</span>
       {% endif %}
@@ -48,112 +51,7 @@
     </div>
     {% include "partials/pool_machines.html" %}
   </div>
+  {% else %}
+  <div class="T" style="padding:6px 2px;">No GPU pools yet. Click + Add GPU to start sizing.</div>
   {% endfor %}
-
-  <div style="display:flex;align-items:center;gap:5px;margin-top:4px;">
-    <label class="T tip" for="settings-mu-{{ panel }}" title="Requested fraction of device memory (HBM or unified memory) the runtime can use before weights and profiled non-KV memory are subtracted.">gpu_mem_util</label>
-    <input id="settings-mu-{{ panel }}" type="range" min="50" max="98" value="{{ (state.mu * 100)|int }}" style="flex:1;"
-           hx-post="/settings/mu" hx-target="#main-content" hx-trigger="change"
-           hx-vals='{"panel":"{{ panel }}"}' name="value"
-           data-live-target="#settings-mu-val-{{ panel }}"
-           data-live-scale="0.01" data-live-decimals="2" />
-    <span class="M T" id="settings-mu-val-{{ panel }}">{{ "%.2f"|format(state.mu) }}</span>
-  </div>
-
-  <div style="display:flex;align-items:center;gap:5px;margin-top:4px;">
-    <label class="T tip" for="settings-nonkv-{{ panel }}" title="Runtime memory reserved per GPU for activations, CUDA graphs, NCCL scratch, sampler state, and other non-KV overhead not captured by weights.">Profiled non-KV</label>
-    <input id="settings-nonkv-{{ panel }}" type="range" min="0" max="{{ [32, state.profiled_non_kv_gb|round(0, 'ceil')|int]|max }}" value="{{ state.profiled_non_kv_gb|int }}" step="1" style="flex:1;"
-           hx-post="/settings/non-kv" hx-target="#main-content" hx-trigger="change"
-           hx-vals='{"panel":"{{ panel }}"}' name="value"
-           data-live-target="#settings-nonkv-val-{{ panel }}"
-           data-live-suffix=" GB" />
-    <span class="M T" id="settings-nonkv-val-{{ panel }}">{{ "%.0f"|format(state.profiled_non_kv_gb) }} GB</span>
-  </div>
-
-  <details style="margin-top:5px;">
-    <summary class="T" style="cursor:pointer;user-select:none;font-weight:500;">⚙ Efficiency parameters</summary>
-    <div class="T" style="margin-top:4px;font-weight:600;">Prefill-only</div>
-    <div style="margin-top:3px;display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;">
-      {% for label2, key, val, min_v, max_v, tip in [
-        ('BW efficiency', 'prefill_bw_eff', state.prefill_bw_eff, 50, 100, 'Fraction of peak memory and collective bandwidth achieved during prefill'),
-        ('Compute efficiency', 'prefill_comp_eff', state.prefill_comp_eff, 50, 100, 'Fraction of peak FLOP/s achieved during prefill'),
-        ('Overhead factor', 'prefill_overhead', state.prefill_overhead, 0, 25, 'Runtime overhead applied to prefill'),
-        ('Paged KV overhead', 'prefill_paged_oh', state.prefill_paged_oh, 0, 25, 'KV paging tax during prompt ingestion'),
-        ('AR overlap', 'prefill_ar_overlap', state.prefill_ar_overlap, 0, 80, 'All-reduce hidden behind prefill compute'),
-      ] %}
-      <div style="display:flex;align-items:center;gap:4px;">
-        <label class="T tip" for="eff-{{ key }}-{{ panel }}" title="{{ tip }}" style="min-width:90px;">{{ label2 }}</label>
-        <input id="eff-{{ key }}-{{ panel }}" type="range" min="{{ min_v }}" max="{{ max_v }}" value="{{ (val * 100)|int }}"
-               style="flex:1;min-width:50px;"
-               hx-post="/settings/eff" hx-target="#main-content" hx-trigger="change"
-               hx-vals='{"panel":"{{ panel }}","key":"{{ key }}"}' name="value"
-               data-live-target="#eff-{{ key }}-val-{{ panel }}"
-               data-live-suffix="%" />
-        <span class="M T" id="eff-{{ key }}-val-{{ panel }}" style="min-width:40px;text-align:right;">{{ (val * 100)|int }}%</span>
-      </div>
-      {% endfor %}
-    </div>
-
-    <div class="T" style="margin-top:6px;font-weight:600;">Decode-only</div>
-    <div style="margin-top:3px;display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;">
-      {% for label2, key, val, min_v, max_v, tip in [
-        ('BW efficiency', 'decode_bw_eff', state.decode_bw_eff, 50, 100, 'Fraction of peak memory and collective bandwidth achieved during decode'),
-        ('Compute efficiency', 'decode_comp_eff', state.decode_comp_eff, 50, 100, 'Fraction of peak FLOP/s achieved during decode'),
-        ('Overhead factor', 'decode_overhead', state.decode_overhead, 0, 25, 'Runtime overhead applied to decode'),
-        ('Paged KV overhead', 'decode_paged_oh', state.decode_paged_oh, 0, 25, 'KV paging tax during decode'),
-        ('AR overlap', 'decode_ar_overlap', state.decode_ar_overlap, 0, 80, 'All-reduce hidden behind decode compute'),
-      ] %}
-      <div style="display:flex;align-items:center;gap:4px;">
-        <label class="T tip" for="eff-{{ key }}-{{ panel }}" title="{{ tip }}" style="min-width:90px;">{{ label2 }}</label>
-        <input id="eff-{{ key }}-{{ panel }}" type="range" min="{{ min_v }}" max="{{ max_v }}" value="{{ (val * 100)|int }}"
-               style="flex:1;min-width:50px;"
-               hx-post="/settings/eff" hx-target="#main-content" hx-trigger="change"
-               hx-vals='{"panel":"{{ panel }}","key":"{{ key }}"}' name="value"
-               data-live-target="#eff-{{ key }}-val-{{ panel }}"
-               data-live-suffix="%" />
-        <span class="M T" id="eff-{{ key }}-val-{{ panel }}" style="min-width:40px;text-align:right;">{{ (val * 100)|int }}%</span>
-      </div>
-      {% endfor %}
-      <div style="display:flex;align-items:center;gap:4px;">
-        <label class="T tip" for="eff-spec_acceptance-{{ panel }}" title="Global per-token speculative acceptance override. 0% (auto) uses each drafter's fitted acceptance; any other value replaces it for every spec-enabled model." style="min-width:90px;">Spec accept α</label>
-        <input id="eff-spec_acceptance-{{ panel }}" type="range" min="0" max="99" value="{{ (state.spec_acceptance * 100)|int }}"
-               style="flex:1;min-width:50px;"
-               hx-post="/settings/eff" hx-target="#main-content" hx-trigger="change"
-               hx-vals='{"panel":"{{ panel }}","key":"spec_acceptance"}' name="value"
-               data-live-target="#eff-spec_acceptance-val-{{ panel }}" />
-        <span class="M T" id="eff-spec_acceptance-val-{{ panel }}" style="min-width:40px;text-align:right;">{% if state.spec_acceptance > 0 %}{{ (state.spec_acceptance * 100)|int }}%{% else %}auto{% endif %}</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:4px;">
-        <label class="T tip" for="eff-decode-sched-{{ panel }}" title="Approximate scheduler working-set budget before decode efficiency degrades." style="min-width:90px;">Sched budget</label>
-        <input id="eff-decode-sched-{{ panel }}" type="range" min="2048" max="65536" step="1024" value="{{ state.decode_sched_budget }}"
-               style="flex:1;min-width:50px;"
-               hx-post="/settings/int" hx-target="#main-content" hx-trigger="change"
-               hx-vals='{"panel":"{{ panel }}","key":"decode_sched_budget"}' name="value"
-               data-live-target="#eff-decode_sched_budget-val-{{ panel }}"
-               data-live-format="fmt_num" />
-        <span class="M T" id="eff-decode_sched_budget-val-{{ panel }}" style="min-width:56px;text-align:right;">{{ state.decode_sched_budget|fmt_num }}</span>
-      </div>
-    </div>
-
-    <div class="T" style="margin-top:6px;font-weight:600;">Shared</div>
-    <div style="margin-top:3px;display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;">
-      {% for label2, key, val, min_v, max_v, tip, kind in [
-        ('KV slack reserve', 'kv_slack', state.kv_slack, 0, 10, 'Residual KV loss after allocation', 'pct'),
-        ('MoE imbalance', 'moe_imbalance', state.moe_imbalance, 100, 200, 'Penalty for expert skew and routing tails', 'x'),
-        ('P/D interference', 'pd_interference', state.pd_interference, 0, 100, 'Blend between bottlenecked overlap and fully serialized prefill/decode', 'pct'),
-      ] %}
-      <div style="display:flex;align-items:center;gap:4px;">
-        <label class="T tip" for="eff-{{ key }}-{{ panel }}" title="{{ tip }}" style="min-width:90px;">{{ label2 }}</label>
-        <input id="eff-{{ key }}-{{ panel }}" type="range" min="{{ min_v }}" max="{{ max_v }}" value="{{ (val * 100)|int }}"
-               style="flex:1;min-width:50px;"
-               hx-post="/settings/eff" hx-target="#main-content" hx-trigger="change"
-               hx-vals='{"panel":"{{ panel }}","key":"{{ key }}"}' name="value"
-               data-live-target="#eff-{{ key }}-val-{{ panel }}"
-               {% if kind == 'x' %}data-live-scale="0.01" data-live-decimals="2" data-live-suffix="×"{% else %}data-live-suffix="%"{% endif %} />
-        <span class="M T" id="eff-{{ key }}-val-{{ panel }}" style="min-width:50px;text-align:right;">{% if kind == 'x' %}{{ "%.2f"|format(val) }}×{% else %}{{ (val * 100)|int }}%{% endif %}</span>
-      </div>
-      {% endfor %}
-    </div>
-  </details>
-  {% include "partials/membar.html" %}
 </div>

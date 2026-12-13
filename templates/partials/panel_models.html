@@ -41,14 +41,14 @@
   <div class="T" style="padding:6px 2px;">No models yet. Add one, or let the planner recommend a set.</div>
   {% endif %}
   {% if state.auto_mode and state.auto_excluded %}
-  <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border);">
-    <span class="T" style="display:block;margin-bottom:4px;color:var(--fg3);">Excluded from auto</span>
+  <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--b1);">
+    <span class="T" style="display:block;margin-bottom:4px;color:var(--fg2);">Excluded from auto</span>
     <div style="display:flex;flex-wrap:wrap;gap:4px;">
       {% for key in state.auto_excluded %}
         {% if key in MODELS %}
-        <div style="display:flex;align-items:center;gap:4px;padding:2px 6px;border:1px solid var(--border);border-radius:4px;opacity:0.5;">
+        <div style="display:flex;align-items:center;gap:4px;padding:2px 6px;border:1px solid var(--b1);border-radius:4px;opacity:0.65;">
           <span class="T">{{ MODELS[key].name }}</span>
-          <button class="ghost sm" aria-label="Allow {{ MODELS[key].name }} in recommendations" title="Allow {{ MODELS[key].name }} in recommendations" style="padding:1px 7px;"
+          <button class="ghost sm rm-btn" aria-label="Allow {{ MODELS[key].name }} in recommendations" title="Allow {{ MODELS[key].name }} in recommendations"
                   hx-post="/model/auto-reallow"
                   hx-target="#main-content"
                   hx-vals='{"panel":"{{ panel }}","key":"{{ key }}"}'>✕</button>

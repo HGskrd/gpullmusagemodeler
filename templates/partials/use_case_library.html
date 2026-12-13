@@ -1,4 +1,4 @@
-<section class="docs-section panel">
+<section class="docs-section">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
     <div>
       <h2 style="margin-bottom:3px;">Use-Case Library</h2>
@@ -22,11 +22,11 @@
   {% set scale_max = [scale_kind.max, preset.scale_value]|max %}
   {% set scale_dec = scale_decimals(scale_kind) %}
   <section class="panel def-card" id="{{ key }}" data-fast-card>
-    <button class="ghost sm" aria-label="Remove use-case definition {{ preset.name }}" title="Remove use-case definition {{ preset.name }}" style="position:absolute;top:7px;right:7px;color:var(--red);padding:1px 7px;"
+    <button class="ghost sm rm-btn" aria-label="Remove use-case definition {{ preset.name }}" title="Remove use-case definition {{ preset.name }}" style="position:absolute;top:7px;right:7px;"
             hx-post="/use-cases/definition/remove"
             hx-target="#useCaseLibrary"
             data-fast-remove
-            hx-vals='{"key":"{{ key }}"}'>x</button>
+            hx-vals='{"key":"{{ key }}"}'>✕</button>
 
     <div class="usecase-head" style="padding-right:24px;">
       <input type="text" class="pr-name def-name"
@@ -42,22 +42,24 @@
 
     <div class="def-row">
       <span class="T">Modality</span>
-      <select name="value" aria-label="Modality for {{ preset.name }}"
-              hx-post="/use-cases/definition/set" hx-target="#useCaseLibrary" hx-trigger="change"
-              hx-vals='{"key":"{{ key }}","field":"workload_kind"}'>
-        {% for kind in ('llm', 'asr', 'embedding', 'decision') %}
-        <option value="{{ kind }}" {{ 'selected' if preset.get('workload_kind', 'llm') == kind }}>{{ kind|upper }}</option>
+      <div class="seg-ctl" role="group" aria-label="Modality for {{ preset.name }}">
+        {% for kind, kind_label in (('llm', 'LLM'), ('asr', 'ASR'), ('embedding', 'Embedding'), ('decision', 'Decision')) %}
+        <button type="button" aria-pressed="{{ 'true' if preset.get('workload_kind', 'llm') == kind else 'false' }}"
+                hx-post="/use-cases/definition/set" hx-target="#useCaseLibrary"
+                hx-vals='{"key":"{{ key }}","field":"workload_kind","value":"{{ kind }}"}'>{{ kind_label }}</button>
         {% endfor %}
-      </select>
+      </div>
     </div>
     {% if preset.get('workload_kind') == 'decision' %}
     <div class="def-row">
       <span class="T">Task</span>
-      <select name="value" aria-label="Task for {{ preset.name }}" hx-post="/use-cases/definition/set" hx-target="#useCaseLibrary" hx-trigger="change" hx-vals='{"key":"{{ key }}","field":"task_primitive"}'>
+      <div class="seg-ctl" role="group" aria-label="Task for {{ preset.name }}">
       {% for task, label in [('choice', 'Choose'), ('boolean', 'Decide'), ('score', 'Score'), ('span_extraction', 'Extract spans')] %}
-        <option value="{{ task }}" {{ 'selected' if preset.get('task_primitive', 'choice') == task }}>{{ label }}</option>
+        <button type="button" aria-pressed="{{ 'true' if preset.get('task_primitive', 'choice') == task else 'false' }}"
+                hx-post="/use-cases/definition/set" hx-target="#useCaseLibrary"
+                hx-vals='{"key":"{{ key }}","field":"task_primitive","value":"{{ task }}"}'>{{ label }}</button>
       {% endfor %}
-      </select>
+      </div>
     </div>
     {% for field, label, default, minimum in [('questions_per_request', 'Questions / fields per document', 1, 1), ('options_per_question', 'Options / score levels', 4, 2)] %}
     <div class="def-row"><span class="T">{{ label }}</span><input type="number" min="{{ minimum }}" max="128" name="value" value="{{ preset.get(field, default) }}" aria-label="{{ label }} for {{ preset.name }}" hx-post="/use-cases/definition/set" hx-target="#useCaseLibrary" hx-trigger="change" hx-vals='{"key":"{{ key }}","field":"{{ field }}"}'></div>
@@ -276,9 +278,8 @@
     <div class="pc-caps">
       <span class="T">Needs:</span>
       {% for cap in MODEL_CAPABILITIES %}
-      <label class="cap-chip {{ 'on' if cap in preset.get('requires', ()) else '' }}"
-             style="display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border:1px solid var(--b1);border-radius:10px;cursor:pointer;font-size:10px;{% if cap in preset.get('requires', ()) %}background:color-mix(in srgb, var(--acc) 18%, var(--bg0));border-color:var(--acc);color:var(--fg0);{% endif %}">
-        <input type="checkbox" name="value" style="margin:0;"
+      <label class="cap-chip {{ 'on' if cap in preset.get('requires', ()) else '' }}">
+        <input type="checkbox" name="value"
                {{ "checked" if cap in preset.get('requires', ()) else "" }}
                hx-post="/use-cases/definition/set"
                hx-target="#useCaseLibrary"
@@ -335,13 +336,13 @@
 {%- endmacro %}
 
 <div class="toc">
-  <strong style="color:var(--fg2);">Jump to:</strong>
+  <strong>Jump to:</strong>
   {% for preset in USE_CASE_DEFS %}
   <a href="#doc-{{ preset.key }}">{{ preset.name }}</a>
   {% endfor %}
 </div>
 
-<section class="docs-section panel" id="catalog">
+<section class="docs-section" id="catalog">
   <h2>Catalog At A Glance</h2>
   <p class="note">
     These are illustrative large-enterprise scenarios, not industry medians. Sources support the workload shape,
@@ -394,7 +395,7 @@
 {% set out_preset = DIST_PRESETS[preset.out_pre] %}
 {% set latent = preset.get("latent_jobs_day", 0.0) %}
 {% set scale_kind = preset.scale_kind %}
-<section class="docs-section panel" id="doc-{{ preset.key }}">
+<section class="docs-section" id="doc-{{ preset.key }}">
   <div class="usecase-head">
     <h2>{{ preset.name }}</h2>
     <span class="usecase-key">{{ preset.key }}</span>
@@ -453,8 +454,8 @@
   </p>
 
   {% if detail.get("assumption") %}
-  <div class="panel" style="margin:8px 0;padding:8px;background:var(--bg0);">
-    <h3 style="margin-top:0;">Evidence &amp; assumptions</h3>
+  <div class="evidence-note">
+    <h3>Evidence &amp; assumptions</h3>
     <p class="note"><strong>{{ detail.confidence|title }} confidence scenario.</strong> {{ detail.assumption }}</p>
     <p class="note">
       Sources:

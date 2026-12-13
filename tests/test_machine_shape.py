@@ -5,7 +5,12 @@ from placement import retune_models
 from planner_service import add_model
 from presentation.econ import econ_payload
 from presentation.model_cards import get_model_info, tech_scorecard
-from presentation.placement_view import machine_controls, machine_options, placement_view
+from presentation.placement_view import (
+    machine_controls,
+    machine_options,
+    placement_view,
+    pool_placement_view,
+)
 from state import PlannerState, add_gpu, change_gpu_qty, pool_gpu, set_gpu_machines, set_model_strat
 
 
@@ -109,3 +114,47 @@ def test_machine_map_marks_split_copies_and_single_machine():
     set_model_strat(s, am.uid, 8, 1, 2, "both")
     pv = placement_view(s, get_model_info(s, am))
     assert pv["cur"]["span"] == 1 and pv["cur"]["partners"] == ["", ""]
+
+
+def test_pool_placement_view_packs_multiple_models_and_free_slots():
+    state = PlannerState()
+    add_gpu(state, "RTXPRO6000_BW_WS", 6)
+    set_gpu_machines(state, state.gpus[0].uid, 6, 0.0)
+    add_model(state, "l8")
+    add_model(state, "g31")
+    # Assign 2 GPUs to l8 (TP1xDP2) and 2 GPUs to g31 (TP2), leaving 2 free.
+    state.models[0].gpu_count = 2
+    set_model_strat(state, state.models[0].uid, 1, 1, 2, "both")
+    state.models[1].gpu_count = 2
+    set_model_strat(state, state.models[1].uid, 2, 1, 1, "both")
+    ppv = pool_placement_view(state, state.gpus[0])
+    assert ppv is not None
+    assert ppv["n_machines"] == 1
+    assert ppv["used_gpus"] == 4
+    assert ppv["free_gpus"] == 2
+    assert not ppv["any_span"]
+    slots = ppv["machines"][0]["slots"]
+    assert len(slots) == 6
+    assert [s["model_key"] if s else None for s in slots] == ["l8", "l8", "g31", "g31", None, None]
+    assert slots[1]["copy_start"] is True
+    assert slots[3]["copy_start"] is False
+    groups = ppv["machines"][0]["groups"]
+    assert [(g["count"], g["tag"], g["is_free"]) for g in groups] == [
+        (1, "#1", False),
+        (1, "#2", False),
+        (2, "TP2", False),
+        (2, "", True),
+    ]
+
+
+def test_pool_placement_view_flags_cross_machine_spanning_copy():
+    state = _deepseek_on_16_rtx_pro()
+    am = state.models[0]
+    set_model_strat(state, am.uid, 4, 4, 1, "both")
+    ppv = pool_placement_view(state, state.gpus[0])
+    assert ppv is not None
+    assert ppv["n_machines"] == 2
+    assert ppv["any_span"] is True
+    assert [m["partners"] for m in ppv["machines"]] == ["M2", "M1"]
+    assert ppv["machines"][0]["link_next"] == {"kind": "pp", "label": "PP →"}
+    assert ppv["machines"][0]["hot_kind"] == "pp"

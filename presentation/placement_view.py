@@ -11,7 +11,7 @@ Mirrors the planner's own assumptions, it does not add new physics:
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import Any, Optional
 
 from calc import (
     _pp_boundary_counts,
@@ -23,7 +23,7 @@ from calc import (
 )
 from data import GPU
 from placement import _preferred_strategy, _probe_batch_sizes
-from presentation.formatting import layout_label
+from presentation.formatting import layout_label, short_model_name
 from state import GpuPool, ModelAssignment, PlannerState, pool_gpu
 
 COPY_COLORS = [
@@ -141,6 +141,325 @@ def _layout_row(
         "comm_ms": comm_ms,
         "host_by_machine_gb": [b / 1e9 for b in host_by_machine],
         "host_max_gb": max(host_by_machine) / 1e9 if host_by_machine else 0.0,
+    }
+
+
+def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
+    """Unified machine allocation map for one GPU pool across all deployed models.
+
+    Packs every deployed model's copies onto the pool's machines in order,
+    keeping each copy (and each TP group) inside one machine whenever room
+    exists, and leaving remaining pool GPUs visibly free.
+    """
+    if gp.count <= 0:
+        return None
+    g = gp.gpu
+    node_size = max(1, g.node_size)
+    full, rem = divmod(gp.count, node_size)
+    capacities = [node_size] * full + ([rem] if rem else [])
+    n_machines = len(capacities)
+    slots_by_machine: list[list[Optional[dict]]] = [[None] * cap for cap in capacities]
+    free_idx = [0] * n_machines
+    partner_sets: list[set[int]] = [set() for _ in range(n_machines)]
+    models_summary: list[dict] = []
+    any_span = False
+    any_ep_cross = False
+
+    def _assign_slot(mi: int, slot_data: dict) -> None:
+        pos = free_idx[mi]
+        prev = slots_by_machine[mi][pos - 1] if pos > 0 else None
+        slot_data["copy_start"] = bool(
+            prev is not None and prev["uid"] == slot_data["uid"] and prev["rep"] != slot_data["rep"]
+        )
+        slots_by_machine[mi][pos] = slot_data
+        free_idx[mi] += 1
+
+    active_models = [am for am in state.models if am.gpu_uid == gp.uid and am.gpu_count > 0]
+    for am in active_models:
+        m = am.model
+        if m.is_embedding_model or m.is_decision_model:
+            tp, pp, dp = am.prefill_tp, am.prefill_pp, am.prefill_dp
+        else:
+            tp, pp, dp = am.tp, am.pp, am.dp
+        if tp <= 0 or pp <= 0 or dp <= 0 or tp * pp * dp != am.gpu_count:
+            tp, pp, dp = 1, 1, am.gpu_count
+
+        spec = spec_runtime_for(state, am, m)
+        eff = (
+            state.prefill_efficiency
+            if (m.is_embedding_model or m.is_decision_model)
+            else state.decode_efficiency
+        )
+        mem = compute_memory(m, tp, pp, g, state.mu, state.profiled_non_kv_gb, am.prec, eff, spec)
+        kv_gb = (mem.kv_budget / 1e9) if mem else 0.0
+        copy_size = tp * pp
+        sname = short_model_name(m.name)
+        layout_str = layout_label(tp, pp, dp)
+        model_max_span = 1
+
+        for rep in range(dp):
+            copy_machines: set[int] = set()
+            whole_mi = next(
+                (i for i in range(n_machines) if capacities[i] - free_idx[i] >= copy_size),
+                None,
+            )
+            if whole_mi is not None:
+                for stage in range(pp):
+                    for rank in range(tp):
+                        _assign_slot(
+                            whole_mi,
+                            {
+                                "uid": am.uid,
+                                "model_key": am.model_key,
+                                "name": m.name,
+                                "short_name": sname,
+                                "color": m.color,
+                                "rep": rep,
+                                "dp": dp,
+                                "stage": stage,
+                                "pp": pp,
+                                "rank": rank,
+                                "tp": tp,
+                                "layout": layout_str,
+                                "kv_gb": kv_gb,
+                            },
+                        )
+                copy_machines.add(whole_mi)
+            else:
+                for stage in range(pp):
+                    tp_mi = next(
+                        (i for i in range(n_machines) if capacities[i] - free_idx[i] >= tp),
+                        None,
+                    )
+                    if tp_mi is not None:
+                        for rank in range(tp):
+                            _assign_slot(
+                                tp_mi,
+                                {
+                                    "uid": am.uid,
+                                    "model_key": am.model_key,
+                                    "name": m.name,
+                                    "short_name": sname,
+                                    "color": m.color,
+                                    "rep": rep,
+                                    "dp": dp,
+                                    "stage": stage,
+                                    "pp": pp,
+                                    "rank": rank,
+                                    "tp": tp,
+                                    "layout": layout_str,
+                                    "kv_gb": kv_gb,
+                                },
+                            )
+                        copy_machines.add(tp_mi)
+                    else:
+                        for rank in range(tp):
+                            any_mi = next(
+                                (i for i in range(n_machines) if free_idx[i] < capacities[i]),
+                                None,
+                            )
+                            if any_mi is None:
+                                break
+                            _assign_slot(
+                                any_mi,
+                                {
+                                    "uid": am.uid,
+                                    "model_key": am.model_key,
+                                    "name": m.name,
+                                    "short_name": sname,
+                                    "color": m.color,
+                                    "rep": rep,
+                                    "dp": dp,
+                                    "stage": stage,
+                                    "pp": pp,
+                                    "rank": rank,
+                                    "tp": tp,
+                                    "layout": layout_str,
+                                    "kv_gb": kv_gb,
+                                },
+                            )
+                            copy_machines.add(any_mi)
+
+            if len(copy_machines) > 1:
+                any_span = True
+                if m.is_moe:
+                    any_ep_cross = True
+                model_max_span = max(model_max_span, len(copy_machines))
+                for mi in copy_machines:
+                    partner_sets[mi] |= copy_machines - {mi}
+
+        models_summary.append(
+            {
+                "name": sname,
+                "full_name": m.name,
+                "color": m.color,
+                "layout": layout_str,
+                "gpu_count": am.gpu_count,
+                "span": model_max_span,
+            }
+        )
+
+    raw_machines: list[dict[str, Any]] = []
+    # Track which cross-machine link type connects consecutive machines (mi -> mi+1).
+    link_kinds: list[Optional[dict[str, str]]] = [None] * max(0, n_machines - 1)
+    # Detect whether any spanning copy uses TP across machines vs PP across machines.
+    copy_machine_span: dict[tuple[int, int], set[int]] = {}
+    copy_tp_cross: dict[tuple[int, int], bool] = {}
+    copy_label: dict[tuple[int, int], str] = {}
+    for mi, slots in enumerate(slots_by_machine):
+        for s in slots:
+            if s is None:
+                continue
+            ck = (s["uid"], s["rep"])
+            copy_machine_span.setdefault(ck, set()).add(mi)
+            copy_label[ck] = s["layout"]
+            if s["tp"] > node_size:
+                copy_tp_cross[ck] = True
+    for ck, mset in copy_machine_span.items():
+        if len(mset) <= 1:
+            continue
+        sorted_m = sorted(mset)
+        is_tp = copy_tp_cross.get(ck, False)
+        # Also detect TP split caused by fragmentation (same stage across multiple machines).
+        if not is_tp:
+            stage_machines: dict[int, set[int]] = {}
+            for mi in sorted_m:
+                for s in slots_by_machine[mi]:
+                    if s is not None and (s["uid"], s["rep"]) == ck:
+                        stage_machines.setdefault(s["stage"], set()).add(mi)
+            if any(len(sm) > 1 for sm in stage_machines.values()):
+                is_tp = True
+        kind = "tp" if is_tp else "pp"
+        lbl = f"⇄ {copy_label[ck]}" if is_tp else "PP →"
+        for a, b in zip(sorted_m, sorted_m[1:], strict=False):
+            for idx in range(a, b):
+                cur_link = link_kinds[idx]
+                # TP (red) takes precedence over PP (amber) if both cross the same wire.
+                if cur_link is None or (cur_link["kind"] == "pp" and kind == "tp"):
+                    link_kinds[idx] = {"kind": kind, "label": lbl}
+
+    for mi, slots in enumerate(slots_by_machine):
+        partners = ", ".join(f"M{p + 1}" for p in sorted(partner_sets[mi]))
+        used = sum(1 for s in slots if s is not None)
+        # Group contiguous slots belonging to the same (model copy, stage) or free run.
+        groups: list[dict[str, Any]] = []
+        for s in slots:
+            if s is None:
+                if groups and groups[-1]["is_free"]:
+                    groups[-1]["count"] += 1
+                    groups[-1]["slots"].append(None)
+                else:
+                    groups.append(
+                        {
+                            "is_free": True,
+                            "count": 1,
+                            "color": None,
+                            "tag": "",
+                            "name": "Free",
+                            "slots": [None],
+                        }
+                    )
+            else:
+                gkey = (s["uid"], s["rep"], s["stage"])
+                if groups and not groups[-1]["is_free"] and groups[-1]["gkey"] == gkey:
+                    groups[-1]["count"] += 1
+                    groups[-1]["slots"].append(s)
+                else:
+                    if s["pp"] > 1 and s["tp"] > 1:
+                        tag = f"S{s['stage'] + 1}·TP{s['tp']}"
+                    elif s["pp"] > 1:
+                        tag = f"S{s['stage'] + 1}"
+                    elif s["tp"] > 1:
+                        tag = f"TP{s['tp']}"
+                    elif s["dp"] > 1:
+                        tag = f"#{s['rep'] + 1}"
+                    else:
+                        tag = ""
+                    groups.append(
+                        {
+                            "is_free": False,
+                            "gkey": gkey,
+                            "count": 1,
+                            "color": s["color"],
+                            "tag": tag,
+                            "name": s["short_name"],
+                            "full_name": s["name"],
+                            "layout": s["layout"],
+                            "slots": [s],
+                        }
+                    )
+        mach_hot_kind: Optional[str] = None
+        if partners:
+            adj_kinds = [
+                lnk["kind"]
+                for idx in (mi - 1, mi)
+                if 0 <= idx < len(link_kinds)
+                for lnk in (link_kinds[idx],)
+                if lnk is not None
+            ]
+            mach_hot_kind = "tp" if "tp" in adj_kinds else ("pp" if "pp" in adj_kinds else "tp")
+        raw_machines.append(
+            {
+                "index": mi,
+                "short_id": f"M{mi + 1}",
+                "label": f"Machine {mi + 1}",
+                "slots": slots,
+                "groups": groups,
+                "cols": min(len(slots), 8),
+                "used": used,
+                "total": len(slots),
+                "partners": partners,
+                "hot_kind": mach_hot_kind,
+                "link_next": link_kinds[mi] if mi < len(link_kinds) else None,
+                "repeat": 1,
+            }
+        )
+
+    # Collapse consecutive identical machines for very large clusters (>8 machines).
+    if len(raw_machines) > 8:
+        collapsed: list[dict] = []
+
+        def _sig(mach: dict) -> tuple:
+            return (
+                mach["partners"],
+                mach["hot_kind"],
+                tuple(
+                    (s["uid"], s["rep"], s["stage"], s["rank"]) if s is not None else None
+                    for s in mach["slots"]
+                ),
+            )
+
+        for mach in raw_machines:
+            if collapsed and _sig(collapsed[-1]) == _sig(mach):
+                prev = collapsed[-1]
+                prev["repeat"] += 1
+                start_i = prev["index"] + 1
+                end_i = mach["index"] + 1
+                prev["short_id"] = f"M{start_i}–{end_i}"
+                prev["label"] = f"Machines {start_i}–{end_i}"
+                prev["link_next"] = mach["link_next"]
+            else:
+                collapsed.append(mach)
+        display_machines = collapsed
+    else:
+        display_machines = raw_machines
+
+    total_used = sum(free_idx)
+    return {
+        "machines": display_machines,
+        "n_machines": n_machines,
+        "node_size": node_size,
+        "total_gpus": gp.count,
+        "used_gpus": total_used,
+        "free_gpus": gp.count - total_used,
+        "scale_up_label": _scale_up_label(g),
+        "scale_up_gbs": g.scale_up_collective_bw / 1e9,
+        "bus_heavy": g.scale_up_p2p_bw_bidir > 128e9,
+        "network_gbs": g.inter_node_bw / 1e9,
+        "network_gbps": g.inter_node_bw * 8 / 1e9,
+        "any_span": any_span,
+        "any_ep_cross": any_ep_cross,
+        "models": models_summary,
     }
 
 

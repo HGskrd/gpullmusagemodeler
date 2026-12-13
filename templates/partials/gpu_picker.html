@@ -7,9 +7,11 @@
     {% endfor %}
   </div>
   <div class="gpu-count-sel"><span data-gpu-quantity-label>Quantity</span>
-    {% for n in [1, 2, 4, 6, 8, 16] %}
-    <button type="button" data-gcnt="{{ n }}" class="sm" aria-pressed="false">{{ n }}</button>
-    {% endfor %}
+    <span class="seg-ctl">
+      {% for n in [1, 2, 4, 6, 8, 16] %}
+      <button type="button" data-gcnt="{{ n }}" class="sm" aria-pressed="false">{{ n }}</button>
+      {% endfor %}
+    </span>
   </div>
 </div>
 <div class="gpu-picker-hint">Click a variant to add</div>

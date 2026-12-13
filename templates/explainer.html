@@ -5,82 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GPU/LLM Usage Modeler · user guide</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-<style>
-  body.docs-body { max-width: 1400px; padding: 12px; }
-  .docs-hdr {
-    display: flex; align-items: baseline; justify-content: space-between;
-    gap: 10px; flex-wrap: wrap; margin-bottom: 10px;
-  }
-  .docs-hdr h1 { font-size: 16px; }
-  .docs-hdr .sub { font-size: 10px; color: var(--fg2); }
-
-  .toc {
-    display: flex; flex-wrap: wrap; gap: 4px 10px;
-    padding: 8px 10px; background: var(--bg1); border: 1px solid var(--b0);
-    border-radius: var(--r); margin-bottom: 10px; font-size: 11px;
-  }
-  .toc a { color: var(--acc); text-decoration: none; }
-  .toc a:hover { text-decoration: underline; }
-
-  .docs-section { margin-bottom: 14px; }
-  .docs-section h2 {
-    font-size: 13px; font-weight: 600; text-transform: none;
-    letter-spacing: 0; color: var(--fg0); margin-bottom: 6px;
-    font-family: var(--mono); padding-top: 4px;
-  }
-  .docs-section h3 {
-    font-size: 11px; font-weight: 600; margin: 8px 0 4px;
-    color: var(--fg0);
-  }
-  .docs-section p { font-size: 12px; color: var(--fg0); margin: 4px 0; }
-  .docs-section p.note { color: var(--fg1); font-size: 11px; }
-  .docs-section ul, .docs-section ol {
-    font-size: 12px; color: var(--fg0);
-    margin: 4px 0 4px 18px; padding: 0;
-  }
-  .docs-section li { margin: 2px 0; }
-  .docs-section code {
-    font-family: var(--mono); font-size: 11px;
-    background: var(--bg2); padding: 1px 4px; border-radius: 3px;
-    border: 1px solid var(--b0);
-  }
-  .docs-section kbd {
-    font-family: var(--mono); font-size: 10px;
-    background: var(--bg2); padding: 1px 5px; border-radius: 3px;
-    border: 1px solid var(--b1); border-bottom-width: 2px;
-  }
-  .kv {
-    display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px;
-    font-size: 11px; margin: 4px 0;
-  }
-  .kv dt { font-family: var(--mono); color: var(--fg0); font-weight: 500; white-space: nowrap; }
-  .kv dd { color: var(--fg1); margin: 0; }
-  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
-  .sw-served { background: var(--acc2); }
-  .sw-spilled { background: var(--amber); }
-  .sw-leaked { background: color-mix(in srgb, var(--amber) 45%, var(--red)); }
-  .sw-destroyed { background: var(--red); }
-</style>
 </head>
 <body class="docs-body">
 
-<div class="topbar">
-  <div>
-    <h1>GPU/LLM Usage Modeler</h1>
-    <p class="T">User guide · what the calculator does and how to drive it</p>
-  </div>
-  <div class="flex" style="gap:6px;">
-    <nav class="app-tabs" aria-label="Primary">
-      <a href="{{ url_for('planner.index') }}">Calculator</a>
-      <a href="{{ url_for('planner.frontier') }}">Model frontier</a>
-      <a href="{{ url_for('planner.explainer') }}" class="on" title="What this calculator does and how to use it">User guide</a>
-      <a href="{{ url_for('use_cases.use_cases') }}" title="Detailed explanation of the built-in use-case presets">Use cases</a>
-    </nav>
-  </div>
-</div>
+{% set active_nav = 'explainer' %}
+{% set page_subtitle = 'User guide · what the calculator does and how to drive it' %}
+{% include "partials/topbar.html" %}
 
 <div class="toc">
-  <strong style="color:var(--fg2);">Jump to:</strong>
+  <strong>Jump to:</strong>
   <a href="#tldr">TL;DR</a>
   <a href="#quickstart">Quickstart</a>
   <a href="#charts">Charts</a>
@@ -93,7 +26,7 @@
   <a href="#glossary">Glossary</a>
 </div>
 
-<section class="docs-section panel" id="tldr">
+<section class="docs-section" id="tldr">
   <h2>TL;DR — what this is</h2>
   <p>
     A roofline-style planner for LLM serving deployments. You describe the hardware you have (GPUs, AI accelerators, and memory caps),
@@ -110,7 +43,7 @@
   </p>
 </section>
 
-<section class="docs-section panel" id="quickstart">
+<section class="docs-section" id="quickstart">
   <h2>Quickstart</h2>
   <ol>
     <li><strong>Add a GPU pool.</strong> Click <kbd>+ Add GPU</kbd>, pick a card (e.g. MI355X, H100),
@@ -130,7 +63,7 @@
   </ol>
 </section>
 
-<section class="docs-section panel" id="charts">
+<section class="docs-section" id="charts">
   <h2>The charts</h2>
   <p>The main chart below the config panels has two modes, selected via the tabs beneath it:</p>
 
@@ -168,7 +101,7 @@
   </p>
 </section>
 
-<section class="docs-section panel" id="hardware">
+<section class="docs-section" id="hardware">
   <h2>Configuring hardware</h2>
 
   <h3>GPU pools</h3>
@@ -205,7 +138,7 @@
   </dl>
 </section>
 
-<section class="docs-section panel" id="models">
+<section class="docs-section" id="models">
   <h2>Configuring models</h2>
 
   <h3>Adding a model</h3>
@@ -285,7 +218,7 @@
   </p>
 </section>
 
-<section class="docs-section panel" id="workload">
+<section class="docs-section" id="workload">
   <h2>Workload shape</h2>
 
   <h3>Per use case: Input / Output shape</h3>
@@ -346,7 +279,7 @@
   </p>
 </section>
 
-<section class="docs-section panel" id="efficiency">
+<section class="docs-section" id="efficiency">
   <h2>Efficiency parameters</h2>
   <p>
     Under <kbd>⚙ Efficiency parameters</kbd> in the cluster panel. These are the knobs that make
@@ -381,7 +314,7 @@
   </dl>
 </section>
 
-<section class="docs-section panel" id="compare">
+<section class="docs-section" id="compare">
   <h2>Compare (A/B)</h2>
   <p>
     Click <kbd>⊞ Duplicate To Compare</kbd> (top-right) to fork the current state into a second
@@ -395,7 +328,7 @@
   </p>
 </section>
 
-<section class="docs-section panel" id="market">
+<section class="docs-section" id="market">
   <h2>Demand and economic impact</h2>
   <p>
     A demand-side layer stacked on top of the throughput model. You describe <em>projects</em>
@@ -484,7 +417,7 @@
   </dl>
 </section>
 
-<section class="docs-section panel" id="glossary">
+<section class="docs-section" id="glossary">
   <h2>Glossary</h2>
   <dl class="kv">
     <dt>Roofline</dt>

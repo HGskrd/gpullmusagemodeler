@@ -11,19 +11,19 @@
 </head>
 <body class="econ">
 
-<div class="econ-topbar">
-  <div>
-    <h1>Demand &amp; economics — presentation variants</h1>
-    <p class="T">The same projection, displayed {{ variants|length }} ways. Read-only view of your current Config A scenario.</p>
+<header class="topbar">
+  <div class="topbar-brand">
+    <h1>Demand &amp; economics</h1>
+    <p class="T">The same projection, displayed {{ variants|length }} ways · read-only view of Config A</p>
   </div>
   <nav class="app-tabs" aria-label="Variant pages">
-    <a href="{{ url_for('econ.index') }}" class="{{ 'on' if not variant }}">Gallery</a>
+    <a href="{{ url_for('econ.index') }}" data-label="Gallery" class="{{ 'on' if not variant }}"{% if not variant %} aria-current="page"{% endif %}>Gallery</a>
     {% for slug, v in variants.items() %}
-    <a href="{{ url_for('econ.variant', slug=slug) }}" class="{{ 'on' if variant == slug }}" title="{{ v.desc }}">{{ loop.index }}. {{ v.title }}</a>
+    <a href="{{ url_for('econ.variant', slug=slug) }}" data-label="{{ loop.index }}. {{ v.title }}" class="{{ 'on' if variant == slug }}"{% if variant == slug %} aria-current="page"{% endif %} title="{{ v.desc }}">{{ loop.index }}. {{ v.title }}</a>
     {% endfor %}
-    <a href="{{ url_for('planner.index') }}">← Calculator</a>
+    <a href="{{ url_for('planner.index') }}" data-label="← Calculator">← Calculator</a>
   </nav>
-</div>
+</header>
 
 {% if not ep.p.economics_complete %}
 <div class="estimate-warning" role="note" style="margin-bottom:10px;">

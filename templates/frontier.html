@@ -8,49 +8,60 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='frontier.css') }}">
 <script defer src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
 <script defer src="{{ url_for('static', filename='gpu_picker.js') }}"></script>
+<script defer src="{{ url_for('static', filename='chart_style.js') }}"></script>
 <script defer src="{{ url_for('static', filename='frontier.js') }}"></script>
 </head>
 <body>
-<header class="topbar">
-  <h1>GPU/LLM Usage Modeler</h1>
-  <nav class="app-tabs" aria-label="Primary">
-    <a href="{{ url_for('planner.index') }}">Calculator</a>
-    <a href="{{ url_for('planner.frontier') }}" class="on" aria-current="page">Model frontier</a>
-    <a href="{{ url_for('planner.explainer') }}">User guide</a>
-    <a href="{{ url_for('use_cases.use_cases') }}">Use cases</a>
-  </nav>
-</header>
+{% set active_nav = 'frontier' %}
+{% set page_subtitle = 'Model frontier · quality vs concurrent user capacity across weight formats' %}
+{% include "partials/topbar.html" %}
 <main>
-  <h2>Model frontier</h2>
-  <p>How many concurrent users can each model serve at your minimum speed?</p>
+  <div class="step-head">
+    <span class="step-n">1</span><span class="step-title">Hardware and speed</span>
+    <span class="step-sum">each model uses the entire pool on its own</span>
+  </div>
   <div class="settings">
     <div class="hardware">
       <span>Hardware</span>
       <button id="hardware" aria-expanded="false" aria-controls="picker" type="button">8 × H100</button>
       <div id="picker" class="picker" hidden></div>
     </div>
-    <label>Minimum speed
-      <span><input id="floor" type="number" min="0.01" step="any" value="50" required> tok/s per user</span>
+    <label for="floor">Minimum speed
+      <span class="u-input">
+        <input id="floor" type="number" min="0.01" step="any" value="50" required>
+        <span class="u-affix r" aria-hidden="true">tok/s</span>
+      </span>
     </label>
-    <label>Intelligence
-      <select id="metric">
-        <option value="elo">Arena Text Elo</option>
-        <option value="aa">AA Intelligence Index (planner scale)</option>
-      </select>
-    </label>
+    <div class="setting-grp">
+      <span>Score</span>
+      <span class="seg-ctl" id="metric" role="group" aria-label="Score scale">
+        <button type="button" data-metric="elo" aria-pressed="true">Arena Text Elo</button>
+        <button type="button" data-metric="aa" aria-pressed="false">AA Index (planner)</button>
+      </span>
+    </div>
   </div>
-  <div class="summary">
-    <strong id="status" role="status"></strong>
-    <span id="legend">Highest score available at each user count</span>
+  <div class="step-head step-result">
+    <span class="step-n">2</span><span class="step-title">Model frontier</span>
+    <span class="step-sum" id="status" role="status"></span>
   </div>
-  <div id="formats" role="group" aria-label="Weight formats">
-    {% for precision in ['bf16', 'fp8', 'nvfp4', 'mxfp4'] %}
-    <label><input type="checkbox" checked value="{{ precision }}"> {{ precision|upper }}</label>
-    {% endfor %}
-    <label id="estimateToggle"><input type="checkbox" id="estimates" checked> ◇ Include estimated scores</label>
-    <label id="lossToggle"><input type="checkbox" id="loss" checked> Adjust for quantization</label>
+  <p class="T">How many concurrent users can each model serve at your minimum speed?</p>
+  <div class="dc-ctl" id="chartControls">
+    <span class="grp">Formats <span class="dc-chips" id="formats" role="group" aria-label="Weight formats">
+      {% for precision in ['bf16', 'fp8', 'nvfp4', 'mxfp4'] %}<button type="button" class="dc-chip" data-format="{{ precision }}" aria-pressed="true"><i></i>{{ precision|upper }}</button>{% endfor %}
+    </span></span>
+    <span class="grp">Scores <span class="dc-chips">
+      <button type="button" class="dc-chip uv" id="estimates" aria-pressed="true">◇ Include estimates</button>
+      <button type="button" class="dc-chip uv" id="loss" aria-pressed="true">Adjust for quantization</button>
+    </span></span>
+    <span class="grp">Labels <span class="seg-ctl" id="labels" role="group" aria-label="Frontier labels">
+      <button type="button" data-labels="chart" aria-pressed="true">On chart</button>
+      <button type="button" data-labels="table" aria-pressed="false">Table</button>
+    </span></span>
   </div>
+  <p class="T chart-caption" id="legend"><i></i>Highest score available at each user count. ◇ estimated score · ≈ prediction or quantization adjustment. Hover a point for its details.</p>
+  <p class="T" id="message" hidden></p>
   <div id="plot" role="img" aria-label="Model scores by maximum concurrent users. Full results follow in the table."></div>
+  <div id="labelTable" class="dc-readout" hidden></div>
   {% for scale, unit, report in [('elo','Elo',calibration), ('aa','AA',aa_calibration)] %}
   <details class="calibration" id="{{ scale }}Calibration" {% if scale == 'aa' %}hidden{% endif %}>
     <summary>How reliable are the estimates? · {{ report.mae }} {{ unit }} points average error</summary>
@@ -58,8 +69,8 @@
     {% if scale == 'aa' %}<p>AA v5 uses a different scale. Where only v5 is available, we use it as an input to estimate a comparable planner score. Published Arena ratings can also contribute. Predicted Elo never feeds into AA.</p>{% endif %}
     <p>Holding out one publisher at a time across {{ report.n }} models gave an average absolute error of {{ report.mae }} {{ unit }} points, versus {{ report.baseline }} for the training median. The 90th percentile error was {{ report.p90 }} points. These errors apply before quantization adjustments.</p>
     <p>Each row compares a scale with {{ 'Arena Text' if scale == 'elo' else 'the planner AA index' }} on matching models. Pearson measures linear correlation and Spearman measures rank correlation. Error is the mean absolute difference on publisher holdouts.</p>
-    <div class="results" tabindex="0" role="region" aria-label="Cross-correlations with {{ unit }}">
-      <table>
+    <div class="results dc-readout" tabindex="0" role="region" aria-label="Cross-correlations with {{ unit }}">
+      <table class="dc-read">
         <thead><tr><th>Scale</th><th>Pairs</th><th>Pearson</th><th>Spearman</th><th>Error</th><th>Baseline</th></tr></thead>
         <tbody>
         {% for name,n,r,rho,error,baseline in report.scales %}
@@ -73,10 +84,14 @@
     <p>For untested BF16 conversions we use the median change for that format. NVFP4 has eight pairs, including two Qwen variants. FP8 relies on <a href="https://huggingface.co/reflection/Beam-1.0-501B-A23B-FP8">Beam</a> alone and MXFP4 on <a href="https://huggingface.co/EmbeddedLLM/Inkling-Small-MXFP4">Inkling Small</a> alone. These small differences may be evaluation noise.</p>
   </details>
   {% endfor %}
-  <p class="T">Each model uses the entire pool on its own. Estimates use the calculator’s Chat workload, 90% memory cap, 4 GB runtime reserve per GPU and no speculative decoding. The search maximizes concurrent decoding users across supported layouts and artifacts, including estimated conversions. Validate with your runtime.</p>
-  <p class="T">Each dot represents one weight variant. ≈ marks a prediction or an estimated quantization adjustment. A dash in the loss column means no comparable pair. Unrated means no score under the current settings. Rounded <a href="https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/tree/59bcb8bdf6ece76553766e8d78e5008db9c636e9">LMArena Text overall ratings</a> from 22 Nov 2026 (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). The alternative scale uses the planner’s Artificial Analysis Index equivalents, including proxies.</p>
-  <div class="results" tabindex="0" role="region" aria-label="Qualifying models">
-    <table>
+  <p class="T">Estimates use the calculator’s Chat workload, 90% memory cap, 4 GB runtime reserve per GPU and no speculative decoding. The search maximizes concurrent decoding users across supported layouts and artifacts, including estimated conversions. Validate with your runtime.</p>
+  <p class="T">Each dot represents one weight variant. A dash in the loss column means no comparable pair. Unrated means no score under the current settings. Rounded <a href="https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/tree/59bcb8bdf6ece76553766e8d78e5008db9c636e9">LMArena Text overall ratings</a> from 22 Nov 2026 (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). The alternative scale uses the planner’s Artificial Analysis Index equivalents, including proxies.</p>
+  <div class="step-head">
+    <span class="step-n">3</span><span class="step-title">All variants</span>
+    <span class="step-sum">highest score first · unrated last</span>
+  </div>
+  <div class="results dc-readout" tabindex="0" role="region" aria-label="Qualifying models">
+    <table class="dc-read">
       <thead><tr><th>Model</th><th>Format</th><th>Users</th><th>tok/s per user</th><th id="scoreLabel">Elo</th><th>Reference</th><th>Est. loss</th><th>Layout</th><th>Weights</th><th>Loss basis</th><th>Reference or prediction inputs</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>

@@ -41,6 +41,7 @@ def test_rendered_planner_uses_versions_of_the_served_assets():
         "/static/vendor/echarts.min.js",
         "/static/vendor/htmx.min.js",
         "/static/study.js",
+        "/static/chart_style.js",
         "/static/app.js",
         "/static/gpu_picker.js",
         "/static/econ.js",
