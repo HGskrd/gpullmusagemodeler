@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admin · {{ title }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='admin/admin.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='admin/insights.css') }}">
 <style>{% block styles %}{% endblock %}</style>
 </head>
-<body>
+<body class="insights">
 <div class="page">
   <header class="topbar">
-    <div><h1>{{ title }}</h1><div class="sub">{{ subtitle }}</div></div>
-    <span class="spacer"></span>
+    <div class="topbar-brand"><h1>GPU/LLM Usage Modeler</h1><p class="T">Admin · {{ title }} · {{ subtitle }}</p></div>
     <nav class="nav" aria-label="Admin pages">
       {% for endpoint, _template, label, _title, _sub in pages %}
       <a href="{{ url_for('admin.' ~ endpoint) }}" class="{{ 'on' if endpoint == page else '' }}">{{ label }}</a>
@@ -26,11 +27,14 @@
   {% endif %}
   <div class="filters" id="filters"></div>
   <div id="loading" class="loading">Loading visitors…</div>
-  <div id="content" class="content" hidden>
+  <main id="content" data-people="{{ url_for('admin.people') }}" class="content" hidden>
     {% block content %}{% endblock %}
-  </div>
+  </main>
 </div>
 <script src="{{ url_for('static', filename='admin/admin.js') }}"></script>
+{% if page in ('admin', 'journeys', 'demand') %}
+<script src="{{ url_for('static', filename='admin/insights.js') }}"></script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

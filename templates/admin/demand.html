@@ -12,6 +12,17 @@
 {% block content %}
   <section class="grid g4" id="kpis"></section>
   <section class="card">
+    <div class="card-head"><h2>Model × hardware</h2>
+      <span class="seg" id="measure" role="group" aria-label="Heatmap measure">
+        <button type="button" aria-pressed="true" data-mode="people">Visitors</button>
+        <button type="button" aria-pressed="false" data-mode="fit">Fit rate</button>
+      </span>
+    </div>
+    <p class="q">Top 8 models and GPUs by visitors. Select a pairing for details. Fit rate counts final model placements with a known outcome. API calls are excluded.</p>
+    <div class="dc-readout"><div id="pair-grid"></div></div>
+    <div id="pair-detail" class="mono" aria-live="polite"></div>
+  </section>
+  <section class="card">
     <div class="card-head"><h2>What size of model, on what hardware</h2><span class="spacer"></span>
       <span class="seg" id="rows"><button type="button" data-v="gpu" class="on">By GPU</button><button type="button" data-v="cls">By class</button></span></div>
     <div class="q">People who placed a model of that size on that hardware. Darker = more people.</div>
@@ -70,12 +81,8 @@
 
   // One placement per model in each visit's final plan (fits known), plus agent questions.
   function placements(vs) {
-    const out = [];
+    const out = Insights.placements(vs);
     for (const v of vs) for (const s of v.sessions) {
-      if (s.final && s.final.gpus.length) {
-        const g = s.final.gpus[0];
-        for (const m of s.final.models) out.push({ v, model: m.key, prec: m.prec, gpu: g.key, qty: g.qty, fits: m.fits });
-      }
       for (const e of s.events) {
         if (e.type === "api_call" && e.model && e.gpu) out.push({ v, model: e.model, prec: e.prec, gpu: e.gpu, qty: e.qty, fits: e.fits == null ? null : e.fits, api: true });
       }
@@ -85,11 +92,12 @@
 
   function kpis(vs, P) {
     const fin = vs.flatMap((v) => v.sessions.map((s) => s.final).filter((f) => f && f.models.length));
+    const known = fin.filter((f) => f.fit != null);
     const rejected = vs.reduce((n, v) => n + v.f.rejected.length, 0);
     document.getElementById("kpis").innerHTML = [
       ["Distinct GPUs planned", fmt(new Set(P.map((p) => p.gpu)).size), `of ${fmt(Object.keys(A.catalog.gpus).length)} in the catalog`],
       ["Distinct models placed", fmt(new Set(P.map((p) => p.model)).size), `${fmt(P.length)} placements`],
-      ["Final plans that fit", fin.length ? pct(fin.filter((f) => f.fit).length / fin.length) : "—", `${fmt(fin.length)} visits ended with a model`],
+      ["Final plans that fit", known.length ? pct(known.filter((f) => f.fit).length / known.length) : "—", `${fmt(known.length)} known · ${fmt(fin.length - known.length)} unknown`],
       ["Rejected model adds", fmt(rejected), "fit on no configured pool"],
     ].map(([l, v, d]) => `<div class="card kpi"><div class="label">${l}</div><div class="value num">${v}</div><div class="delta">${d}</div></div>`).join("");
   }
@@ -153,7 +161,7 @@
   }
 
   function noFit(vs) {
-    const bad = vs.flatMap((v) => v.sessions.flatMap((s) => s.events.filter((e) => e.type === "result" && !e.fits && e.model && e.gpu)));
+    const bad = vs.flatMap((v) => v.sessions.flatMap((s) => s.events.filter((e) => e.type === "result" && e.fits === false && e.model && e.gpu)));
     const rows = countBy(bad, (e) => [e.model, e.prec, e.gpu, e.qty].join("|")).slice(0, 8).map(([k, n]) => {
       const [m, prec, g, q] = k.split("|");
       const sample = bad.find((e) => e.model === m && e.gpu === g);
@@ -223,8 +231,9 @@
     setCount(vs.length);
     const P = placements(vs);
     const human = P.filter((p) => !p.api);
-    kpis(vs, P); heatmap(human); gpuTable(human); modelTable(human); noFit(vs); gaps(vs); precision(human); agentQ(P, vs);
+    kpis(vs, P); Insights.matrix(human); heatmap(human); gpuTable(human); modelTable(human); noFit(vs); gaps(vs); precision(human); agentQ(P, vs);
   }
+  Insights.controls(render);
   UI.start(render);
 })();
 </script>

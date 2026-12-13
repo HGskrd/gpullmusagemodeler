@@ -823,7 +823,14 @@ def _final(plan: Optional[dict]) -> Optional[dict]:
     return {
         "gpus": [{"key": p["key"], "qty": p["qty"]} for p in gpus.values()],
         "models": [
-            {"key": m["key"], "prec": m["prec"], "fits": m["fits"]} for m in models.values()
+            {
+                "key": m["key"],
+                "prec": m["prec"],
+                "fits": m["fits"],
+                "gpu": gpus[m["gpu_uid"]]["key"] if m["gpu_uid"] in gpus else None,
+                "qty": m["count"],
+            }
+            for m in models.values()
         ],
         "fit": fit,
     }
