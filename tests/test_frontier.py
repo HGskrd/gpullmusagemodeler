@@ -128,3 +128,118 @@ def test_paired_quantization_losses_and_transfer_limits():
     assert losses("ternary-bonsai-2-2b", "nvfp4")[0]["elo"] is None
     assert losses("nemotron35-lightning", "nvfp4")[0]["elo"] == 0
     assert losses("nemotron35-super-vl", "fp8")[0]["elo"] is None
+
+
+def test_elo_correction_improves_both_sparse_and_rich_publisher_holdouts():
+    from statistics import mean, median
+
+    from data.elo import FAMILY, INPUTS, ORIGINAL_INPUTS, RATINGS, estimate, predict, validation
+
+    errors = validation(INPUTS, catalog_only=True)
+    for sparse in (True, False):
+        before, after = [], []
+        for key, error, _ in errors:
+            votes = predict(key, INPUTS, FAMILY[key])
+            if (len(predict(key, ORIGINAL_INPUTS, FAMILY[key], prior=True)) == 1) == sparse:
+                before.append(abs(RATINGS[key] - median(votes.values())))
+                after.append(error)
+        assert mean(after) < mean(before)
+    assert mean(e for _, e, _ in errors) < 30
+    assert "Active size outside training range" in estimate("q08")["sources"]
+    assert "Vintage 2026-02" in estimate("q9")["sources"]
+
+
+def test_elo_holdout_excludes_publisher_from_both_stages(monkeypatch):
+    from data.elo import FAMILY, RATINGS, _correction, fit
+
+    group = FAMILY["g31"]
+    expected = _correction(group)
+    assert expected is not None
+    for key, publisher in FAMILY.items():
+        if publisher == group:
+            monkeypatch.setitem(RATINGS, key, RATINGS[key] + 500)
+    fit.cache_clear()
+    _correction.cache_clear()
+    try:
+        assert _correction(group) == expected
+    finally:
+        fit.cache_clear()
+        _correction.cache_clear()
+
+
+def test_elo_snapshot_identity_sources_and_reference_bounds():
+    import csv
+    from pathlib import Path
+
+    from data import elo
+
+    root = Path(elo.__file__).parent
+    with (root / "elo_benchmarks.csv").open(encoding="utf-8") as file:
+        seen = set()
+        for row in csv.DictReader(file):
+            key = row["key"]
+            assert key not in seen
+            seen.add(key)
+            assert any(row[s] for s in elo.EXTRA_SCALES)
+            for scale in elo.EXTRA_SCALES:
+                assert bool(row[scale]) == bool(row[scale + "_source"])
+            if key.startswith("external:"):
+                assert key == "external:" + row["arena_name"]
+                assert row["arena_name"] not in elo.ARENA_KEYS
+            elif row["elo"]:
+                assert ARENA_TEXT[key] == (row["arena_name"], int(row["elo"]))
+            else:
+                assert key in MODELS and key not in elo.RATINGS
+            if row["elo"]:
+                assert int(row["elo"]) == elo.RATINGS[key]
+                assert row["organization"] == elo.FAMILY[key]
+    with (root / "arena_text_support.csv").open(encoding="utf-8") as file:
+        support = {r["key"]: r for r in csv.DictReader(file)}
+    assert support.keys() == ARENA_TEXT.keys()
+    for key, r in support.items():
+        score = float(r["rating"])
+        assert ARENA_TEXT[key] == (r["arena_name"], round(score))
+        assert float(r["rating_lower"]) < score < float(r["rating_upper"])
+        assert int(r["vote_count"]) > 0
+
+
+def test_expanded_data_improves_same_models_with_same_calibration():
+    from statistics import mean, median
+
+    from data import elo
+
+    assert not elo.EXTRA_SCALES.keys() & set(elo.AA_INPUTS)
+    assert elo.EVIDENCE["tiny-aya-global"]["lcr"] == 0
+    assert elo.EVIDENCE["q9"]["lcr"] == 70
+    assert elo.EVIDENCE["g12"]["eq3"] == 1415.6
+    assert "lcr" not in elo.EVIDENCE["mimo-v2.6-pro-rl"]
+    old, new = [], []
+    for key, error, _ in elo.validation(elo.INPUTS, catalog_only=True):
+        group = elo.FAMILY[key]
+        votes = elo.predict(key, elo.PRIOR_INPUTS, group, prior=True)
+        prior = elo._adjusted_elo(key, median(votes.values()), group, prior=True)
+        old.append(abs(prior - elo.RATINGS[key]))
+        new.append(error)
+    assert len(new) == len(ARENA_TEXT)
+    assert mean(new) < 0.95 * mean(old)
+    assert sum(a < b for a, b in zip(new, old)) > len(new) / 2
+
+
+def test_supplement_extends_calibration_without_changing_aa_or_double_counting_code():
+    from data import elo
+
+    assert elo.fit("mmlu_pro", prior=True)[2] == 67.84
+    assert elo.fit("mmlu_pro")[2] == 29.06
+    assert elo.EVIDENCE["glm45a"]["mmlu_pro"] == 81.4
+    assert elo.EVIDENCE["q08"]["terminal"] == 0
+    assert "clipped" not in elo.estimate("apertus15-8b")["sources"][0]
+    assert "swe" in elo.predict("dv24", elo.INPUTS)
+    assert "swe" in elo.predict("q9", ["swe"])
+    assert "swe" not in elo.predict("q9", elo.INPUTS)
+    assert "terminal" in elo.predict("q9", elo.INPUTS)
+    assert elo.calibration(aa=True)["mae"] == 5.9
+    for (key, scale), source in elo.SUPPLEMENT.items():
+        assert source and scale not in elo.PRIOR_EVIDENCE[key]
+        assert scale not in elo.predict(key, elo.AA_INPUTS, aa=True)
+        if source.startswith("card: "):
+            assert source.removeprefix("card: ") in elo.OPEN_MODEL_ARCHITECTURE_SOURCES

@@ -1,0 +1,123 @@
+key,scale,percent,source
+beam-1.0-501b-a23b,swe,81.6,card: beam-1.0-501b-a23b
+command-a-plus-05-2026,gpqa,76.061,AA: Command A+
+command-a-plus-05-2026,terminal,22.846,AA: Command A+
+deepseek-v4-flash,mmlu_pro,86.2,card: deepseek-v4-flash
+deepseek-v4-flash,swe,75.4,card: nemotron35-super-vl
+dory1-4b-2loop,swe,59.5,card: dory1-4b-2loop
+dv123,swe,72.2,card: dv123
+dv24,swe,68,card: dv24
+external:Aya Expanse 32B,mmlu_pro,45.41,TIGER-Lab: Aya-Expanse-32B
+external:Aya Expanse 8B,mmlu_pro,33.74,TIGER-Lab: Aya-Expanse-8B
+external:Claude 3 Haiku (20240307),mmlu_pro,42.29,TIGER-Lab: Claude-3-Haiku-20240307
+external:Claude 3.5 Haiku (20241022),mmlu_pro,62.12,TIGER-Lab: Claude-3-5-Haiku-20241022
+external:Claude 3.5 Sonnet (20240620),mmlu_pro,76.12,TIGER-Lab: Claude-3.5-Sonnet (2024-06-20)
+external:GPT-4o (2024-05-13),mmlu_pro,72.55,TIGER-Lab: GPT-4o (2024-05-13)
+external:GPT-4o (2024-08-06),mmlu_pro,74.68,TIGER-Lab: GPT-4o (2024-08-06)
+external:Gemini 1.5 Flash (002),mmlu_pro,64.09,TIGER-Lab: Gemini-1.5-Flash-002
+external:Gemini 1.5 Pro (002),mmlu_pro,70.25,TIGER-Lab: Gemini-1.5-Pro-002
+external:Gemma 2 27B IT,mmlu_pro,56.54,TIGER-Lab: Gemma-2-27B-it
+external:Gemma 2 9B IT,mmlu_pro,52.08,TIGER-Lab: Gemma-2-9B-it
+external:Granite 3.1 2B Instruct,mmlu_pro,31.97,TIGER-Lab: Granite-3.1-2B-Instruct
+external:Granite 3.1 8B Instruct,mmlu_pro,41.03,TIGER-Lab: Granite-3.1-8B-Instruct
+external:Granite-4.0-H-Small,gpqa,41.616,AA: Granite 4.0 H Small
+external:Llama 3 70B Instruct,mmlu_pro,56.2,TIGER-Lab: Llama-3-70B-Instruct
+external:Llama 3.1 70B Instruct,mmlu_pro,62.84,TIGER-Lab: Llama-3.1-70B-Instruct
+external:Llama 4 Maverick 17B 128E Instruct,gpqa,67.071,AA: Llama 4 Maverick
+external:Llama 4 Maverick 17B 128E Instruct,terminal,7.865,AA: Llama 4 Maverick
+external:Llama 4 Scout 17B 16E Instruct,gpqa,58.687,AA: Llama 4 Scout
+external:Llama 4 Scout 17B 16E Instruct,terminal,3.745,AA: Llama 4 Scout
+external:Mistral 7B Instruct v0.2,mmlu_pro,30.84,TIGER-Lab: Mistral-7B-Instruct-v0.2
+external:Mixtral 8x22B Instruct v0.1,mmlu_pro,56.33,TIGER-Lab: Mixtral-8x22B-Instruct-v0.1
+external:NVIDIA-Nemotron-3-Nano-30B-A3B (BF16),gpqa,75.657,AA: NVIDIA Nemotron 3 Nano 30B A3B (Reasoning)
+external:NVIDIA-Nemotron-3-Nano-30B-A3B (BF16),terminal,6.742,AA: NVIDIA Nemotron 3 Nano 30B A3B (Reasoning)
+external:NVIDIA-Nemotron-3-Ultra-550B-A55B (NVFP4),gpqa,86.667,AA: Nemotron 3 Ultra 550B A55B (Reasoning)
+external:NVIDIA-Nemotron-3-Ultra-550B-A55B (NVFP4),terminal,53.933,AA: Nemotron 3 Ultra 550B A55B (Reasoning)
+external:Olmo 3.1 32B Instruct,gpqa,53.939,AA: Olmo 3.1 32B Instruct
+external:Olmo 3.1 32B Think,gpqa,59.091,AA: Olmo 3.1 32B Think
+external:Phi-4,gpqa,57.475,AA: Phi-4
+external:QwQ-32B,mmlu_pro,69.07,TIGER-Lab: QwQ-32B
+external:Qwen1.5-14B-Chat,mmlu_pro,38.02,TIGER-Lab: Qwen1.5-14B-Chat
+external:Qwen1.5-7B-Chat,mmlu_pro,29.06,TIGER-Lab: Qwen1.5-7B-Chat
+external:Qwen3-Next-80B-A3B-Instruct,gpqa,73.838,AA: Qwen3 Next 80B A3B Instruct
+external:Qwen3-Next-80B-A3B-Thinking,gpqa,75.859,AA: Qwen3 Next 80B A3B (Reasoning)
+external:Qwen3-Next-80B-A3B-Thinking,terminal,6.742,AA: Qwen3 Next 80B A3B (Reasoning)
+external:Qwen3.5-122B-A10B,gpqa,85.657,AA: Qwen3.5 122B A10B (Reasoning)
+external:Qwen3.5-122B-A10B,terminal,47.566,AA: Qwen3.5 122B A10B (Reasoning)
+external:Qwen3.5-397B-A17B,gpqa,89.293,AA: Qwen3.5 397B A17B (Reasoning)
+external:Qwen3.5-397B-A17B,terminal,51.311,AA: Qwen3.5 397B A17B (Reasoning)
+external:Trinity Large Thinking,gpqa,75.152,AA: Trinity Large Thinking
+external:Trinity Large Thinking,terminal,20.599,AA: Trinity Large Thinking
+g12,terminal,27.341,AA: Gemma 4 12B (Reasoning)
+g26,swe,57.4,card: nemotron35-lightning
+g31,swe,46.1,card: inkling-2-mini
+ge2,terminal,0.375,AA: Gemma 4 E2B (Reasoning)
+ge4,terminal,1.873,AA: Gemma 4 E4B (Reasoning)
+glm45a,mmlu_pro,81.4,arXiv:2508.06471v1
+glm45a,swe,57.6,arXiv:2508.06471v1
+glm47,swe,73.8,card: glm47
+glm47f,swe,59.2,card: glm47f
+glm53f,swe,79.1,card: nemotron35-super-vl
+gpt-oss-120b,swe,62,card: q35
+gpt-oss-120b,terminal,26.217,AA: gpt-oss-120b (High)
+gpt-oss-20b,swe,52.44,card: nemotron35-lightning
+granite42-30b,gpqa,64.444,AA: Granite 4.2 30B
+granite42-30b,swe,57,card: granite42-30b
+granite42-30b,terminal,29.24,card: granite42-30b
+granite42-3b,gpqa,55.859,AA: Granite 4.2 3B
+granite42-3b,terminal,13.858,AA: Granite 4.2 3B
+granite42-8b,gpqa,63.131,AA: Granite 4.2 8B
+granite42-8b,swe,47.67,card: granite42-8b
+granite42-8b,terminal,20.56,card: granite42-8b
+inkling,swe,77.6,card: inkling
+inkling-2-mini,swe,79.2,card: inkling-2-mini
+inkling-2-small,terminal,81.273,AA: Inkling 2 Small
+inkling-small-preview,swe,80.2,card: inkling-small-preview
+kimi-linear-48b,gpqa,41.212,AA: Kimi Linear 48B A3B Instruct
+kolibri-1-78b-a3.46b,swe,66.4,card: kolibri-1-78b-a3.46b
+l8,mmlu_pro,44.25,TIGER-Lab: Llama-3.1-8B-Instruct
+laguna-m1,swe,74.6,card: laguna-m1
+laguna-s-2-1,terminal,70.2,card: laguna-s-2-1
+laguna-xs-2-1,swe,70.9,card: laguna-xs-2-1
+lfm2.5-2.6b,swe,18,card: lfm3-1.7b
+lfm2.5-2.6b,terminal,4.494,AA: LFM2.5-2.6B
+lfm2.5-24b-a2b,swe,51,card: lfm2.5-24b-a2b
+lfm2.5-8b-a1b,gpqa,51.313,AA: LFM2.5-8B-A1B
+lfm3-1.7b,swe,43.4,card: lfm3-1.7b
+llama33-70b,gpqa,49.798,AA: Llama 3.3 Instruct 70B
+llama33-70b,mmlu_pro,65.92,TIGER-Lab: Llama-3.3-70B-Instruct
+llama33-70b,terminal,4.869,AA: Llama 3.3 Instruct 70B
+mellum2.1-12b-a2.5b-thinking,swe,47,card: mellum2.1-12b-a2.5b-thinking
+mistral-medium-3.5,gpqa,74.848,AA: Mistral Medium 3.5
+mistral-medium-3.5,swe,77.6,card: mistral-medium-3.5
+mistral-medium-3.5,terminal,50.562,AA: Mistral Medium 3.5
+ms4,gpqa,76.869,AA: Mistral Small 4 (Reasoning)
+ms4,terminal,20.974,AA: Mistral Small 4 (Reasoning)
+muse-glimmer-30b,swe,76,card: muse-glimmer-30b
+muse-spark-open-816b-a42b,gpqa,88.99,AA: Muse Spark Open (Xhigh)
+muse-spark-open-816b-a42b,terminal,76.404,AA: Muse Spark Open (Xhigh)
+mx87,mmlu_pro,43.27,TIGER-Lab: Mixtral-8x7B-Instruct-v0.1
+n14,terminal,9.738,AA: Ministral 3 14B
+n3,terminal,0,AA: Ministral 3 3B
+n8,terminal,4.12,AA: Ministral 3 8B
+nem3no,gpqa,46.869,AA: Nemotron 3 Nano Omni 30B A3B Reasoning
+nem3no,terminal,6.742,AA: Nemotron 3 Nano Omni 30B A3B Reasoning
+nem3s,swe,63.08,card: nemotron35-lightning
+nemotron35-lightning,swe,51.56,card: nemotron35-lightning
+nemotron35-super-vl,swe,71.1,card: nemotron35-super-vl
+north-mini-code-1-0,gpqa,75.657,AA: North Mini Code
+north-mini-code-1-0,terminal,35.581,AA: North Mini Code
+q08,gpqa,11.111,AA: Qwen3.5 0.8B (Reasoning)
+q08,terminal,0,AA: Qwen3.5 0.8B (Reasoning)
+q2,terminal,2.996,AA: Qwen3.5 2B (Reasoning)
+q35,swe,69.2,card: q35
+q4,swe,54.7,card: dory1-4b-2loop
+q4,terminal,25.843,AA: Qwen3.5 4B (Reasoning)
+q9,swe,61,card: dory1-4b-2loop
+qwen38-2.4t-a95b,terminal,82.022,AA: Qwen3.8 2.4T A95B
+qwen38-27b,swe,77.8,card: inkling-2-mini
+qwen38-flash-next,swe,78.7,card: nemotron35-super-vl
+recursive-flint-40b-a2.5b,swe,74.2,card: recursive-flint-40b-a2.5b
+ternary-bonsai-2-27b,swe,60.8,card: ternary-bonsai-2.5-27b
+ternary-bonsai-2.5-27b,swe,75.6,card: ternary-bonsai-2.5-27b
+tiny-aya-global,gpqa,30.505,AA: Tiny Aya Global

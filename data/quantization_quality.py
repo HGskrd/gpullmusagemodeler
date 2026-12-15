@@ -89,7 +89,7 @@ def quantization_loss(model: Model, option: dict) -> dict:
     gap = max(0.0, gap)
 
     def loss(aa: bool) -> float | None:
-        line = fit("gpqa", aa=aa)
+        line = fit("gpqa", aa=aa, prior=True)
         return round(gap * line[0], 1) if line else None
 
     elo = loss(False)

@@ -1,0 +1,169 @@
+key,arena_name,organization,elo,open_llm,open_llm_source,eq3,eq3_source,writing,writing_source,lcr,lcr_source
+amazon-ergo,,,,,,,,2066.5,Amazon-FMR/Ergo,,
+beam-1.0-501b-a23b,Beam 1.0 501B A23B,reflection,1424,,,,,,,78.0,Beam 1.0
+command-a-plus-05-2026,,,,,,,,,,52.667,Command A+
+command-r7b-12-2024,,,,31.618,CohereForAI/c4ai-command-r7b-12-2024,,,,,,
+cs22,,,,23.28,mistralai/Codestral-22B-v0.1,,,,,,
+deepseek-v4-flash,DeepSeek-V4-Flash,deepseek,1432,,,1503.6,deepseek-ai/DeepSeek-V4-Flash,1441.3,deepseek-ai/DeepSeek-V4-Flash-0731,,
+deepseek-v4-pro,"DeepSeek-V4-Pro (High, 20260813)",deepseek,1445,,,,,,,79.333,DeepSeek V4 Pro 0813 (High)
+deepseek-v4.1-flash,,,,,,,,,,82.667,DeepSeek V4.1 Flash 1017 (Max)
+external:Aya Expanse 32B,Aya Expanse 32B,cohere,1224,29.719,CohereForAI/aya-expanse-32b,,,,,,
+external:Aya Expanse 8B,Aya Expanse 8B,cohere,1185,22.407,CohereForAI/aya-expanse-8b,,,,,,
+external:Claude 3 Haiku (20240307),Claude 3 Haiku (20240307),anthropic,1195,,,,,715.7,anthropic/claude-3-haiku,,
+external:Claude 3.5 Haiku (20241022),Claude 3.5 Haiku (20241022),anthropic,1255,,,,,1143.8,anthropic/claude-3.5-haiku-20241022,,
+external:Claude 3.5 Sonnet (20241022),Claude 3.5 Sonnet (20241022),anthropic,1298,,,1101.5,claude-3-5-sonnet-20241022,1450.9,claude-3-5-sonnet-20241022,,
+external:Claude 3.7 Sonnet (20250219),Claude 3.7 Sonnet (20250219),anthropic,1299,,,1128.4,claude-3-7-sonnet-20250219,1412.2,claude-3-7-sonnet-20250219,,
+external:Claude Opus 4 (20250514),Claude Opus 4 (20250514),anthropic,1366,,,1440.0,claude-opus-4,1578.0,claude-opus-4,,
+external:Claude Opus 4.5 (20251101),Claude Opus 4.5 (20251101),anthropic,1451,,,1521.9,claude-opus-4-5-20251101,1686.7,claude-opus-4-5-20251101,,
+external:Claude Opus 4.6,Claude Opus 4.6,anthropic,1497,,,1712.4,claude-opus-4-6,1811.8,claude-opus-4-6,,
+external:Claude Opus 4.7,Claude Opus 4.7,anthropic,1483,,,1914.0,claude-opus-4-7,1916.2,claude-opus-4-7,,
+external:Claude Opus 4.8,Claude Opus 4.8,anthropic,1454,,,2057.8,claude-opus-4-8,1840.7,claude-opus-4-8,,
+external:Claude Sonnet 4 (20250514),Claude Sonnet 4 (20250514),anthropic,1339,,,1304.2,claude-sonnet-4,1482.6,claude-sonnet-4,,
+external:Claude Sonnet 4.5 (20250929),Claude Sonnet 4.5 (20250929),anthropic,1438,,,1534.6,claude-sonnet-4.5,1677.2,claude-sonnet-4.5,,
+external:Claude Sonnet 4.6,Claude Sonnet 4.6,anthropic,1458,,,1709.8,claude-sonnet-4-6,1812.3,claude-sonnet-4-6,,
+external:Command A (03-2025),Command A (03-2025),cohere,1331,,,,,1144.6,CohereForAI/c4ai-command-a-03-2025,,
+external:Command R,Command R,cohere,1163,25.929,CohereForAI/c4ai-command-r-v01,,,,,,
+external:Command R+,Command R+,cohere,1204,30.936,CohereForAI/c4ai-command-r-plus,,,,,,
+external:Command R+ (08-2024),Command R+ (08-2024),cohere,1229,33.647,CohereForAI/c4ai-command-r-plus-08-2024,,,,,,
+external:DeepSeek-R1,DeepSeek-R1,deepseek,1373,,,1292.4,deepseek-ai/DeepSeek-R1,1500.0,deepseek-ai/DeepSeek-R1,,
+external:DeepSeek-R1 (0528),DeepSeek-R1 (0528),deepseek,1428,,,,,1421.6,deepseek-ai/DeepSeek-R1-0528,,
+external:DeepSeek-V3 (0324),DeepSeek-V3 (0324),deepseek,1375,,,1123.9,deepseek-ai/DeepSeek-V3-0324,1472.1,deepseek-ai/DeepSeek-V3-0324,,
+external:DeepSeek-V3.1,DeepSeek-V3.1,deepseek,1420,,,,,1436.2,deepseek-ai/DeepSeek-V3.1,,
+external:DeepSeek-V3.2,DeepSeek-V3.2,deepseek,1425,,,,,1514.9,deepseek-ai/DeepSeek-V3.2,,
+external:DeepSeek-V4-Pro,DeepSeek-V4-Pro,deepseek,1451,,,1555.1,deepseek-ai/DeepSeek-V4-Pro,1552.5,deepseek-ai/DeepSeek-V4-Pro,,
+external:GLM-4.5,GLM-4.5,zai,1430,,,1322.0,zai-org/GLM-4.5,1344.0,zai-org/GLM-4.5,,
+external:GLM-4.6,GLM-4.6,zai,1440,,,,,1411.5,zai-org/GLM-4.6,,
+external:GLM-5,GLM-5,zai,1446,,,1495.0,zai-org/GLM-5,1600.7,zai-org/GLM-5,,
+external:GLM-5.1,GLM-5.1,zai,1462,,,1538.6,zai-org/GLM-5.1,1593.9,zai-org/GLM-5.1,,
+external:GLM-5.2 (Max),GLM-5.2 (Max),zai,1470,,,1563.2,zai-org/GLM-5.2,1758.1,zai-org/GLM-5.2,,
+external:GPT-4 (0314),GPT-4 (0314),openai,1206,,,652.8,gpt-4-0314,750.3,openai/gpt-4-0314,,
+external:GPT-4.1 (2025-04-14),GPT-4.1 (2025-04-14),openai,1383,,,1257.1,gpt-4.1,1420.3,gpt-4.1,,
+external:GPT-4.1 mini (2025-04-14),GPT-4.1 mini (2025-04-14),openai,1340,,,1097.2,gpt-4.1-mini,1145.4,gpt-4.1-mini,,
+external:GPT-4.1 nano (2025-04-14),GPT-4.1 nano (2025-04-14),openai,1285,,,1049.9,gpt-4.1-nano,938.6,gpt-4.1-nano,,
+external:GPT-4.5 Preview (2025-02-27),GPT-4.5 Preview (2025-02-27),openai,1417,,,1070.4,gpt-4.5-preview-2025-02-27,,,,
+external:GPT-4o mini (2024-07-18),GPT-4o mini (2024-07-18),openai,1286,,,,,870.7,gpt-4o-mini,,
+external:GPT-5.2,GPT-5.2,openai,1412,,,1544.1,gpt-5.2,1703.1,gpt-5.2,,
+external:GPT-5.3 Chat,GPT-5.3 Chat,openai,1389,,,1445.5,gpt-5.3-chat,1689.7,gpt-5.3-chat,,
+external:GPT-5.4,GPT-5.4,openai,1452,,,1536.7,gpt-5.4,1842.1,gpt-5.4,,
+external:GPT-5.5,GPT-5.5,openai,1466,,,1553.9,gpt-5.5,1846.1,gpt-5.5,,
+external:Gemini 2.0 Flash (001),Gemini 2.0 Flash (001),google,1354,,,958.2,gemini-2.0-flash-001,1131.0,gemini-2.0-flash-001,,
+external:Gemini 3 Pro,Gemini 3 Pro,google,1480,,,1552.8,gemini-3-pro-preview,1524.3,gemini-3-pro-preview,,
+external:Gemini 3.1 Pro Preview,Gemini 3.1 Pro Preview,google,1480,,,1527.2,gemini-3.1-pro-preview,1491.2,gemini-3.1-pro-preview,,
+external:Gemini 3.5 Flash-Lite,Gemini 3.5 Flash-Lite,google,1435,,,,,1559.3,gemini-3.5-flash-lite,,
+external:Gemma 1.1 2B IT,Gemma 1.1 2B IT,google,1022,8.053,google/gemma-1.1-2b-it,,,,,,
+external:Gemma 1.1 7B IT,Gemma 1.1 7B IT,google,1094,17.694,google/gemma-1.1-7b-it,,,,,,
+external:Gemma 2 27B IT,Gemma 2 27B IT,google,1231,36.174,google/gemma-2-27b-it,,,,,,
+external:Gemma 2 2B IT,Gemma 2 2B IT,google,1156,17.047,google/gemma-2-2b-it,,,,,,
+external:Gemma 2 9B IT,Gemma 2 9B IT,google,1207,32.073,google/gemma-2-9b-it,636.2,google/gemma-2-9b-it,839.7,google/gemma-2-9b-it,,
+external:Gemma 2B IT,Gemma 2B IT,google,1002,7.486,google/gemma-2b-it,,,,,,
+external:Gemma 3 12B IT,Gemma 3 12B IT,google,1334,,,,,1131.1,google/gemma-3-12b-it,,
+external:Gemma 3 27B IT,Gemma 3 27B IT,google,1358,,,1105.4,google/gemma-3-27b-it,1266.4,google/gemma-3-27b-it,,
+external:Gemma 3 4B IT,Gemma 3 4B IT,google,1291,,,1001.2,google/gemma-3-4b-it,1065.7,google/gemma-3-4b-it,,
+external:Gemma 7B IT,Gemma 7B IT,google,1056,13.067,google/gemma-7b-it,,,,,,
+external:Granite 3.0 2B Instruct,Granite 3.0 2B Instruct,ibm,1080,18.396,ibm-granite/granite-3.0-2b-instruct,,,,,,
+external:Granite 3.0 8B Instruct,Granite 3.0 8B Instruct,ibm,1096,24.028,ibm-granite/granite-3.0-8b-instruct,,,,,,
+external:Granite 3.1 2B Instruct,Granite 3.1 2B Instruct,ibm,1127,21.712,ibm-granite/granite-3.1-2b-instruct,,,,,,
+external:Granite 3.1 8B Instruct,Granite 3.1 8B Instruct,ibm,1150,30.603,ibm-granite/granite-3.1-8b-instruct,,,,,,
+external:Granite-4.0-H-Small,Granite-4.0-H-Small,ibm,1241,,,,,,,11.333,Granite 4.0 H Small
+external:Grok 3 Mini Beta,Grok 3 Mini Beta,xai,1364,,,1088.2,grok-3-mini-beta,,,,
+external:Grok 4 (0709),Grok 4 (0709),xai,1411,,,1154.3,grok-4,,,,
+external:Grok 4.5,Grok 4.5,xai,1448,,,,,1575.5,grok-4.5,,
+external:Kimi K2.6,Kimi K2.6,moonshot,1456,,,1548.3,moonshotai/Kimi-K2.6,1721.2,moonshotai/Kimi-K2.6,,
+external:Llama 2 13B Chat,Llama 2 13B Chat,meta,1084,11.13,meta-llama/Llama-2-13b-chat-hf,,,,,,
+external:Llama 2 70B Chat,Llama 2 70B Chat,meta,1115,13.074,meta-llama/Llama-2-70b-chat-hf,,,,,,
+external:Llama 2 7B Chat,Llama 2 7B Chat,meta,1053,9.609,meta-llama/Llama-2-7b-chat-hf,,,,,,
+external:Llama 3 70B Instruct,Llama 3 70B Instruct,meta,1221,36.372,meta-llama/Meta-Llama-3-70B-Instruct,,,,,,
+external:Llama 3.1 70B Instruct,Llama 3.1 70B Instruct,meta,1261,43.41,meta-llama/Llama-3.1-70B-Instruct,,,781.7,meta-llama/llama-3.1-70b-instruct,,
+external:Llama 3.2 1B Instruct,Llama 3.2 1B Instruct,meta,1055,14.443,meta-llama/Llama-3.2-1B-Instruct,200.0,meta-llama/llama-3.2-1b-instruct,200.0,meta-llama/llama-3.2-1b-instruct,,
+external:Llama 3.2 3B Instruct,Llama 3.2 3B Instruct,meta,1110,24.205,meta-llama/Llama-3.2-3B-Instruct,,,594.1,meta-llama/llama-3.2-3b-instruct,,
+external:Llama 4 Maverick 17B 128E Instruct,Llama 4 Maverick 17B 128E Instruct,meta,1287,,,864.8,meta-llama/Llama-4-Maverick-17B-128E-Instruct,858.1,meta-llama/Llama-4-Maverick-17B-128E-Instruct,50.0,Llama 4 Maverick
+external:Llama 4 Scout 17B 16E Instruct,Llama 4 Scout 17B 16E Instruct,meta,1279,,,670.3,meta-llama/Llama-4-Scout-17B-16E-Instruct,781.1,meta-llama/Llama-4-Scout-17B-16E-Instruct,27.7,Llama 4 Scout
+external:MiMo-V2.5-Pro,MiMo-V2.5-Pro,xiaomi,1464,,,,,1493.1,XiaomiMiMo/MiMo-V2.5-Pro,,
+external:MiMo-V2.6-Flash,MiMo-V2.6-Flash,xiaomi,1450,,,,,,,74.333,MiMo-V2.6-Flash
+external:MiMo-V2.6-Pro,MiMo-V2.6-Pro,xiaomi,1493,,,,,,,86.333,MiMo-V2.6-Pro
+external:MiniMax-M2.5,MiniMax-M2.5,minimax,1359,,,,,1361.6,minimax/minimax-m2.5,,
+external:Ministral 8B (2410),Ministral 8B (2410),mistral,1191,24.186,mistralai/Ministral-8B-Instruct-2410,,,,,,
+external:Mistral 7B Instruct v0.2,Mistral 7B Instruct v0.2,mistral,1090,18.508,mistralai/Mistral-7B-Instruct-v0.2,,,,,,
+external:Mistral Large (2411),Mistral Large (2411),mistral,1265,46.524,mistralai/Mistral-Large-Instruct-2411,997.5,mistralai/Mistral-Large-Instruct-2411,982.0,mistralai/mistral-large-2411,,
+external:Mistral Small 24B Instruct (2501),Mistral Small 24B Instruct (2501),mistral,1234,,,862.1,mistralai/Mistral-Small-24B-Instruct-2501,704.8,mistralai/Mistral-Small-24B-Instruct-2501,,
+external:Mistral Small 3.1 24B Instruct (2503),Mistral Small 3.1 24B Instruct (2503),mistral,1277,,,832.2,mistralai/Mistral-Small-3.1-24B-Instruct-2503,759.0,mistralai/mistral-small-3.1-24b-instruct-2503,,
+external:Mixtral 8x22B Instruct v0.1,Mixtral 8x22B Instruct v0.1,mistral,1162,33.886,mistralai/Mixtral-8x22B-Instruct-v0.1,,,,,,
+external:Muse Spark 1.1,Muse Spark 1.1,meta,1479,,,,,1929.9,muse-spark-1.1,,
+external:NVIDIA-Nemotron-3-Nano-30B-A3B (BF16),NVIDIA-Nemotron-3-Nano-30B-A3B (BF16),nvidia,1348,,,,,,,38.0,NVIDIA Nemotron 3 Nano 30B A3B (Reasoning)
+external:NVIDIA-Nemotron-3-Ultra-550B-A55B (NVFP4),NVIDIA-Nemotron-3-Ultra-550B-A55B (NVFP4),nvidia,1446,,,,,1691.7,nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4,79.333,Nemotron 3 Ultra 550B A55B (Reasoning)
+external:Olmo 3.1 32B Instruct,Olmo 3.1 32B Instruct,allenai,1311,,,,,,,0,Olmo 3.1 32B Instruct
+external:Olmo 3.1 32B Think,Olmo 3.1 32B Think,allenai,1271,,,,,,,0,Olmo 3.1 32B Think
+external:Phi-4,Phi-4,microsoft,1217,,,,,,,0,Phi-4
+external:QwQ-32B,QwQ-32B,alibaba,1329,12.215,Qwen/QwQ-32B,1184.8,qwen/qwq-32b,1258.1,qwen/qwq-32b,,
+external:QwQ-32B-Preview,QwQ-32B-Preview,alibaba,1162,34.12,Qwen/QwQ-32B-Preview,,,,,,
+external:Qwen1.5-110B-Chat,Qwen1.5-110B-Chat,alibaba,1175,33.127,Qwen/Qwen1.5-110B-Chat,,,,,,
+external:Qwen1.5-14B-Chat,Qwen1.5-14B-Chat,alibaba,1128,23.566,Qwen/Qwen1.5-14B-Chat,,,,,,
+external:Qwen1.5-32B-Chat,Qwen1.5-32B-Chat,alibaba,1137,29.257,Qwen/Qwen1.5-32B-Chat,,,,,,
+external:Qwen1.5-4B-Chat,Qwen1.5-4B-Chat,alibaba,997,12.627,Qwen/Qwen1.5-4B-Chat,,,,,,
+external:Qwen1.5-7B-Chat,Qwen1.5-7B-Chat,alibaba,1083,17.621,Qwen/Qwen1.5-7B-Chat,,,,,,
+external:Qwen2-72B-Instruct,Qwen2-72B-Instruct,alibaba,1203,43.594,Qwen/Qwen2-72B-Instruct,,,,,,
+external:Qwen2.5-72B-Instruct,Qwen2.5-72B-Instruct,alibaba,1269,47.98,Qwen/Qwen2.5-72B-Instruct,895.8,qwen/qwen-2.5-72b-instruct,,,,
+external:Qwen2.5-Coder-32B-Instruct,Qwen2.5-Coder-32B-Instruct,alibaba,1230,39.885,Qwen/Qwen2.5-Coder-32B-Instruct,,,,,,
+external:Qwen3-235B-A22B,Qwen3-235B-A22B,alibaba,1366,,,1267.0,Qwen/Qwen3-235B-A22B,,,,
+external:Qwen3-30B-A3B,Qwen3-30B-A3B,alibaba,1317,,,916.8,Qwen/Qwen3-30B-A3B,,,,
+external:Qwen3-32B,Qwen3-32B,alibaba,1340,,,1069.4,Qwen/Qwen3-32B,,,,
+external:Qwen3-Next-80B-A3B-Instruct,Qwen3-Next-80B-A3B-Instruct,alibaba,1417,,,,,,,52.667,Qwen3 Next 80B A3B Instruct
+external:Qwen3-Next-80B-A3B-Thinking,Qwen3-Next-80B-A3B-Thinking,alibaba,1369,,,,,,,63.667,Qwen3 Next 80B A3B (Reasoning)
+external:Qwen3.5-122B-A10B,Qwen3.5-122B-A10B,alibaba,1418,,,,,,,76.333,Qwen3.5 122B A10B (Reasoning)
+external:Qwen3.5-397B-A17B,Qwen3.5-397B-A17B,alibaba,1438,,,1450.6,Qwen/Qwen3.5-397B-A17B,1478.3,Qwen/Qwen3.5-397B-A17B,77.333,Qwen3.5 397B A17B (Reasoning)
+external:SmolLM2 1.7B Instruct,SmolLM2 1.7B Instruct,,1042,15.022,HuggingFaceTB/SmolLM2-1.7B-Instruct,,,,,,
+external:Trinity Large Thinking,Trinity Large Thinking,,1340,,,,,,,38.0,Trinity Large Thinking
+external:o3 (2025-04-16),o3 (2025-04-16),openai,1410,,,1500.0,o3,1675.2,o3,,
+external:o4-mini (2025-04-16),o4-mini (2025-04-16),openai,1353,,,1278.7,o4-mini,,,,
+g12,,,,,,1415.6,google/gemma-4-12B-it,1289.5,google/gemma-4-12B-it,63.667,Gemma 4 12B (Reasoning)
+g26,Gemma 4 26B A4B,google,1434,,,1454.6,google/gemma-4-26B-A4B-it,1305.1,google/gemma-4-26B-A4B-it,65.667,Gemma 4 26B A4B (Reasoning)
+g31,Gemma 4 31B,google,1443,,,1463.5,google/gemma-4-31B-it,1368.5,google/gemma-4-31B-it,69.667,Gemma 4 31B (Reasoning)
+ge2,,,,,,,,,,16.333,Gemma 4 E2B (Reasoning)
+ge4,,,,,,1272.6,google/gemma-4-E4B-it,1092.7,google/gemma-4-E4B-it,32.0,Gemma 4 E4B (Reasoning)
+glm47,GLM-4.7,zai,1435,,,1462.6,zai-org/GLM-4.7,1413.7,zai-org/GLM-4.7,,
+glm47f,GLM-4.7-Flash,zai,1351,,,1118.4,zai-org/GLM-4.7-Flash,1138.5,zai-org/GLM-4.7-Flash,,
+glm53,GLM-5.3 (Max),zai,1475,,,,,2077.8,GLM-5.3,,
+glm53f,GLM-5.3-Flash,zai,1472,,,,,,,80.0,GLM-5.3-Flash (Max)
+gpt-oss-120b,gpt-oss-120b,openai,1365,,,1073.0,openai/gpt-oss-120b,955.9,openai/gpt-oss-120b,52.0,gpt-oss-120b (High)
+gpt-oss-20b,gpt-oss-20b,openai,1288,,,985.0,openai/gpt-oss-20b,664.4,openai/gpt-oss-20b,34.667,gpt-oss-20b (High)
+granite42-30b,Granite 4.2 30B,ibm,1361,,,,,,,49.0,Granite 4.2 30B
+granite42-3b,Granite 4.2 3B,ibm,1293,,,,,,,24.333,Granite 4.2 3B
+granite42-8b,Granite 4.2 8B,ibm,1319,,,,,,,45.0,Granite 4.2 8B
+inkling,Inkling,thinky,1444,,,,,1609.2,thinkingmachines/Inkling,77.333,Inkling (Xhigh)
+inkling-2-small,Inkling 2 Small,thinky,1403,,,,,,,83.333,Inkling 2 Small
+inkling-small-preview,Inkling-Small,thinky,1414,,,,,1491.3,thinkingmachines/Inkling-Small,,
+kimi-k3,Kimi K3 (Max),moonshot,1475,,,,,2083.8,kimi-k3,,
+kimi-k3.1-pro,Kimi K3.1 Pro (Max),moonshot,1459,,,,,2169.8,kimi-k3.1-pro,86.333,Kimi K3.1 Pro
+kimi-linear-48b,,,,,,,,,,28.0,Kimi Linear 48B A3B Instruct
+l8,Llama 3.1 8B Instruct,meta,1187,23.764,meta-llama/Llama-3.1-8B-Instruct,,,711.3,meta-llama/llama-3.1-8b-instruct,,
+lfm2.5-1.2b-instruct,,,,,,,,,,0,LFM2.5-1.2B-Instruct
+lfm2.5-1.2b-thinking,,,,,,,,,,0,LFM2.5-1.2B-Thinking
+lfm2.5-2.6b,,,,,,,,,,5.667,LFM2.5-2.6B
+lfm2.5-8b-a1b,,,,,,,,,,0,LFM2.5-8B-A1B
+llama33-70b,Llama 3.3 70B Instruct,meta,1274,44.847,meta-llama/Llama-3.3-70B-Instruct,,,,,15.667,Llama 3.3 Instruct 70B
+mi7,,,,19.225,mistralai/Mistral-7B-Instruct-v0.3,,,,,,
+minimax-m3.1-flash,,,,,,,,,,79.667,MiniMax-M3.1-Flash
+mistral-medium-3.5,Mistral Medium 3.5,mistral,1421,,,,,,,69.333,Mistral Medium 3.5
+ml3,Mistral Large 3,mistral,1429,,,,,1412.6,mistralai/Mistral-Large-3-675B-Instruct-2512,,
+mm31,Mistral Medium 3.1 (2508),mistral,1425,,,,,1475.5,mistral-medium-3.1,,
+ms32,Mistral Small 3.2 (2506),mistral,1338,,,1090.5,mistralai/Mistral-Small-3.2-24B-Instruct-2506,1256.2,mistralai/Mistral-Small-3.2-24B-Instruct-2506,,
+ms4,,,,,,,,,,49.667,Mistral Small 4 (Reasoning)
+muse-glimmer-30b,Muse Glimmer,meta,1389,,,,,1804.6,meta-models/Muse-Glimmer-30B,83.333,Muse Glimmer (High)
+muse-spark-open-816b-a42b,,,,,,,,,,78.333,Muse Spark Open (Xhigh)
+mx87,Mixtral 8x7B Instruct v0.1,mistral,1132,23.817,mistralai/Mixtral-8x7B-Instruct-v0.1,,,,,,
+n14,,,,,,,,,,26.333,Ministral 3 14B
+n3,,,,,,,,,,17.0,Ministral 3 3B
+n8,,,,,,,,,,25.667,Ministral 3 8B
+nem3no,,,,,,,,,,39.667,Nemotron 3 Nano Omni 30B A3B Reasoning
+nemotron35-bolt-74b,,,,,,,,,,69.667,Nemotron 3.5 Bolt 74B-A9B
+nemotron35-lightning,NVIDIA-Nemotron-3.5-Lightning-30B-A3B (NVFP4),nvidia,1330,,,,,1280.9,nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4,60.333,Nemotron 3.5 Lightning
+nemotron35-super-vl,NVIDIA-Nemotron-3.5-Super-VL-120B-A12B (NVFP4),nvidia,1407,,,,,,,69.0,Nemotron 3.5 Super VL
+north-mini-code-1-0,,,,,,,,,,37.333,North Mini Code
+q08,,,,,,,,,,9.0,Qwen3.5 0.8B (Reasoning)
+q2,,,,,,,,,,21.0,Qwen3.5 2B (Reasoning)
+q4,,,,,,1091.8,Qwen/Qwen3.5-4B,,,63.0,Qwen3.5 4B (Reasoning)
+q9,,,,,,,,,,70.0,Qwen3.5 9B (Reasoning)
+qwen38-2.4t-a95b,,,,,,,,1845.5,Qwen/Qwen3.8-2.4T-A95B,80.333,Qwen3.8 2.4T A95B
+qwen38-27b,Qwen3.8-27B,alibaba,1438,,,,,1670.1,Qwen/Qwen3.8-27B,,
+qwen38-flash-next,,,,,,,,,,79.667,Qwen3.8-Flash-Next
+tiny-aya-global,,,,,,,,,,0,Tiny Aya Global
