@@ -52,6 +52,8 @@ def capacity_without_quality(state, mode: str, suffix: str = "") -> list[dict]:
             unit = "docs/s"
         else:
             continue
+        if capacity <= 0:
+            continue
         rows.append(
             {
                 "model_key": model.key,

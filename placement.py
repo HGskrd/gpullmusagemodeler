@@ -3,19 +3,28 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass, replace
 from typing import Optional
 
 from calc import (
+    PrefillResult,
+    SpecRuntime,
     avg_dist,
     compute_decision,
     compute_decode,
     compute_embedding_distribution,
     compute_memory,
     compute_prefill,
+    compute_realtime_capacity,
+    context_supported,
     default_strategy,
     effective_prefill_length,
+    per_gpu_weight_budget,
+    resident_weights_per_gpu,
+    resolve_execution,
     resolve_spec_runtime,
     spec_runtime_for,
+    tp_supported,
     valid_strategies,
 )
 from data import (
@@ -23,13 +32,17 @@ from data import (
     GPU,
     INPUT_BUCKETS,
     MODELS,
+    OUTPUT_BUCKETS,
     PRECISIONS,
     Model,
+    configured_model,
+    default_artifact_id,
     effective_quality,
     model_profile_quality,
     model_profile_success_rate,
     required_quality,
 )
+from data.artifacts import artifact_profiles
 from data.task_primitives import supports_task
 from data.use_case_modalities import model_workload_kind
 from deployment import Deployment, ResolvedAssignment
@@ -40,10 +53,47 @@ from state import (
     PlannerState,
     Project,
     _next_uid,
+    add_model_assignment,
     change_gpu_qty,
     normalize_auto_strategy,
     set_model_gpu_count,
 )
+
+
+def auto_configured_model(model: Model, precision: str, artifact_id: str = "") -> Model:
+    """Return the Model view a newly added 'auto' assignment evaluates at ``precision``."""
+    artifact_id = artifact_id or default_artifact_id(model, precision)
+    if MODELS.get(model.key) is model:
+        return configured_model(model.key, artifact_id, "auto", "auto", "auto")
+    return replace(
+        model,
+        selected_artifact_id=artifact_id,
+        execution_backend="auto",
+        cache_precision="auto",
+        recurrent_precision="auto",
+    )
+
+
+def _replica_counts(model: Model, gpu: GPU, mu: float, runtime_gb: float, maximum: int):
+    """Only search sizes that could hold one replica.
+
+    More data-parallel replicas cannot help the first request fit. A pool
+    may have 100,000 GPUs, but one replica is limited by heads and layers.
+    """
+    if maximum < 1 or per_gpu_weight_budget(gpu, mu, runtime_gb) <= 0:
+        return
+    yield 1
+    if maximum == 1:
+        return
+    yield from sorted(
+        {
+            tp * pp
+            for tp in range(1, min(maximum, model.num_heads) + 1)
+            if tp_supported(model, tp) and per_gpu_weight_budget(gpu, mu, runtime_gb, tp) > 0
+            for pp in range(1, min(maximum // tp, model.layers) + 1)
+            if tp * pp > 1
+        }
+    )
 
 
 def _min_gpu_count_for_pool(
@@ -53,16 +103,14 @@ def _min_gpu_count_for_pool(
     profiled_non_kv_gb: float,
     prec: str,
     max_gpu_count: int,
+    spec: SpecRuntime | None = None,
 ) -> float:
-    for gpu_count in range(1, max_gpu_count + 1):
-        if valid_strategies(m, gpu_count, g, mu, profiled_non_kv_gb, prec):
+    if resolve_execution(g, m, prec).status == "unsupported":
+        return math.inf
+    for gpu_count in _replica_counts(m, g, mu, profiled_non_kv_gb, max_gpu_count):
+        if valid_strategies(m, gpu_count, g, mu, profiled_non_kv_gb, prec, spec):
             return gpu_count
     return math.inf
-
-
-def _finite_gpu_need(*needs: float) -> float:
-    finite = [need for need in needs if not math.isinf(need)]
-    return min(finite) if finite else math.inf
 
 
 def _best_precision_need(needs: dict[str, float]) -> tuple[Optional[str], float]:
@@ -99,9 +147,222 @@ def _probe_batch_sizes(dp: int) -> list[int]:
     return sorted(values)
 
 
-def _preferred_strategy(
-    state: PlannerState, am: ModelAssignment, gpu: GPU, phase: str
-) -> tuple[int, int, int]:
+Layout = tuple[int, int, int]
+
+
+@dataclass(frozen=True)
+class FitIssue:
+    label: str
+    detail: str
+    context_limited: bool = False
+
+
+def prefill_probe(
+    state: PlannerState,
+    model: Model,
+    gpu: GPU,
+    prec: str,
+    layout: Layout,
+    spec: SpecRuntime | None,
+    batch: int = 1,
+) -> PrefillResult | None:
+    """A cache hit skips prompt work but the whole prompt must remain resident."""
+    tp, pp, dp = layout
+    prompt = avg_dist(state.in_dist, INPUT_BUCKETS)
+    return compute_prefill(
+        model,
+        tp,
+        pp,
+        batch,
+        dp,
+        effective_prefill_length(prompt, state.prefix_hit_rate),
+        gpu,
+        state.mu,
+        state.profiled_non_kv_gb,
+        prec,
+        state.prefill_efficiency,
+        spec,
+        kv_residency_seq_len=prompt,
+    )
+
+
+def _sample_performance(
+    state: PlannerState,
+    model: Model,
+    gpu: GPU,
+    prec: str,
+    layout: Layout,
+    batch: int,
+    spec: SpecRuntime | None,
+    phase: str,
+) -> tuple[float, float] | None:
+    """Probe the same workload as the model's chart, in its own units."""
+    tp, pp, dp = layout
+    if model.is_decision_model:
+        decision = compute_decision(
+            model,
+            layout,
+            batch,
+            state.task_il,
+            gpu,
+            state.mu,
+            state.profiled_non_kv_gb,
+            prec,
+            state.prefill_efficiency,
+        )
+        return (decision.input_tps, decision.rps) if decision else None
+    if model.is_embedding_model:
+        embedding = compute_embedding_distribution(
+            model,
+            layout,
+            batch,
+            state.embedding_doc_dist,
+            EMBEDDING_DOC_BUCKETS,
+            gpu,
+            state.mu,
+            state.profiled_non_kv_gb,
+            prec,
+            state.prefill_efficiency,
+        )
+        return (embedding.tps, embedding.rps) if embedding else None
+    if model.is_asr_model:
+        speech = compute_realtime_capacity(
+            model,
+            layout,
+            batch,
+            gpu,
+            state.mu,
+            state.profiled_non_kv_gb,
+            prec,
+            state.decode_efficiency,
+        )
+        if speech is None or speech.realtime_factor < 1:
+            return None
+        return (speech.total_tps, speech.realtime_factor)
+    if phase == "prefill":
+        prefill = prefill_probe(state, model, gpu, prec, layout, spec, batch)
+        return (prefill.tps, prefill.rps) if prefill else None
+    decode = compute_decode(
+        model,
+        tp,
+        pp,
+        batch,
+        dp,
+        gpu,
+        state.mu,
+        state.profiled_non_kv_gb,
+        prec,
+        state.in_dist,
+        state.out_dist,
+        state.decode_efficiency,
+        spec,
+    )
+    return (decode.tps, -decode.lat) if decode else None
+
+
+def workload_issue(
+    state: PlannerState,
+    model: Model,
+    gpu: GPU,
+    prec: str,
+    layout: Layout,
+    spec: SpecRuntime | None = None,
+) -> FitIssue | None:
+    """Explain a resident layout with no capacity at the current workload."""
+    if _sample_performance(state, model, gpu, prec, layout, 1, spec, "decode") is not None:
+        if model_workload_kind(model) == "llm":
+            prefill = prefill_probe(state, model, gpu, prec, layout, spec)
+            if prefill is None or prefill.max_batch < 1:
+                return FitIssue(
+                    "prefill limit",
+                    "Weights fit, but the full prompt and prefill workspace exceed the available memory. Shorten the prompt or free more memory.",
+                )
+        return None
+    if model.decision_profile:
+        length = state.task_il
+        limit = model.decision_profile.max_sequence_length
+    elif model.embedding_profile:
+        length = max(
+            (b.length for b, w in zip(EMBEDDING_DOC_BUCKETS, state.embedding_doc_dist) if w > 0),
+            default=0,
+        )
+        limit = model.embedding_profile.max_sequence_length
+        if not model.embedding_profile.contextual_chunk_tokens:
+            length = min(length, limit)
+    elif model.realtime_profile:
+        return FitIssue(
+            "no streams",
+            "The selected layout cannot sustain one audio stream. Check the work buffer and stream rate.",
+        )
+    else:
+        length = avg_dist(state.in_dist, INPUT_BUCKETS) + avg_dist(state.out_dist, OUTPUT_BUCKETS)
+        limit = model.max_context_tokens
+        if context_supported(model, length):
+            return FitIssue(
+                "no KV slots",
+                "Weights fit, but the KV cache cannot hold one average request. Shorten the workload or free more memory.",
+            )
+    if length > limit:
+        return FitIssue(
+            "context limit",
+            f"The current workload needs {length:,} tokens. This model allows {limit:,}. Shorten the input or output.",
+            context_limited=True,
+        )
+    return FitIssue(
+        "work buffer",
+        "Weights fit, but the work buffer cannot hold one request at the selected input length.",
+    )
+
+
+def _choose_strategy(
+    state: PlannerState,
+    model: Model,
+    gpu: GPU,
+    prec: str,
+    candidates: list[Layout],
+    spec: SpecRuntime | None = None,
+    phase: str = "decode",
+) -> Layout:
+    if len(candidates) == 1:
+        return candidates[0]
+
+    def score(layout: Layout) -> tuple:
+        tp, pp, dp = layout
+        peak = max(
+            (
+                metric
+                for bs in _probe_batch_sizes(dp)
+                if (metric := _sample_performance(state, model, gpu, prec, layout, bs, spec, phase))
+                is not None
+            ),
+            default=None,
+        )
+        mem = compute_memory(
+            model,
+            tp,
+            pp,
+            gpu,
+            state.mu,
+            state.profiled_non_kv_gb,
+            prec,
+            state.prefill_efficiency if phase == "prefill" else state.decode_efficiency,
+            spec,
+        )
+        return (
+            workload_issue(state, model, gpu, prec, layout, spec) is None,
+            peak is not None,
+            peak,
+            tp <= gpu.node_size,
+            min(tp, gpu.node_size),
+            dp,
+            -pp,
+            mem.kv_budget if mem else 0.0,
+        )
+
+    return max(candidates, key=score)
+
+
+def _preferred_strategy(state: PlannerState, am: ModelAssignment, gpu: GPU, phase: str) -> Layout:
     model = am.model
     spec = resolve_spec_runtime(model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec)
     candidates = valid_strategies(
@@ -111,117 +372,7 @@ def _preferred_strategy(
         return default_strategy(
             model, am.gpu_count, gpu, state.mu, state.profiled_non_kv_gb, am.prec, spec
         )
-
-    best = candidates[0]
-    best_score: tuple[float, ...] | None = None
-    probe_prefill_len = max(
-        1,
-        effective_prefill_length(
-            max(state.task_il, avg_dist(state.in_dist, INPUT_BUCKETS)), state.prefix_hit_rate
-        ),
-    )
-    is_embedding = getattr(model, "embedding_profile", None) is not None
-    for tp, pp, dp in candidates:
-        mem = compute_memory(
-            model,
-            tp,
-            pp,
-            gpu,
-            state.mu,
-            state.profiled_non_kv_gb,
-            am.prec,
-            state.prefill_efficiency if phase == "prefill" else state.decode_efficiency,
-            spec,
-        )
-        kv_headroom = mem.kv_budget if mem else 0.0
-        local_tp = 1 if tp <= gpu.node_size else 0
-        peak_tps = -1.0
-        aux = float("-inf")
-
-        for bs in _probe_batch_sizes(dp):
-            if model.is_decision_model:
-                decision_result = compute_decision(
-                    model,
-                    (tp, pp, dp),
-                    bs,
-                    state.task_il,
-                    gpu,
-                    state.mu,
-                    state.profiled_non_kv_gb,
-                    am.prec,
-                    state.prefill_efficiency,
-                )
-                if decision_result is None:
-                    continue
-                metric = (decision_result.input_tps, decision_result.rps)
-            elif is_embedding:
-                embedding_result = compute_embedding_distribution(
-                    model,
-                    (tp, pp, dp),
-                    bs,
-                    state.embedding_doc_dist,
-                    EMBEDDING_DOC_BUCKETS,
-                    gpu,
-                    state.mu,
-                    state.profiled_non_kv_gb,
-                    am.prec,
-                    state.prefill_efficiency,
-                )
-                if embedding_result is None:
-                    continue
-                metric = (embedding_result.tps, embedding_result.rps)
-            elif phase == "prefill":
-                prefill_result = compute_prefill(
-                    model,
-                    tp,
-                    pp,
-                    bs,
-                    dp,
-                    probe_prefill_len,
-                    gpu,
-                    state.mu,
-                    state.profiled_non_kv_gb,
-                    am.prec,
-                    state.prefill_efficiency,
-                    spec,
-                )
-                if prefill_result is None:
-                    continue
-                metric = (prefill_result.tps, prefill_result.rps)
-            else:
-                decode_result = compute_decode(
-                    model,
-                    tp,
-                    pp,
-                    bs,
-                    dp,
-                    gpu,
-                    state.mu,
-                    state.profiled_non_kv_gb,
-                    am.prec,
-                    state.in_dist,
-                    state.out_dist,
-                    state.decode_efficiency,
-                    spec,
-                )
-                if decode_result is None:
-                    continue
-                metric = (decode_result.tps, -decode_result.lat)
-
-            if metric[0] > peak_tps or (metric[0] == peak_tps and metric[1] > aux):
-                peak_tps = metric[0]
-                aux = metric[1]
-
-        if peak_tps < 0:
-            score: tuple[float, ...] = (local_tp, min(tp, gpu.node_size), dp, -pp, kv_headroom)
-        else:
-            score = (peak_tps, aux, local_tp, min(tp, gpu.node_size), dp, -pp, kv_headroom)
-
-        if best_score is None or score > best_score:
-            best = (tp, pp, dp)
-            best_score = score
-
-    return best
+    return _choose_strategy(state, model, gpu, am.prec, candidates, spec, phase)
 
 
 def _retune_model(state: PlannerState, am: ModelAssignment, preserve_existing: bool = False):
@@ -309,7 +460,11 @@ def retune_models(state: PlannerState, preserve_existing: bool = True):
 
 
 def _assignment_memories(state: PlannerState, am: ModelAssignment, gpu: GPU):
-    if (am.prefill_tp, am.prefill_pp, am.prefill_dp) != (am.tp, am.pp, am.dp):
+    if am.tp * am.pp * am.dp != am.gpu_count or (am.prefill_tp, am.prefill_pp, am.prefill_dp) != (
+        am.tp,
+        am.pp,
+        am.dp,
+    ):
         return None, None
     model = am.model
     spec = spec_runtime_for(state, am, model)
@@ -336,6 +491,48 @@ def _assignment_memories(state: PlannerState, am: ModelAssignment, gpu: GPU):
         spec,
     )
     return prefill_mem, decode_mem
+
+
+def assignment_issue(state: PlannerState, am: ModelAssignment) -> FitIssue | None:
+    """Report the first blocking condition for the selected deployment."""
+    pool = state.find_gpu(am.gpu_uid)
+    if not pool or am.gpu_count <= 0:
+        return FitIssue("not deployed", "Assign free GPUs to this model to see capacity.")
+    gpu = pool.gpu
+    model = am.model
+    execution = resolve_execution(gpu, model, am.prec)
+    if execution.status == "unsupported":
+        return FitIssue("unsupported", execution.note)
+    if (
+        am.tp * am.pp * am.dp != am.gpu_count
+        or (am.tp, am.pp, am.dp) != (am.prefill_tp, am.prefill_pp, am.prefill_dp)
+        or not tp_supported(model, am.tp)
+        or not 1 <= am.pp <= model.layers
+    ):
+        return FitIssue(
+            "no layout",
+            "No compatible shared prefill and decode layout fits this allocation. Change the GPU count or weights.",
+        )
+    spec = spec_runtime_for(state, am, model)
+    if (
+        compute_memory(
+            model,
+            am.tp,
+            am.pp,
+            gpu,
+            state.mu,
+            state.profiled_non_kv_gb,
+            am.prec,
+            state.decode_efficiency,
+            spec,
+        )
+        is None
+    ):
+        return FitIssue(
+            "doesn't fit",
+            "Resident weights and runtime memory exceed the per-GPU budget. Change the weights, GPU count or memory cap.",
+        )
+    return workload_issue(state, model, gpu, am.prec, (am.tp, am.pp, am.dp), spec)
 
 
 def get_deployed(state: PlannerState, phase: str = "decode") -> list[ResolvedAssignment]:
@@ -395,55 +592,140 @@ def _active_project_demand(project: Project) -> float:
     )
 
 
-def _best_available_placement(
-    state: PlannerState, model: Model
-) -> Optional[tuple[GpuPool, int, str]]:
-    placements: list[tuple[tuple[int, int, float, int, int, int], GpuPool, str]] = []
-    for pool_order, gp in enumerate(state.gpus):
-        avail = state.free_gpu_for_pool(gp.uid)
-        if avail <= 0:
-            continue
-        for prec in PRECISIONS:
-            need = _min_gpu_count_for_pool(
-                model, gp.gpu, state.mu, state.profiled_non_kv_gb, prec, avail
-            )
-            if math.isinf(need):
-                continue
-            placements.append(
-                (
-                    (int(need), PRECISIONS.index(prec), -gp.gpu.mem, -avail, gp.uid, pool_order),
-                    gp,
-                    prec,
-                )
-            )
-    if not placements:
-        return None
-    key, gp, prec = min(placements, key=lambda placement: placement[0])
-    need = key[0]
-    return gp, need, prec
+@dataclass(frozen=True)
+class ModelAddPlan:
+    """The exact checkpoint, placement and settings to commit on selection.
+
+    A row that needs occupied GPUs can be staged at zero allocation. A row
+    blocked by the workload can still be inspected and the workload edited.
+    Neither counts as a fit or is eligible for automatic selection.
+    """
+
+    pool: GpuPool
+    model: Model
+    precision: str
+    gpu_count: int
+    gpus_needed: int
+    layout: Layout
+    issue: FitIssue | None = None
+
+    @property
+    def fits_now(self) -> bool:
+        return self.gpu_count > 0 and self.issue is None
+
+    def apply(self, state: PlannerState, *, auto_selected: bool = False) -> None:
+        add_model_assignment(
+            state,
+            self.model.key,
+            self.pool.uid,
+            self.gpu_count,
+            self.precision,
+            configuration=self.model,
+            layout=self.layout,
+            auto_selected=auto_selected,
+        )
 
 
-def _best_available_placement_on_pool(
+def _automatic_formats(model: Model) -> list[tuple[str, Model]]:
+    """Include alternate released checkpoints sharing a precision slot."""
+    formats = [(prec, auto_configured_model(model, prec)) for prec in PRECISIONS]
+    defaults = {m.selected_artifact_id for _, m in formats}
+    for profile in artifact_profiles(model.key):
+        if profile.artifact_id not in defaults:
+            prec = profile.precision_key
+            formats.append((prec, auto_configured_model(model, prec, profile.artifact_id)))
+    return formats
+
+
+def no_fit_reason(state: PlannerState, model: Model) -> str:
+    reason = f"{model.name} does not fit on any configured GPU pool under the current memory cap."
+    if len(state.gpus) != 1 or state.gpus[0].count != 1:
+        return reason
+    gpu = state.gpus[0].gpu
+    supported = []
+    unsupported = []
+    for prec, configured in _automatic_formats(model):
+        label = configured.weight_precision_display(prec)
+        if resolve_execution(gpu, configured, prec).status == "unsupported":
+            unsupported.append(label)
+        else:
+            supported.append((resident_weights_per_gpu(configured, 1, 1, prec), label))
+    if supported:
+        size, label = min(supported)
+        budget = per_gpu_weight_budget(gpu, state.mu, state.profiled_non_kv_gb)
+        reason += f" Smallest supported weights ({label}) need {size / 1e9:.1f} GB. {budget / 1e9:.1f} GB available after runtime."
+    if unsupported:
+        reason += f" Unsupported on {gpu.name}: {', '.join(dict.fromkeys(unsupported))}."
+    return reason
+
+
+def plan_model_add(
     state: PlannerState,
     model: Model,
-    gp: GpuPool,
-) -> Optional[tuple[int, str]]:
-    avail = state.free_gpu_for_pool(gp.uid)
-    if avail <= 0:
-        return None
+    *,
+    automatic: bool = False,
+    pool: GpuPool | None = None,
+) -> ModelAddPlan | None:
+    """Find a usable layout before ranking placements by the existing policy.
 
-    placements: list[tuple[int, int, str]] = []
-    for prec in PRECISIONS:
-        need = _min_gpu_count_for_pool(
-            model, gp.gpu, state.mu, state.profiled_non_kv_gb, prec, avail
-        )
-        if not math.isinf(need):
-            placements.append((int(need), PRECISIONS.index(prec), prec))
-    if not placements:
-        return None
-
-    need, _, prec = min(placements)
-    return need, prec
+    Manual selection prefers the released precision on free GPUs. Automatic
+    selection minimizes the GPU count and never stages an idle model.
+    """
+    formats = _automatic_formats(model)
+    best: ModelAddPlan | None = None
+    best_rank: tuple | None = None
+    for gp in [pool] if pool else state.gpus:
+        gpu = gp.gpu
+        free = state.free_gpu_for_pool(gp.uid)
+        maximum = free if automatic else gp.count
+        if maximum < 1:
+            continue
+        for prec, configured in formats:
+            if resolve_execution(gpu, configured, prec).status == "unsupported":
+                continue
+            native = not automatic and prec == model.native_precision_key
+            for count in _replica_counts(
+                configured, gpu, state.mu, state.profiled_non_kv_gb, maximum
+            ):
+                available = count <= free
+                rank = (
+                    not available,
+                    not (native and available),
+                    count,
+                    PRECISIONS.index(prec),
+                    configured.selected_artifact_id != default_artifact_id(model, prec),
+                    -gpu.mem if automatic else 0,
+                    -free,
+                    gp.uid if automatic else -gp.count,
+                )
+                # Later counts cannot outrank an already usable placement.
+                if best_rank is not None and (False, *rank) >= best_rank:
+                    break
+                candidates = valid_strategies(
+                    configured, count, gpu, state.mu, state.profiled_non_kv_gb, prec
+                )
+                if not candidates:
+                    continue
+                layout = _choose_strategy(state, configured, gpu, prec, candidates)
+                issue = workload_issue(state, configured, gpu, prec, layout)
+                candidate_rank = (issue is not None, *rank)
+                if (not automatic or issue is None) and (
+                    best_rank is None or candidate_rank < best_rank
+                ):
+                    best_rank = candidate_rank
+                    best = ModelAddPlan(
+                        gp,
+                        configured,
+                        prec,
+                        count if available else 0,
+                        count,
+                        layout if available else (1, 1, 1),
+                        issue,
+                    )
+                # A context cap is independent of topology and memory size.
+                if issue is None or issue.context_limited:
+                    break
+    return best
 
 
 def _auto_assignment_demand(state: PlannerState, am: ModelAssignment) -> float:
@@ -645,27 +927,20 @@ def _seed_empty_auto_pools(state: PlannerState, projects: list[Project], strateg
             value = _auto_model_value(model, projects)
             if value <= 0:
                 continue
-            placement = _best_available_placement_on_pool(state, model, gp)
+            placement = plan_model_add(state, model, automatic=True, pool=gp)
             if placement is None:
                 continue
-            gpu_count, prec = placement
             candidates.append(
                 (
-                    _auto_candidate_key(model, projects, gpu_count, prec, strategy),
-                    model,
-                    prec,
+                    _auto_candidate_key(
+                        model, projects, placement.gpu_count, placement.precision, strategy
+                    ),
+                    placement,
                 )
             )
-
-        if not candidates:
-            continue
-
-        _, model, prec = min(candidates)
-        gpu_count, _ = _best_available_placement_on_pool(state, model, gp) or (0, prec)
-        if gpu_count <= 0:
-            continue
-        state.models.append(ModelAssignment(_next_uid(), model.key, gp.uid, gpu_count, 1, 1, prec))
-        _retune_model(state, state.models[-1])
+        if candidates:
+            _, selected = min(candidates, key=lambda row: row[0])
+            selected.apply(state, auto_selected=True)
 
 
 def _auto_assignment_growth_key(state: PlannerState, am: ModelAssignment, strategy: str) -> tuple:
@@ -696,12 +971,17 @@ def _grow_auto_assignments(state: PlannerState, strategy: str):
                 spec = resolve_spec_runtime(
                     model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec
                 )
-                if not valid_strategies(
+                layouts = valid_strategies(
                     model, next_count, gp.gpu, state.mu, state.profiled_non_kv_gb, am.prec, spec
-                ):
+                )
+                if not layouts:
+                    continue
+                layout = _choose_strategy(state, model, gp.gpu, am.prec, layouts, spec)
+                if workload_issue(state, model, gp.gpu, am.prec, layout, spec):
                     continue
                 am.gpu_count = next_count
-                _retune_model(state, am)
+                am.tp, am.pp, am.dp = layout
+                am.prefill_tp, am.prefill_pp, am.prefill_dp = layout
                 grew = True
                 break
             if not grew:
@@ -780,31 +1060,27 @@ def auto_select_models(state: PlannerState, strategy: Optional[str] = None):
                 or not _model_serves_project(model, project)
             ):
                 continue
-            placement = _best_available_placement(state, model)
+            placement = plan_model_add(state, model, automatic=True)
             if placement is None:
                 continue
-            _, gpu_count, prec = placement
             candidates.append(
                 (
                     _auto_candidate_key(
                         model,
                         projects if strategy == "coverage" else [project],
-                        gpu_count,
-                        prec,
+                        placement.gpu_count,
+                        placement.precision,
                         strategy,
                     ),
-                    model,
                     placement,
                 )
             )
         if not candidates:
             continue
 
-        _, model, placement = min(candidates)
-        gp, gpu_count, prec = placement
-        state.models.append(ModelAssignment(_next_uid(), model.key, gp.uid, gpu_count, 1, 1, prec))
-        selected_keys.add(model.key)
-        _retune_model(state, state.models[-1])
+        _, selected = min(candidates, key=lambda row: row[0])
+        selected.apply(state, auto_selected=True)
+        selected_keys.add(selected.model.key)
 
     if not state.models:
         state.models = original_models

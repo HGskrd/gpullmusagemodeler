@@ -21,7 +21,7 @@
       {% set m = r.info.model %}{% set am = r.info.am %}
       <div class="tsc-c"><span class="dot" style="background:{{ m.color }};"></span></div>
       <div class="tsc-c" title="{{ m.name }}"><b class="ell">{{ m.name }}</b><span class="tsc-sub M">{{ am.gpu_count }}× {{ short_gpu_label(r.info.gpu.name) }} · {{ layout_label(am.tp, am.pp, am.dp) }} · {{ m.weight_precision_display(am.prec) }}</span></div>
-      <div class="tsc-c">{% if r.saturated %}<span class="tsc-pill sat" title="Fully booked in the busiest hours; demand beyond that goes to cloud or is lost. {{ (r.utilization * 100)|round|int }}% busy over the whole day.">SATURATED</span>{% elif r.native_label and r.capacity > 0 %}<span class="tsc-pill ok" title="Native workload capacity estimate; demand is configured through matching use cases.">{{ r.native_label }}</span>{% elif r.capacity > 0 %}<span class="tsc-pill ok" title="Share of capacity used">{{ (r.utilization * 100)|round|int }}% used</span>{% else %}<span class="tsc-pill off">no capacity</span>{% endif %}</div>
+      <div class="tsc-c">{% if r.info.issue %}<span class="tsc-pill off" title="{{ r.info.issue.detail }}">{{ r.info.issue.label }}</span>{% elif r.saturated %}<span class="tsc-pill sat" title="Fully booked in the busiest hours; demand beyond that goes to cloud or is lost. {{ (r.utilization * 100)|round|int }}% busy over the whole day.">SATURATED</span>{% elif r.native_label and r.capacity > 0 %}<span class="tsc-pill ok" title="Native workload capacity estimate; demand is configured through matching use cases.">{{ r.native_label }}</span>{% elif r.capacity > 0 %}<span class="tsc-pill ok" title="Share of capacity used">{{ (r.utilization * 100)|round|int }}% used</span>{% else %}<span class="tsc-pill off">no capacity</span>{% endif %}</div>
       <div class="tsc-c tsc-r M" title="{{ r.capacity_unit }} per day">{{ r.capacity|fmt_num }}</div>
       <div class="tsc-c tsc-r M">{{ "%.1f"|format(r.peak_rps) }}</div>
       <div class="tsc-c tsc-r M" title="Prefill of a {{ r.probe_len|fmt_int }}-token prompt for one user">{% if r.ttft is not none %}{% if r.ttft < 1 %}{{ (r.ttft * 1000)|round|int }} ms{% else %}{{ "%.2f"|format(r.ttft) }} s{% endif %}{% else %}—{% endif %}</div>
@@ -36,6 +36,7 @@
         {% else %}<span class="T">—</span>{% endif %}
       </div>
       <div class="tsc-c">
+        {% if r.info.mem %}
         <span class="tsc-mem" title="Per GPU of {{ r.gpu_mem_gb|round|int }} GB: weights {{ '%.1f'|format(r.weights_gb) }} · runtime {{ '%.1f'|format(r.runtime_gb) }} · KV {{ '%.1f'|format(r.kv_gb) }} · budget {{ (st.mu * 100)|round|int }}%">
           <i style="width:{{ ([r.weights_gb / r.gpu_mem_gb * 100, 100]|min)|round(2) }}%;background:{{ m.color }};"></i>
           <i style="width:{{ (r.runtime_gb / r.gpu_mem_gb * 100)|round(2) }}%;background:var(--amber);"></i>
@@ -43,6 +44,7 @@
           <span class="bud" style="left:{{ st.mu * 100 }}%;"></span>
         </span>
         <span class="tsc-v M">{{ "%.1f"|format(r.weights_gb) }} · {{ "%.1f"|format(r.runtime_gb) }} · {{ r.kv_gb|round|int }} GB</span>
+        {% else %}—{% endif %}
       </div>
       <div class="tsc-c tsc-r M">{{ r.slots|fmt_int if r.slots else '—' }}</div>
       {% endfor %}

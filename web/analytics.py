@@ -382,7 +382,7 @@ def plan_summary(state: Optional[PlannerState]) -> Optional[dict]:
         fits = None
         need_gb = None
         try:
-            model = MODELS[am.model_key]
+            model = am.model
             need_gb = round(model.gpu_weight_bytes(am.prec) / 1e9, 1)
             pool = state.find_gpu(am.gpu_uid)
             if pool is None or am.gpu_count <= 0:

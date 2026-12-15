@@ -11,17 +11,14 @@ from calc import (
     communication_breakdown,
     compute_decision,
     compute_decode,
+    compute_decode_capacity,
     compute_embedding_distribution,
-    compute_prefill,
     compute_realtime_capacity,
     compute_realtime_max_users,
-    draft_cache_bytes,
-    effective_prefill_length,
     embedding_doc_stats,
     embedding_sequence_length,
     gpu_supports_mxfp4,
     gpu_supports_nvfp4,
-    per_replica_kv_cache_bytes,
     resolve_execution,
     resolve_spec_runtime,
     spec_optimization_for,
@@ -49,6 +46,8 @@ from placement import (
     _min_gpu_count_for_pool,
     _preferred_strategy,
     _probe_batch_sizes,
+    assignment_issue,
+    prefill_probe,
 )
 from state import (
     GpuPool,
@@ -233,18 +232,24 @@ def _build_model_info(
         )
         avg_seq = float(embedding_stats.mean_seq_len)
 
+    issue = assignment_issue(state, am)
+    is_text = not (model.is_embedding_model or model.is_decision_model or model.is_asr_model)
     decode_max_slots = 0
-    if decode_mem and avg_seq > 0:
-        decode_kv = per_replica_kv_cache_bytes(model, avg_seq, am.prec, am.pp, am.tp)
-        if active_spec is not None:
-            # The drafter's own small KV cache shares the sequence's KV budget.
-            decode_kv += draft_cache_bytes(
-                active_spec, avg_in + avg_out / 2.0, am.pp, am.tp, decode_kv
-            )
-        decode_per_replica = int(decode_mem.kv_budget / decode_kv) if decode_kv > 0 else 0
-        if state.decode_efficiency.sched_budget > 0:
-            decode_per_replica = min(decode_per_replica, state.decode_efficiency.sched_budget)
-        decode_max_slots = decode_per_replica * am.dp
+    if gpu and is_text and issue is None:
+        decode_max_slots = compute_decode_capacity(
+            model,
+            am.tp,
+            am.pp,
+            am.dp,
+            gpu,
+            state.mu,
+            state.profiled_non_kv_gb,
+            am.prec,
+            state.in_dist,
+            state.out_dist,
+            state.decode_efficiency,
+            active_spec,
+        )
 
     spec_info = None
     if spec_runtime is not None:
@@ -329,17 +334,13 @@ def _build_model_info(
             "reason": optimization.reason if optimization is not None else "manual k",
         }
 
-    prefill_probe_len = max(
-        1, effective_prefill_length(max(state.task_il, avg_in), state.prefix_hit_rate)
+    prefill_probe_len = avg_in
+    prefill = (
+        prefill_probe(state, model, gpu, am.prec, (am.tp, am.pp, am.dp), active_spec)
+        if gpu and is_text and prefill_mem
+        else None
     )
-    prefill_max_batch = 0
-    if prefill_mem and prefill_probe_len > 0:
-        prefill_kv = per_replica_kv_cache_bytes(
-            model, prefill_probe_len, am.prec, am.prefill_pp, am.prefill_tp
-        )
-        prefill_max_batch = (
-            int(prefill_mem.kv_budget / prefill_kv) if prefill_kv > 0 else 0
-        ) * am.prefill_dp
+    prefill_max_batch = prefill.max_batch if prefill else 0
 
     others_used = sum(
         x.gpu_count for x in state.models if x.uid != am.uid and x.gpu_uid == am.gpu_uid
@@ -348,17 +349,20 @@ def _build_model_info(
     # gpu is derived from gpu_pool above, so a truthy gpu already implies a
     # pool; name the dependency rather than leaving it to inference.
     if gpu and gpu_pool:
-        needs_now = {
-            prec: _min_gpu_count_for_pool(
-                model, gpu, state.mu, state.profiled_non_kv_gb, prec, max_avail
-            )
+        specs = {
+            prec: active_spec
+            if prec == am.prec
+            else resolve_spec_runtime(model, am.spec_method, am.spec_k, state.spec_acceptance, prec)
             for prec in PRECISIONS
         }
         needs_pool = {
             prec: _min_gpu_count_for_pool(
-                model, gpu, state.mu, state.profiled_non_kv_gb, prec, gpu_pool.count
+                model, gpu, state.mu, state.profiled_non_kv_gb, prec, gpu_pool.count, specs[prec]
             )
             for prec in PRECISIONS
+        }
+        needs_now = {
+            prec: need if need <= max_avail else math.inf for prec, need in needs_pool.items()
         }
         selected_need = needs_now[am.prec]
         selected_pool_need = needs_pool[am.prec]
@@ -374,7 +378,7 @@ def _build_model_info(
                 state.mu,
                 state.profiled_non_kv_gb,
                 prec,
-                resolve_spec_runtime(model, am.spec_method, am.spec_k, state.spec_acceptance, prec),
+                specs[prec],
             )
         ]
         if fit_now:
@@ -433,7 +437,7 @@ def _build_model_info(
     decision: dict | None = None
     if model.is_decision_model:
         decision_sample = None
-        if gpu and am.gpu_count > 0:
+        if gpu and am.gpu_count > 0 and prefill_mem:
             for batch in _probe_batch_sizes(am.prefill_dp):
                 candidate = compute_decision(
                     model,
@@ -559,7 +563,9 @@ def _build_model_info(
         "decode_fits": decode_mem is not None and not model.is_decision_model,
         "prefill_fits": prefill_mem is not None
         and (decision is None or decision["sample"] is not None),
-        "runnable": bool(strats) and (decision is None or decision["sample"] is not None),
+        "runnable": issue is None,
+        "issue": issue,
+        "prefill_sample": prefill,
         "recommended_label": recommended_label,
         "recommended_strategy": recommended_strategy,
         "layout_is_recommended": recommended_strategy is None
@@ -737,27 +743,14 @@ def tech_scorecard(state: PlannerState, econ: dict) -> list[dict]:
             )
             speed_alone = alone.tps if alone else None
             speed_full = (full.tps / slots) if full and slots else None
-            prefill = compute_prefill(
-                model,
-                am.prefill_tp,
-                am.prefill_pp,
-                1,
-                am.prefill_dp,
-                int(info["prefill_probe_len"] or 1),
-                gpu,
-                state.mu,
-                state.profiled_non_kv_gb,
-                am.prec,
-                state.prefill_efficiency,
-                spec,
-            )
+            prefill = info["prefill_sample"]
             ttft = prefill.service_time if prefill else None
         mem = info["decode_mem"] or info["prefill_mem"]
         capacity = float(projected.get("daily_tokens_cap", 0.0) or 0.0)
         peak_rps = float(projected.get("peak_rps", 0.0) or 0.0)
         capacity_unit = "tokens"
         native_label = ""
-        if not is_text:
+        if not is_text and info["runnable"]:
             # Economics omits modalities with no configured demand. The technical
             # scorecard must still show their estimator capacity, with native units.
             if model.is_asr_model and info["realtime"]:

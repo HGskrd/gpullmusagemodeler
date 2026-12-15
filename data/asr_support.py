@@ -220,9 +220,11 @@ GRANITE_4_1B_SPEECH_PROFILE = RealtimeProfile(
     tokens_per_second=1.0,
     audio_ms_per_token=1000.0,
     target_delay_ms=30000,
-    state_tokens=8192,
+    state_tokens=4096,
     source="ibm-granite/granite-4.0-1b-speech",
-    note="Granite Speech is modeled as high-throughput chunked ASR rather than native streaming; one planner tick approximates one audio-second equivalent of chunk processing.",
+    note="Offline ASR proxy. One tick represents one audio second of chunk processing. "
+    "Reserve the speech checkpoint's full 4,096-position text window for state. "
+    "Actual state occupancy and throughput require calibration.",
     streaming=False,
 )
 COHERE_TRANSCRIBE_PROFILE = RealtimeProfile(

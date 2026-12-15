@@ -2,7 +2,7 @@
 <div class="flex" id="compareControls" style="gap:4px;" hx-swap-oob="outerHTML">
   {% include "partials/compare_controls.html" %}
 </div>
-<div class="tabs" id="modeTabs" style="margin-top:10px;" role="group" aria-label="Performance chart view" hx-swap-oob="outerHTML">
+<div class="tabs" id="modeTabs" style="margin-top:10px;" role="group" aria-label="Performance chart view" data-mode-variant="{{ mode_panel_variant(A.mode) }}" hx-swap-oob="outerHTML">
   {% include "partials/mode_tabs.html" %}
 </div>
 {% include "partials/revenue_projection.html" %}

@@ -127,8 +127,11 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
             gp = state.find_gpu(am.gpu_uid)
             gpu_name = gp.gpu.name if gp else "No GPU pool"
             prec = model.weight_precision_display(am.prec)
+            info = get_model_info(state, am)
+            if info["issue"]:
+                issue = info["issue"]
+                lines.append(f"  {model.name} · {issue.label}. {issue.detail}")
             if am.execution_backend != "legacy":
-                info = get_model_info(state, am)
                 weights = info["weight_memory"]
                 execution = info["execution"]
                 profile = info["quant_profile"]
@@ -148,7 +151,7 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                     f"  Evidence: {profile.storage_evidence if profile else 'catalog estimate'} storage; active traffic and throughput are estimates, not benchmarks."
                 )
             if model.is_decision_model:
-                decision = get_model_info(state, am)["decision"]
+                decision = info["decision"]
                 profile = model.decision_profile
                 sample = decision["sample"]
                 lines.append(
@@ -179,7 +182,7 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                 continue
             if model.is_asr_model and model.realtime_profile.audio_chunk_seconds:
                 profile = model.realtime_profile
-                realtime = get_model_info(state, am)["realtime"]
+                realtime = info["realtime"]
                 lines.append(
                     f"- {model.name}: {prec}; {gpu_name} x{am.gpu_count}; "
                     f"{profile.audio_chunk_seconds:g} s audio chunk; "
@@ -216,7 +219,7 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                     "Provision host RAM separately; capacity and transfer latency are not validated."
                 )
                 lines.append(f"  Complete checkpoint: {model.weight_gb(am.prec):.3f} GB")
-            spec_info = get_model_info(state, am).get("spec")
+            spec_info = info.get("spec")
             if spec_info is not None:
                 spec = spec_info
                 auto_label = (

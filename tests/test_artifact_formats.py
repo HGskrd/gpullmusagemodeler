@@ -20,6 +20,7 @@ from calc import (
 )
 from data import GPUS, MODEL_ARTIFACT_PROFILES, MODELS, artifact_options, default_artifact_id
 from data.specs import _storage_bytes
+from placement import auto_select_models
 from planner_service import deserialize_scenario
 from presentation.model_cards import get_model_info
 from scenarios import serialize_scenario
@@ -304,3 +305,53 @@ def test_v1_prefill_keeps_the_original_mixed_compute_assumption():
     assert model_gpu_flops(GPUS["B300"], model, "mxfp4", "prefill") == model_gpu_flops(
         GPUS["B300"], model, "mxfp4", "decode"
     )
+
+
+def test_unsupported_execution_renders_unsupported_not_does_not_fit():
+    client = create_test_app(REQUEST_RATE_LIMIT=100_000).test_client()
+    payload = {
+        "type": "gpullm-scenario",
+        "version": 2,
+        "panel_a": {
+            "gpus": [{"uid": 1, "gpu_type": "MAC_STUDIO_M5_ULTRA_256", "count": 1}],
+            "models": [],
+            "projects": [],
+        },
+        "panel_b": None,
+    }
+    assert client.post("/scenario/import", data={"json": json.dumps(payload)}).status_code == 200
+    added = client.post("/model/add", data={"panel": "A", "model_key": "inkling-2-mini"})
+    assert added.status_code == 200
+    assert "doesn&#39;t fit" not in added.text
+    assert "does not fit within the requested memory cap" not in added.text
+
+    exported = client.get("/scenario/export").get_json()
+    row = exported["panel_a"]["models"][0]
+    assert row["prec"] == "bf16"
+    nvfp4_artifact = default_artifact_id(MODELS["inkling-2-mini"], "nvfp4")
+    switched = client.post(
+        "/model/artifact",
+        data={
+            "panel": "A",
+            "uid": row["uid"],
+            "artifact_id": nvfp4_artifact,
+            "execution_backend": "auto",
+        },
+    )
+    assert switched.status_code == 200
+    assert ">unsupported<" in switched.text
+    assert "Unsupported execution path:" in switched.text
+    assert "Prefill does not fit within the requested memory cap." not in switched.text
+    assert "Decode does not fit within the requested memory cap." not in switched.text
+
+
+def test_auto_select_models_uses_supported_auto_execution_on_apple_silicon():
+    state = PlannerState(gpus=[GpuPool(1, "MAC_STUDIO_M5_ULTRA_256", 1)])
+    auto_select_models(state, "balanced")
+    assert state.models
+    for am in state.models:
+        assert am.execution_backend == "auto"
+        assert get_model_info(state, am)["fits"]
+        assert resolve_execution(GPUS["MAC_STUDIO_M5_ULTRA_256"], am.model, am.prec).status != (
+            "unsupported"
+        )

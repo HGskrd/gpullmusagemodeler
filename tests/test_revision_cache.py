@@ -7,9 +7,11 @@ from app_factory import create_test_app
 import planner_service
 import web.api as web_api
 import web.econ as econ_routes
+import web.helpers as web_helpers
 import web.session_store as session_store
 from scenarios import serialize_scenario
 from state import PlannerState, add_gpu, set_gpu_cost, set_project_name
+from web.cache import scenario_fingerprint
 
 
 class PlannerRevisionTests(unittest.TestCase):
@@ -105,6 +107,89 @@ class DerivedResponseCacheTests(unittest.TestCase):
 
             self.assertEqual(third.status_code, 200)
             self.assertEqual(compute.call_count, 2)
+
+    def test_scenario_fingerprint_ignores_plot_mode(self):
+        state = self._state()
+        fp_before = scenario_fingerprint(state)
+        state.mode = "processingpareto"
+        self.assertEqual(scenario_fingerprint(state), fp_before)
+
+    def test_json_mode_switch_skips_econ_and_shares_chart_cache(self):
+        json_headers = {**self.headers, "X-Mode-Switch": "json"}
+        with (
+            patch.object(
+                web_helpers, "econ_payload", side_effect=AssertionError("should not run econ")
+            ),
+            patch.object(
+                web_api, "_build_chart_payload", wraps=web_api._build_chart_payload
+            ) as build,
+        ):
+            res = self.client.post(
+                "/mode",
+                headers=json_headers,
+                data={"mode": "processingpareto", "need_chart": "1", "need_slots": "0"},
+            )
+            self.assertEqual(res.status_code, 200)
+            body = res.get_json()
+            self.assertEqual(body["mode"], "processingpareto")
+            self.assertEqual(body["panel_variant"], "default")
+            self.assertEqual(body["chart"]["mode"], "processingpareto")
+            self.assertNotIn("slots", body)
+            self.assertEqual(build.call_count, 1)
+
+            # Subsequent /api/chart-data hits the same cache entry.
+            chart_res = self.client.get("/api/chart-data", headers=self.headers)
+            self.assertEqual(chart_res.status_code, 200)
+            self.assertEqual(chart_res.get_json(), body["chart"])
+            self.assertEqual(build.call_count, 1)
+
+            # Client cache-hit sync skips chart payload serialization.
+            sync = self.client.post(
+                "/mode",
+                headers=json_headers,
+                data={"mode": "usercapacity", "need_chart": "0", "need_slots": "0"},
+            )
+            self.assertEqual(sync.status_code, 200)
+            sync_body = sync.get_json()
+            self.assertEqual(sync_body["mode"], "usercapacity")
+            self.assertNotIn("chart", sync_body)
+            self.assertNotIn("slots", sync_body)
+            self.assertEqual(self._state().mode, "usercapacity")
+
+    def test_json_mode_switch_returns_mode_slots_only_for_variant_changes(self):
+        json_headers = {**self.headers, "X-Mode-Switch": "json"}
+        embed = self.client.post(
+            "/mode",
+            headers=json_headers,
+            data={"mode": "embedquality", "need_chart": "1"},
+        )
+        self.assertEqual(embed.status_code, 200)
+        embed_body = embed.get_json()
+        self.assertEqual(embed_body["panel_variant"], "embed")
+        self.assertIn("Embedding profile", embed_body["slots"]["taskSlot-A"])
+        self.assertIn("Embedding layout", embed_body["slots"]["membarSlot-A"])
+        if session_store.get_compare_state(
+            next(key for key in session_store._states if key.endswith(f":{self.tab_id}"))
+        ):
+            self.assertIn("Embedding profile", embed_body["slots"]["taskSlot-B"])
+            self.assertIn("Embedding layout", embed_body["slots"]["membarSlot-B"])
+
+        back = self.client.post(
+            "/mode",
+            headers=json_headers,
+            data={"mode": "userpareto", "need_chart": "0"},
+        )
+        self.assertEqual(back.status_code, 200)
+        back_body = back.get_json()
+        self.assertEqual(back_body["panel_variant"], "default")
+        self.assertEqual(back_body["slots"]["taskSlot-A"], "")
+        self.assertIn("Decode layout", back_body["slots"]["membarSlot-A"])
+
+    def test_legacy_htmx_mode_switch_remains_compatible(self):
+        res = self.client.post("/mode", headers=self.headers, data={"mode": "caching"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.headers.get("HX-Trigger"), "refreshChart")
+        self.assertEqual(self._state().mode, "caching")
 
 
 if __name__ == "__main__":

@@ -1399,7 +1399,9 @@ def peak_stage_weight_bytes(m: Model, prec: str, pp: int) -> float:
     if not tables or m.conditional_memory_on_host:
         return m.gpu_weight_bytes(prec) * _pp_peak_fraction(m, pp)
     conditional = m.conditional_memory_weight_bytes
-    ordinary_per_layer = max(m.weight_bytes(prec) - conditional, 0.0) / m.layers
+    # Keep the tables on their owning layers. The backbone may have been
+    # expanded to BF16 after loading a smaller checkpoint.
+    ordinary_per_layer = max(m.gpu_weight_bytes(prec) - conditional, 0.0) / m.layers
     return _peak_layer_work(
         [
             ordinary_per_layer + (conditional / len(tables) if i in tables else 0)
@@ -1439,6 +1441,16 @@ def draft_flops(g: GPU, m: Model, prec: str, spec: SpecRuntime) -> float:
     return gpu_flops(g, draft_precision) if draft_precision else model_gpu_flops(g, m, prec)
 
 
+def resident_weights_per_gpu(
+    m: Model, tp: int, pp: int, prec: str, spec: Optional[SpecRuntime] = None
+) -> float:
+    """Target and any active drafter on the busiest stage, per tensor rank."""
+    resident = peak_stage_weight_bytes(m, prec, pp)
+    if spec is not None:
+        resident += spec.draft_weight_bytes * _pp_peak_fraction(m, pp)
+    return resident / tp
+
+
 def compute_memory(
     m: Model,
     tp: int,
@@ -1450,20 +1462,17 @@ def compute_memory(
     eff: EfficiencyParams,
     spec: Optional[SpecRuntime] = None,
 ) -> Optional[MemoryResult]:
+    if not 1 <= pp <= m.layers or not tp_supported(m, tp):
+        return None
     if resolve_execution(g, m, prec).status == "unsupported":
         return None
     requested = g.mem * mu
-    pp_fraction = _pp_peak_fraction(m, pp)
-    weights = peak_stage_weight_bytes(m, prec, pp) / tp
-    if spec is not None:
-        # Drafter weights are resident whenever speculative decoding is enabled,
-        # so they shrink the KV budget for prefill and decode alike.
-        weights += spec.draft_weight_bytes * pp_fraction / tp
+    weights = resident_weights_per_gpu(m, tp, pp, prec, spec)
     profiled_non_kv = profiled_non_kv_bytes(tp, profiled_non_kv_gb)
-    non_kv = weights + profiled_non_kv
-    if non_kv > requested:
+    available = requested - profiled_non_kv
+    if available <= 0 or weights > available:
         return None
-    kv_reserved = requested - non_kv
+    kv_reserved = available - weights
     kv_budget = kv_reserved * (1 - eff.kv_slack)
     return MemoryResult(
         requested=requested,
@@ -1494,10 +1503,7 @@ def valid_strategies(
         budget = per_gpu_weight_budget(g, mu, profiled_non_kv_gb, tp)
         if budget <= 0:
             continue
-        resident_weights = peak_stage_weight_bytes(m, prec, pp)
-        if spec is not None:
-            resident_weights += spec.draft_weight_bytes * _pp_peak_fraction(m, pp)
-        if resident_weights / tp <= budget:
+        if resident_weights_per_gpu(m, tp, pp, prec, spec) <= budget:
             result.append((tp, pp, dp))
 
     return sorted(
@@ -1530,10 +1536,8 @@ def default_strategy(
     requested = g.mem * mu
     for tp, pp, dp in candidates:
         profiled_non_kv = profiled_non_kv_bytes(tp, profiled_non_kv_gb)
-        resident_weights = peak_stage_weight_bytes(m, prec, pp) + (
-            spec.draft_weight_bytes * _pp_peak_fraction(m, pp) if spec is not None else 0.0
-        )
-        kv_headroom = max(0.0, requested - resident_weights / tp - profiled_non_kv)
+        resident = resident_weights_per_gpu(m, tp, pp, prec, spec)
+        kv_headroom = max(0.0, requested - profiled_non_kv - resident)
         score = (
             1 if tp <= g.node_size else 0,
             min(tp, g.node_size),
@@ -3081,7 +3085,7 @@ def get_processing_pareto_bs(states: Optional[list] = None) -> list[int]:
             in_len = avg_dist(preset["in"], INPUT_BUCKETS)
             out_len = avg_dist(preset["out"], OUTPUT_BUCKETS)
             for am, gpu in _iter_resolved_models(state):
-                if getattr(am.model, "embedding_profile", None) is not None:
+                if not _is_decode_pareto_model(am.model):
                     continue
                 capacities.append(
                     compute_data_capacity(

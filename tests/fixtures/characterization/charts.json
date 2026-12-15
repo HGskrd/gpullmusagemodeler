@@ -878,36 +878,36 @@
         {
           "in_len": 9139,
           "out_len": 775,
-          "rps": 3.99,
-          "tps": 39554,
+          "rps": 3.69,
+          "tps": 36537,
           "unavailable_reason": null,
           "workload": "Chat",
           "x": 1,
-          "y": 3.99
+          "y": 3.69
         },
         {
           "in_len": 9139,
           "out_len": 775,
-          "rps": 12.81,
-          "tps": 127035,
+          "rps": 11.86,
+          "tps": 117559,
           "unavailable_reason": null,
           "workload": "Chat",
           "x": 4,
-          "y": 12.81
+          "y": 11.86
         },
         {
           "in_len": 9139,
           "out_len": 775,
-          "rps": 28.58,
-          "tps": 283331,
+          "rps": 26.52,
+          "tps": 262904,
           "unavailable_reason": null,
           "workload": "Chat",
           "x": 16,
-          "y": 28.58
+          "y": 26.52
         }
       ],
       "fill": false,
-      "hardware": "4× H100 80GB SXM",
+      "hardware": "3× H100 80GB SXM",
       "label": "Chat",
       "pointRadius": 2.5,
       "spanGaps": false,
@@ -922,36 +922,36 @@
         {
           "in_len": 21670,
           "out_len": 977,
-          "rps": 2.88,
-          "tps": 65208,
+          "rps": 2.64,
+          "tps": 59741,
           "unavailable_reason": null,
           "workload": "RAG",
           "x": 1,
-          "y": 2.88
+          "y": 2.64
         },
         {
           "in_len": 21670,
           "out_len": 977,
-          "rps": 7.99,
-          "tps": 180937,
+          "rps": 7.23,
+          "tps": 163767,
           "unavailable_reason": null,
           "workload": "RAG",
           "x": 4,
-          "y": 7.99
+          "y": 7.23
         },
         {
           "in_len": 21670,
           "out_len": 977,
-          "rps": 14.48,
-          "tps": 327987,
+          "rps": 12.85,
+          "tps": 290973,
           "unavailable_reason": null,
           "workload": "RAG",
           "x": 16,
-          "y": 14.48
+          "y": 12.85
         }
       ],
       "fill": false,
-      "hardware": "4× H100 80GB SXM",
+      "hardware": "3× H100 80GB SXM",
       "label": "RAG",
       "pointRadius": 2.5,
       "spanGaps": false,
@@ -966,36 +966,36 @@
         {
           "in_len": 51092,
           "out_len": 1813,
-          "rps": 1.32,
-          "tps": 69860,
+          "rps": 1.19,
+          "tps": 62978,
           "unavailable_reason": null,
           "workload": "Long doc",
           "x": 1,
-          "y": 1.32
+          "y": 1.19
         },
         {
           "in_len": 51092,
           "out_len": 1813,
-          "rps": 2.97,
-          "tps": 157344,
+          "rps": 2.56,
+          "tps": 135688,
           "unavailable_reason": null,
           "workload": "Long doc",
           "x": 4,
-          "y": 2.97
+          "y": 2.56
         },
         {
           "in_len": 51092,
           "out_len": 1813,
-          "rps": 4.55,
-          "tps": 240695,
+          "rps": 3.67,
+          "tps": 194052,
           "unavailable_reason": null,
           "workload": "Long doc",
           "x": 16,
-          "y": 4.55
+          "y": 3.67
         }
       ],
       "fill": false,
-      "hardware": "4× H100 80GB SXM",
+      "hardware": "3× H100 80GB SXM",
       "label": "Long doc",
       "pointRadius": 2.5,
       "spanGaps": false,
@@ -1010,36 +1010,36 @@
         {
           "in_len": 12319,
           "out_len": 1212,
-          "rps": 2.49,
-          "tps": 33671,
+          "rps": 2.29,
+          "tps": 31044,
           "unavailable_reason": null,
           "workload": "Code",
           "x": 1,
-          "y": 2.49
+          "y": 2.29
         },
         {
           "in_len": 12319,
           "out_len": 1212,
-          "rps": 7.59,
-          "tps": 102714,
+          "rps": 6.98,
+          "tps": 94444,
           "unavailable_reason": null,
           "workload": "Code",
           "x": 4,
-          "y": 7.59
+          "y": 6.98
         },
         {
           "in_len": 12319,
           "out_len": 1212,
-          "rps": 15.74,
-          "tps": 212994,
+          "rps": 14.43,
+          "tps": 195185,
           "unavailable_reason": null,
           "workload": "Code",
           "x": 16,
-          "y": 15.74
+          "y": 14.43
         }
       ],
       "fill": false,
-      "hardware": "4× H100 80GB SXM",
+      "hardware": "3× H100 80GB SXM",
       "label": "Code",
       "pointRadius": 2.5,
       "spanGaps": false,
@@ -1054,36 +1054,36 @@
         {
           "in_len": 9884,
           "out_len": 86,
-          "rps": 35.95,
-          "tps": 358448,
+          "rps": 33.21,
+          "tps": 331106,
           "unavailable_reason": null,
           "workload": "Classify",
           "x": 1,
-          "y": 35.95
+          "y": 33.21
         },
         {
           "in_len": 9884,
           "out_len": 86,
-          "rps": 83.2,
-          "tps": 829517,
+          "rps": 77.1,
+          "tps": 768665,
           "unavailable_reason": null,
           "workload": "Classify",
           "x": 4,
-          "y": 83.2
+          "y": 77.1
         },
         {
           "in_len": 9884,
           "out_len": 86,
-          "rps": 83.2,
-          "tps": 829520,
+          "rps": 77.1,
+          "tps": 768668,
           "unavailable_reason": null,
           "workload": "Classify",
           "x": 16,
-          "y": 83.2
+          "y": 77.1
         }
       ],
       "fill": false,
-      "hardware": "4× H100 80GB SXM",
+      "hardware": "3× H100 80GB SXM",
       "label": "Classify",
       "pointRadius": 2.5,
       "spanGaps": false,

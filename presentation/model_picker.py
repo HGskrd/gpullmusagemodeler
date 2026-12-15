@@ -1,11 +1,7 @@
 """View-model rows for the "+ Add model" picker: will it fit, is it good enough?
 
-Every number here is derived from the same functions the planner uses when a
-row is clicked (``planner_service.plan_model_add`` for pool/precision/GPU
-count, ``calc.default_strategy`` + ``calc.compute_memory`` for KV headroom,
-``data.effective_quality`` for quality). Nothing is re-derived in JS; the
-template renders these values as data attributes and the client only filters
-and sorts.
+The picker and manual add share the selected checkpoint, execution settings,
+layout and workload probe. The client only filters and sorts these rows.
 """
 
 from __future__ import annotations
@@ -13,10 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from calc import compute_memory, default_strategy
-from data import GPU, PRECISION_LABELS, Model, effective_quality, required_quality
-from placement import _model_serves_project
-from planner_service import plan_model_add
+from calc import compute_memory
+from data import PRECISION_LABELS, Model, effective_quality, required_quality
+from placement import _model_serves_project, no_fit_reason, plan_model_add
 from state import PlannerState
 
 # A placement that fits is flagged "tight" when the per-GPU memory left for KV
@@ -28,6 +23,7 @@ TIGHT_KV_HEADROOM_FRACTION = 0.15
 FIT_FITS = "fits"
 FIT_TIGHT = "tight"
 FIT_NEEDS = "needs"
+FIT_WORKLOAD = "workload"
 FIT_NONE = "none"
 FIT_NO_GPU = "nogpu"
 
@@ -60,26 +56,6 @@ def panel_quality_floor(state: PlannerState) -> Optional[float]:
     )
 
 
-def _kv_headroom_bytes(
-    state: PlannerState, model: Model, gpu: GPU, precision: str, gpu_count: int
-) -> Optional[float]:
-    """Per-GPU bytes left for KV cache at the layout the planner defaults to."""
-    tp, pp, _dp = default_strategy(
-        model, gpu_count, gpu, state.mu, state.profiled_non_kv_gb, precision
-    )
-    memory = compute_memory(
-        model,
-        tp,
-        pp,
-        gpu,
-        state.mu,
-        state.profiled_non_kv_gb,
-        precision,
-        state.decode_efficiency,
-    )
-    return None if memory is None else memory.kv_reserved
-
-
 def picker_row(
     state: PlannerState, model: Model, quality_floor: Optional[float], is_llm: bool
 ) -> PickerRow:
@@ -110,18 +86,32 @@ def picker_row(
             model.gpu_weight_bytes(precision) / 1e9,
             FIT_NONE,
             "doesn't fit",
-            "Does not fit any GPU pool at any precision under the memory cap",
+            no_fit_reason(state, model),
             False,
             quality,
             passes_quality,
         )
     gpu = plan.pool.gpu
-    weights_gb = model.gpu_weight_bytes(plan.precision) / 1e9
+    configured = plan.model
+    precision_label = configured.weight_precision_display(plan.precision)
+    weights_gb = configured.gpu_weight_bytes(plan.precision) / 1e9
+    if plan.issue:
+        return PickerRow(
+            model,
+            precision_label,
+            weights_gb,
+            FIT_WORKLOAD,
+            plan.issue.label,
+            plan.issue.detail,
+            False,
+            quality,
+            passes_quality,
+        )
     if not plan.fits_now:
         free = state.free_gpu_for_pool(plan.pool.uid)
         return PickerRow(
             model,
-            PRECISION_LABELS[plan.precision],
+            precision_label,
             weights_gb,
             FIT_NEEDS,
             f"needs {plan.gpus_needed} GPU{'' if plan.gpus_needed == 1 else 's'}",
@@ -130,25 +120,38 @@ def picker_row(
             quality,
             passes_quality,
         )
-    headroom = _kv_headroom_bytes(state, model, gpu, plan.precision, plan.gpu_count)
+    tp, pp, _ = plan.layout
+    memory = compute_memory(
+        configured,
+        tp,
+        pp,
+        gpu,
+        state.mu,
+        state.profiled_non_kv_gb,
+        plan.precision,
+        state.decode_efficiency,
+    )
+    assert memory is not None  # The same configured layout passed the workload probe.
+    headroom = memory.kv_reserved
+    buffer = "KV" if is_llm else "work buffer"
     cap = gpu.mem * state.mu
     noun = "GPU" if plan.gpu_count == 1 else "GPUs"
-    if headroom is not None and headroom < TIGHT_KV_HEADROOM_FRACTION * cap:
+    if headroom < TIGHT_KV_HEADROOM_FRACTION * cap:
         left_gb = headroom / 1e9
         return PickerRow(
             model,
-            PRECISION_LABELS[plan.precision],
+            precision_label,
             weights_gb,
             FIT_TIGHT,
-            f"tight · {left_gb:.1f} GB KV left",
-            f"Fits on {plan.gpu_count} × {gpu.name}, {left_gb:.1f} GB per GPU left for KV cache",
+            f"tight · {left_gb:.1f} GB {buffer} left",
+            f"Fits on {plan.gpu_count} × {gpu.name}, {left_gb:.1f} GB per GPU left for {buffer}",
             True,
             quality,
             passes_quality,
         )
     return PickerRow(
         model,
-        PRECISION_LABELS[plan.precision],
+        precision_label,
         weights_gb,
         FIT_FITS,
         f"fits on {plan.gpu_count}",

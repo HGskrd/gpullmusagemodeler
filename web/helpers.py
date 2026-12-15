@@ -225,6 +225,17 @@ DAY_SHAPE_SHORT = {
 DAY_SHAPE_CHOICES = ("workday", "flat", "consumer", "globalsaas")
 
 
+def mode_panel_variant(mode: str) -> str:
+    """Identify which workload/memory panel layout a chart mode requires."""
+    if mode in ("embedding", "embedquality"):
+        return "embed"
+    if mode == "decision":
+        return "decision"
+    if mode == "data":
+        return "data"
+    return "default"
+
+
 def gateway_short_label(key: str) -> str:
     """Compressed cloud-gateway name for the Assumptions line."""
     return {
@@ -248,6 +259,7 @@ def _template_context() -> dict:
         "DAY_SHAPE_SHORT": DAY_SHAPE_SHORT,
         "DAY_SHAPE_CHOICES": DAY_SHAPE_CHOICES,
         "gateway_short_label": gateway_short_label,
+        "mode_panel_variant": mode_panel_variant,
         "CLOUD_MODELS": cloud_policy.effective_catalog(),
         "CORPO_CLOUD_PRESETS": cloud_policy.corpo_presets(),
         "CLOUD_POLICY": cloud_policy.summary(),

@@ -103,8 +103,8 @@
             hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}","phase":"{{ layout_phase }}","tp":"{{ tp_val }}","pp":"{{ pp_val }}","dp":"{{ dp_val }}"}'>{{ strat_label }}{% if is_pick %}★{% endif %}</button>
   {% endfor %}
   </span>
-  {% elif am.gpu_count > 0 %}
-  <span class="mr-bad" title="No feasible {{ m.weight_precision_display(am.prec) }} layout on {{ am.gpu_count }} GPUs under the current memory budget">doesn't fit</span>
+  {% elif am.gpu_count > 0 and info.issue %}
+  <span class="mr-bad" title="{{ info.issue.detail }}">{{ info.issue.label }}</span>
   {% else %}
   <span class="T">not deployed</span>
   {% endif %}
@@ -134,7 +134,9 @@
   {% else %}<span class="T">—</span>{% endif %}
 </div>
 <div class="mr-c">
-  {% if notes.items %}
+  {% if am.gpu_count > 0 and info.issue and info.strats %}
+  <span class="mr-bad" title="{{ info.issue.detail }}">{{ info.issue.label }}</span>
+  {% elif notes.items %}
   <span class="mr-tag" title="{{ notes.items|join('\n') }}">⚠ {{ short_note(notes.items[0]) }}{% if notes.items|length > 1 %} +{{ notes.items|length - 1 }}{% endif %}</span>
   {% else %}<span class="T">none</span>{% endif %}
 </div>
@@ -356,6 +358,8 @@
     {% elif info.alt_prec and info.alt_pool_min_gpu_count %}
     <div class="T">{{ PRECISION_LABELS[info.alt_prec] }} needs at least {{ info.alt_pool_min_gpu_count }} GPUs on this pool.</div>
     {% endif %}
+  {% elif info.issue %}
+    <div class="mr-bad">{% if info.issue.label == 'unsupported' %}Unsupported execution path: {% endif %}{{ info.issue.detail }}</div>
   {% else %}
     {% if m.is_decision_model %}
       <div class="T">F {{ info.prefill_kv_gb }} GB work buffer · no persistent decode KV</div>

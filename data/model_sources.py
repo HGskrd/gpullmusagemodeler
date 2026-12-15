@@ -730,7 +730,9 @@ OPEN_MODEL_ARCHITECTURE_SOURCES.update(
         "granite-4.0-1b-speech": ModelArchitectureSource(
             "https://huggingface.co/ibm-granite/granite-4.0-1b-speech",
             "bd87ab862416353633ea431fe49b1614003623c5",
-            note=_PROVENANCE_BACKFILL_NOTE,
+            note="Checked 2026-12-15. The speech checkpoint sets text_config.max_position_embeddings "
+            "to 4,096. Use this as a conservative ASR state estimate per clip. The model card's "
+            "128K figure describes the base language model. Capacity is uncalibrated.",
             config_path="config.json",
         ),
         "cohere-transcribe-03-2026": ModelArchitectureSource(

@@ -104,6 +104,7 @@ def _panel_result(state: PlannerState) -> dict:
                 "precision": assignment.prec,
                 "artifact_id": assignment.artifact_id,
                 "execution": info["execution"],
+                "fit_issue": info["issue"],
                 "kv_format": info["kv_format"],
                 "recurrent_format": info["recurrent_format"],
                 "weight_storage": info["weight_memory"],

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false}'>
 <title>GPU/LLM Usage Modeler</title>
+{% include "partials/meta_head.html" %}
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='econ.css') }}">
 <script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
@@ -45,10 +46,11 @@
   <span class="step-sum">throughput, memory and capacity · no prices</span>
 </div>
 {% include "partials/tech_summary.html" %}
-<div class="tabs" id="modeTabs" style="margin-top:10px;" role="group" aria-label="Performance chart view">
+<div class="tabs" id="modeTabs" style="margin-top:10px;" role="group" aria-label="Performance chart view" data-mode-variant="{{ mode_panel_variant(A.mode) }}">
   {% include "partials/mode_tabs.html" %}
 </div>
 
+<p id="chartNotice" class="T chart-caption" role="status" hidden></p>
 <p id="chartCaption" class="T chart-caption" hidden></p>
 <div id="chartCapacityOnly" class="T" hidden aria-live="polite"></div>
 <div id="chartControls" class="dc-ctl" hidden></div>

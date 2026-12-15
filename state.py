@@ -1544,11 +1544,33 @@ def add_model_assignment(
     gpu_uid: int,
     gpu_count: int,
     prec: str,
+    *,
+    configuration: Model | None = None,
+    layout: tuple[int, int, int] = (1, 1, 1),
+    auto_selected: bool = False,
 ) -> ModelAssignment:
-    am = ModelAssignment(_next_uid(), model_key, gpu_uid, gpu_count, 1, 1, prec)
+    model = configuration or MODELS[model_key]
+    tp, pp, dp = layout
+    am = ModelAssignment(
+        _next_uid(),
+        model_key,
+        gpu_uid,
+        gpu_count,
+        tp,
+        dp,
+        prec,
+        pp,
+        artifact_id=model.selected_artifact_id,
+        execution_backend=model.execution_backend,
+        kv_precision=model.cache_precision,
+        recurrent_precision=model.recurrent_precision,
+        serving_runtime=model.serving_runtime,
+        runtime_version=model.runtime_version,
+    )
     state.models.append(am)
-    state.auto_mode = False
-    state.auto_excluded = []
+    if not auto_selected:
+        state.auto_mode = False
+        state.auto_excluded = []
     return am
 
 
@@ -1753,11 +1775,11 @@ def set_model_spec(state: PlannerState, model_uid: int, method: str, spec_k: int
     am.spec_k = min(max(spec_k, 0), 32) if method != "off" else 0
     if method != "off" and am.gpu_count > 0:
         gp = state.find_gpu(am.gpu_uid)
-        model = MODELS.get(am.model_key)
-        candidate = (
-            resolve_spec_runtime(model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec)
-            if model
-            else None
+        # Account for the selected checkpoint, including BF16 expansion and
+        # execution support, before reserving any additional drafter weights.
+        model = am.model
+        candidate = resolve_spec_runtime(
+            model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec
         )
         if (
             gp is None
@@ -1829,25 +1851,11 @@ def set_model_strat(
         # Optionally could set to default or keep current
         return
 
-    if model.is_decision_model or getattr(model, "embedding_profile", None) is not None:
-        am.prefill_tp = tp
-        am.prefill_pp = pp
-        am.prefill_dp = dp
-        am.tp = tp
-        am.pp = pp
-        am.dp = dp
-        return
-
-    # "both" is what the layout picker sends: prefill and decode share one
-    # layout. A decode-only change would leave the copies on mismatched layouts.
-    if phase in ("prefill", "both"):
-        am.prefill_tp = tp
-        am.prefill_pp = pp
-        am.prefill_dp = dp
-    if phase in ("decode", "both"):
-        am.tp = tp
-        am.pp = pp
-        am.dp = dp
+    # Old clients send a single phase. Both phases share the same resident
+    # copy, so changing only one would make the deployment disappear.
+    if phase in ("prefill", "decode", "both"):
+        am.prefill_tp, am.prefill_pp, am.prefill_dp = strategy
+        am.tp, am.pp, am.dp = strategy
 
 
 @bumps_revision

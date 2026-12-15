@@ -12,6 +12,7 @@ from app_factory import create_test_app
 import web.session_store as session_store
 from data import MODELS, models_by_kind, required_quality
 from planner_service import add_model, plan_model_add
+from presentation.model_cards import get_model_info
 from presentation.model_picker import (
     FIT_FITS,
     FIT_NEEDS,
@@ -154,6 +155,77 @@ class ModelPickerRowTests(unittest.TestCase):
         self.assertTrue(
             all(r.quality is None and r.passes_quality for g in embed.values() for r in g)
         )
+
+    def test_apple_silicon_picker_and_add_respect_auto_execution_support(self):
+        m5_256 = PlannerState(gpus=[GpuPool(1, "MAC_STUDIO_M5_ULTRA_256", 1)])
+        # GLM-5.3-Flash: FP8 (320.8 GB) and BF16 (640 GB) exceed 256 GB, and
+        # NVFP4/MXFP4 have no cataloged Apple Silicon W4A16 execution path.
+        self.assertIsNone(plan_model_add(m5_256, MODELS["glm53f"]))
+        glm_row = picker_row(m5_256, MODELS["glm53f"], None, True)
+        self.assertEqual(glm_row.fit, FIT_NONE)
+        self.assertFalse(glm_row.passes_fit)
+        with self.assertRaisesRegex(ValueError, "does not fit"):
+            add_model(copy.deepcopy(m5_256), "glm53f")
+
+        # Inkling 2 Mini: native NVFP4 is unsupported on Apple Silicon under
+        # auto execution, so planner falls back to BF16 (52.8 GB) on 256 GB
+        # and FP8 (26.4 GB) on 48 GB.
+        for gpu_type, expected_prec in (
+            ("MAC_STUDIO_M5_ULTRA_256", "bf16"),
+            ("MAC_MINI_M4_PRO_48", "fp8"),
+        ):
+            st = PlannerState(gpus=[GpuPool(1, gpu_type, 1)])
+            plan = plan_model_add(st, MODELS["inkling-2-mini"])
+            assert plan is not None
+            self.assertTrue(plan.fits_now)
+            self.assertEqual(plan.precision, expected_prec)
+            row = picker_row(st, MODELS["inkling-2-mini"], None, True)
+            self.assertIn(row.fit, {FIT_FITS, "tight"})
+            add_model(st, "inkling-2-mini")
+            am = st.models[-1]
+            self.assertEqual(am.prec, expected_prec)
+            self.assertEqual(am.execution_backend, "auto")
+            info = get_model_info(st, am)
+            self.assertTrue(info["fits"])
+            self.assertTrue(info["decode_fits"])
+
+        # gpt-oss-120b: native MXFP4 is unsupported on Apple Silicon and BF16
+        # exceeds 256 GB, so it falls back to FP8 on 1x M5 Ultra 256 GB.
+        st_oss = copy.deepcopy(m5_256)
+        add_model(st_oss, "gpt-oss-120b")
+        self.assertEqual(st_oss.models[-1].prec, "fp8")
+        self.assertTrue(get_model_info(st_oss, st_oss.models[-1])["fits"])
+
+    def test_every_feasible_plan_model_add_fits_after_add_across_vendors(self):
+        gpu_types = (
+            "H100",
+            "B200",
+            "MI300X",
+            "MAC_STUDIO_M5_ULTRA_256",
+            "TT_BLACKHOLE_P100A",
+            "Gaudi3",
+        )
+        model_keys = (
+            "glm53f",
+            "inkling-2-mini",
+            "gpt-oss-20b",
+            "gpt-oss-120b",
+            "lfm3-vl-2b",
+            "nemotron35-bolt-e2b",
+            "deepseek-v4-flash",
+        )
+        for gpu_type in gpu_types:
+            for model_key in model_keys:
+                st = PlannerState(gpus=[GpuPool(1, gpu_type, 1)])
+                plan = plan_model_add(st, MODELS[model_key])
+                if plan is None or not plan.fits_now:
+                    continue
+                add_model(st, model_key)
+                info = get_model_info(st, st.models[-1])
+                self.assertTrue(
+                    info["fits"],
+                    f"{model_key} planned on {gpu_type} at {plan.precision} but failed to fit after add",
+                )
 
 
 if __name__ == "__main__":

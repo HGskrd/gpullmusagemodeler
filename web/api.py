@@ -29,7 +29,9 @@ from data.tinybox import (
     TINYBOX_REVIEWED_AT,
     tinybox_picker_configs,
 )
+from data.use_case_modalities import model_workload_kind
 from placement import (
+    assignment_issue,
     resolve_deployment,
 )
 from presentation.capacity_only import capacity_without_quality
@@ -57,7 +59,7 @@ from state import (
     get_use_case_defs,
 )
 from web.analytics import record_event
-from web.cache import ScopedRevisionCache, scenario_fingerprint
+from web.cache import CachedJson, ScopedRevisionCache, scenario_fingerprint
 from web.helpers import (
     _state,
     _template_context,
@@ -80,6 +82,10 @@ def _annotate_chart_spec(state: PlannerState, datasets: list[dict]) -> list[dict
     intentionally summarizes every enabled drafter. Model-specific chart points
     may provide more precise per-load fields, which the client prefers.
     """
+    if not any(
+        am.gpu_count > 0 and am.spec_method and am.spec_method != "off" for am in state.models
+    ):
+        return datasets
     disclosures = []
     for info in get_model_infos(state):
         am = info["am"]
@@ -110,7 +116,7 @@ def _annotate_chart_spec(state: PlannerState, datasets: list[dict]) -> list[dict
     return datasets
 
 
-def _build_chart_payload(sa: PlannerState, sb: PlannerState | None) -> dict:
+def _chart_data(sa: PlannerState, sb: PlannerState | None) -> dict:
     mode = sa.mode
     states = [sa] + ([sb] if sb else [])
     deployments = [resolve_deployment(state) for state in states]
@@ -183,13 +189,49 @@ def _build_chart_payload(sa: PlannerState, sb: PlannerState | None) -> dict:
     return {"type": "line", "datasets": datasets, "mode": mode, "x_max": batch_sizes[-1]}
 
 
-@api_bp.route("/api/chart-data")
-def chart_data():
-    scope_id = _scope_id()
-    sa = get_state(scope_id)
-    sb = get_compare_state(scope_id)
+def _build_chart_payload(sa: PlannerState, sb: PlannerState | None) -> dict:
+    payload = _chart_data(sa, sb)
+    kind = {
+        "embedquality": "embedding",
+        "asrquality": "asr",
+        "realtime": "asr",
+        "decision": "decision",
+    }.get(sa.mode, "llm")
+    modes = {
+        "llm": "User Pareto",
+        "embedding": "Embedding Quality",
+        "asr": "ASR Quality",
+        "decision": "Decision response time",
+    }
+    notices = []
+    for panel, state in (("A", sa), ("B", sb)):
+        if state is None or not state.models:
+            continue
+        prefix = f"{panel} · " if sb else ""
+        matches = [am for am in state.models if model_workload_kind(am.model) == kind]
+        if not matches:
+            choices = sorted({modes[model_workload_kind(am.model)] for am in state.models})
+            notices.append(f"{prefix}For the selected models, switch to {' or '.join(choices)}.")
+        for am in matches:
+            issue = assignment_issue(state, am)
+            # Sweep charts can still have points at other lengths or hit rates.
+            if issue:
+                notices.append(
+                    f"{prefix}{am.model.name} · {issue.label} at current settings. {issue.detail}"
+                )
+    if notices:
+        payload["notices"] = notices
+    return payload
+
+
+def get_cached_chart_json(scope_id: str, sa: PlannerState, sb: PlannerState | None) -> CachedJson:
+    """Return the cached serialized chart payload for (sa, sb, sa.mode)."""
+    fingerprint = scenario_fingerprint(sa) + ":" + (scenario_fingerprint(sb) if sb else "")
+    if sa.mode in ("asrquality", "caching"):
+        # Series IDs and duplicate labels can include assignment IDs.
+        fingerprint += repr([[am.uid for am in state.models] for state in (sa, sb) if state])
     cache_key = (
-        scenario_fingerprint(sa) + ":" + (scenario_fingerprint(sb) if sb else ""),
+        fingerprint,
         "AB",
         sa.mode,
     )
@@ -198,8 +240,16 @@ def chart_data():
     if cached is None:
         response = jsonify(_build_chart_payload(sa, sb))
         cached = cache.put(scope_id, cache_key, response.get_data())
-    else:
-        response = current_app.response_class(cached.body, mimetype="application/json")
+    return cached
+
+
+@api_bp.route("/api/chart-data")
+def chart_data():
+    scope_id = _scope_id()
+    sa = get_state(scope_id)
+    sb = get_compare_state(scope_id)
+    cached = get_cached_chart_json(scope_id, sa, sb)
+    response = current_app.response_class(cached.body, mimetype="application/json")
     # A weak validator is correct for both identity and middleware-gzipped
     # representations of the same JSON payload.
     response.set_etag(cached.etag, weak=True)
