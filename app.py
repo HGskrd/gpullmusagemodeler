@@ -41,6 +41,7 @@ from web.config import (
     _env_positive_int,
 )
 from web.econ import econ_bp, register_studies
+from web.meta import register_link_metadata
 from web.middleware import (
     register_middleware,
 )
@@ -87,6 +88,7 @@ def create_app(config: dict | None = None) -> Flask:
         RATE_LIMIT_MAX_IDENTITIES=RATE_LIMIT_MAX_IDENTITIES,
         CHART_CACHE_MAX_SCOPES=_env_positive_int("PLANNER_CHART_CACHE_MAX_SCOPES", 5000),
         SWAP_CACHE_MAX_ENTRIES=_env_positive_int("PLANNER_SWAP_CACHE_MAX_ENTRIES", 256),
+        PUBLIC_URL=os.environ.get("PLANNER_PUBLIC_URL", "").strip().rstrip("/"),
     )
     if config:
         application.config.update(config)
@@ -124,6 +126,7 @@ def create_app(config: dict | None = None) -> Flask:
         application.register_blueprint(blueprint)
 
     register_asset_versions(application)
+    register_link_metadata(application)
     register_middleware(application)
     # Registered after the middleware so it runs first among after_request
     # hooks: a visitor id it creates still gets its cookie set.

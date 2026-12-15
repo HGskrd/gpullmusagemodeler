@@ -8,20 +8,22 @@
 {% set buffer_label = 'work buffer' if is_embedding_workload or state.mode == 'decision' else 'KV cache' %}
 <div class="memplot" aria-label="Memory per GPU by model">
   {% for am in active %}
-    {% set m = MODELS[am.model_key] %}
+    {% set m = am.model %}
     {% set gp = state.find_gpu(am.gpu_uid) %}
     {% if gp %}
       {% set g = gp.gpu %}
       {% set phase_tp = am.prefill_tp if mem_phase == 'prefill' else am.tp %}
       {% set phase_pp = am.prefill_pp if mem_phase == 'prefill' else am.pp %}
-      {% set stage_frac = ((m.layers + phase_pp - 1) // phase_pp) / m.layers %}
-      {% set w = m.gpu_weight_bytes(am.prec) * stage_frac / phase_tp %}
       {% set memory_info = get_model_info(state, am) %}
-      {% set memory = memory_info.prefill_mem if mem_phase == 'prefill' else memory_info.decode_mem %}
-      {% if memory %}{% set w = memory.weights %}{% endif %}
-      {% set non_kv = state.profiled_non_kv_gb * 1e9 %}
-      {% set kv = [0, (g.mem * state.mu - w - non_kv)]|max %}
-      {% set over = (w + non_kv) > g.mem * state.mu %}
+      {% set memory = memory_info.prefill_mem if mem_phase == 'prefill' or m.is_decision_model else memory_info.decode_mem %}
+      {% if not memory %}
+      <div class="memrow" title="{{ memory_info.issue.detail }}">
+        <span class="memlab">{{ m.name }}</span><span class="mr-bad">{{ memory_info.issue.label }}</span>
+      </div>
+      {% else %}
+      {% set w = memory.weights %}
+      {% set non_kv = memory.profiled_non_kv %}
+      {% set kv = memory.kv_reserved %}
       {% set phase_letter = 'F' if m.is_decision_model else 'E' if is_embedding_workload and m.is_embedding_model else ('P' if mem_phase == 'prefill' else 'D') %}
       <div class="memrow" title="{{ m.name }} ({{ phase_letter }} {{ strategy_label(phase_tp, phase_pp, am.prefill_dp if mem_phase == 'prefill' else am.dp) }}) · {{ am.gpu_count }}× {{ g.name }} · per GPU: weights {{ (w / 1e9)|round(1) }} GB, runtime {{ (non_kv / 1e9)|round(1) }} GB, {{ buffer_label }} {{ (kv / 1e9)|round(1) }} GB, budget {{ (g.mem * state.mu / 1e9)|round(1) }} of {{ (g.mem / 1e9)|round(0)|int }} GB">
         <span class="memlab"><span class="dot" style="background:{{ m.color }};"></span><span class="ell">{{ m.name }}</span><span class="M">×{{ am.gpu_count }}</span></span>
@@ -31,8 +33,9 @@
           <i style="width:{{ kv / g.mem * 100 }}%;background:{{ m.color }};opacity:.35;"></i>
           <span class="membudget" style="left:{{ state.mu * 100 }}%;"></span>
         </span>
-        <span class="memval M {{ 'bad' if over }}">{{ "%.1f"|format(w / 1e9) }} · {{ "%.1f"|format(non_kv / 1e9) }} · {{ "%.0f"|format(kv / 1e9) }}</span>
+        <span class="memval M">{{ "%.1f"|format(w / 1e9) }} · {{ "%.1f"|format(non_kv / 1e9) }} · {{ "%.0f"|format(kv / 1e9) }}</span>
       </div>
+      {% endif %}
     {% endif %}
   {% endfor %}
   {% for gp in state.gpus %}

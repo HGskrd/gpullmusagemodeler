@@ -3,9 +3,11 @@
    Assumptions line. #}
 {% include "partials/use_cases_panel.html" %}
 
+<div id="taskSlot-{{ panel }}">
 {% if state.mode in ('data', 'embedding', 'embedquality', 'decision') %}
   {% include "partials/task.html" %}
 {% endif %}
+</div>
 
 {% set ep = ECON_B if panel == "B" else ECON_A %}
 {% set p = ep.p %}

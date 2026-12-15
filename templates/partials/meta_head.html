@@ -1,0 +1,28 @@
+{# Shared Open Graph, Twitter Card, canonical URL, and icon metadata.
+   Optional template variables before include:
+     meta_title       – og:title / twitter:title (defaults to GPU/LLM Usage Modeler)
+     meta_description – meta description, og:description, twitter:description
+#}
+{% set _meta = link_meta(title=meta_title|default(none), description=meta_description|default(none)) %}
+<meta name="description" content="{{ _meta.description }}">
+<link rel="canonical" href="{{ _meta.url }}">
+<meta name="theme-color" content="#f5f5f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111110" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+<link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="32x32">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{ _meta.site_name }}">
+<meta property="og:title" content="{{ _meta.title }}">
+<meta property="og:description" content="{{ _meta.description }}">
+<meta property="og:url" content="{{ _meta.url }}">
+<meta property="og:image" content="{{ _meta.image_url }}">
+<meta property="og:image:type" content="{{ _meta.image_type }}">
+<meta property="og:image:width" content="{{ _meta.image_width }}">
+<meta property="og:image:height" content="{{ _meta.image_height }}">
+<meta property="og:image:alt" content="{{ _meta.image_alt }}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ _meta.title }}">
+<meta name="twitter:description" content="{{ _meta.description }}">
+<meta name="twitter:image" content="{{ _meta.image_url }}">
+<meta name="twitter:image:alt" content="{{ _meta.image_alt }}">

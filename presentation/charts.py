@@ -11,6 +11,7 @@ from calc import (
     PROCESSING_PARETO_COLORS,
     REALTIME_USER_SWEEP,
     USER_EXP_SWEEP,
+    DataPhases,
     EfficiencyParams,
     SpecRuntime,
     _embedding_doc_dist_for_state,
@@ -55,6 +56,7 @@ from data import (
 from data.release_quality_202610 import RELEASE_EMBEDDING_METRICS
 from deployment import Deployment
 from engine.economics import _workload_profile
+from placement import workload_issue
 from presentation.formatting import short_model_name
 from state import PlannerState, project_demand_multiplier
 
@@ -919,6 +921,8 @@ def chart_user_pareto(
         if gpu is None:
             continue
         spec, spec_meta = _spec_chart_selection(state, am, model)
+        if workload_issue(state, model, gpu, am.prec, (am.tp, am.pp, am.dp), spec):
+            continue
         pts = []
         for users in batch_sizes:
             result = compute_decode(
@@ -975,7 +979,26 @@ def chart_processing_pareto(
     datasets = []
     is_b = panel_suffix != ""
     batch_sizes = batch_sizes or DATA_BATCH_SIZES
-    deployed = list(_iter_resolved_models(state))
+    deployed = [
+        (am, gpu) for am, gpu in _iter_resolved_models(state) if _is_decode_pareto_model(am.model)
+    ]
+    hardware_label = _fleet_hardware_label(deployed)
+    prefill_eff = state.prefill_efficiency
+    decode_eff = state.decode_efficiency
+    eligible = []
+    for am, gpu in deployed:
+        model = am.model
+        eligible.append(
+            (
+                am,
+                model,
+                gpu,
+                (am.prefill_tp, am.prefill_pp, am.prefill_dp),
+                (am.tp, am.pp, am.dp),
+                spec_runtime_for(state, am, model),
+                DataPhases(prefill={}, decode={}),
+            )
+        )
 
     for idx, (preset_name, preset) in enumerate(DIST_PRESETS.items()):
         in_len = avg_dist(preset["in"], INPUT_BUCKETS)
@@ -985,16 +1008,11 @@ def chart_processing_pareto(
         for bs in batch_sizes:
             total_tps = 0
             unavailable_reasons = set()
-            for am, gpu in deployed:
-                if (
-                    am.model.is_decision_model
-                    or getattr(am.model, "embedding_profile", None) is not None
-                ):
-                    continue
+            for am, model, gpu, prefill_strat, decode_strat, spec, phases in eligible:
                 result = compute_data(
-                    am.model,
-                    (am.prefill_tp, am.prefill_pp, am.prefill_dp),
-                    (am.tp, am.pp, am.dp),
+                    model,
+                    prefill_strat,
+                    decode_strat,
                     bs,
                     in_len,
                     out_len,
@@ -1003,16 +1021,17 @@ def chart_processing_pareto(
                     state.profiled_non_kv_gb,
                     am.prec,
                     state.prefix_hit_rate,
-                    state.prefill_efficiency,
-                    state.decode_efficiency,
-                    spec_runtime_for(state, am, am.model),
+                    prefill_eff,
+                    decode_eff,
+                    spec,
+                    phases=phases,
                 )
                 if result:
                     total_tps += result.tps
                 else:
                     unavailable_reasons.add(
                         "context_limit"
-                        if not context_supported(am.model, in_len, out_len)
+                        if not context_supported(model, in_len, out_len)
                         else "memory_or_execution_limit"
                     )
             total_rps = (total_tps / tokens_per_req) if tokens_per_req > 0 else 0.0
@@ -1035,7 +1054,7 @@ def chart_processing_pareto(
         datasets.append(
             {
                 "label": f"{preset_name}{panel_suffix}",
-                "hardware": _fleet_hardware_label(deployed),
+                "hardware": hardware_label,
                 "data": pts,
                 "borderColor": color,
                 "backgroundColor": color + "12",
@@ -1160,27 +1179,25 @@ def chart_prompt_caching(state, panel_suffix: str = "") -> dict:
     is_b = panel_suffix != ""
     profile = _workload_profile(state)
     in_len, out_len = int(profile["in_len"]), int(profile["out_len"])
-    datasets = []
-    seen: set[str] = set()
+    prefill_eff = state.prefill_efficiency
+    decode_eff = state.decode_efficiency
+    datasets: list[dict] = []
     for am, gpu in _iter_resolved_models(state):
         model = am.model
-        if (
-            model.key in seen
-            or model.is_decision_model
-            or model.is_embedding_model
-            or model.is_asr_model
-        ):
+        if not _is_decode_pareto_model(model):
             continue
-        seen.add(model.key)
         spec = spec_runtime_for(state, am, model)
+        prefill_strat = (am.prefill_tp, am.prefill_pp, am.prefill_dp)
+        decode_strat = (am.tp, am.pp, am.dp)
+        phases = DataPhases(prefill={}, decode={})
         pts: list[dict] = []
         for hit in PROMPT_CACHE_HIT_SWEEP:
             best = None
             for bs in DATA_BATCH_SIZES:
                 result = compute_data(
                     model,
-                    (am.prefill_tp, am.prefill_pp, am.prefill_dp),
-                    (am.tp, am.pp, am.dp),
+                    prefill_strat,
+                    decode_strat,
                     bs,
                     in_len,
                     out_len,
@@ -1189,9 +1206,10 @@ def chart_prompt_caching(state, panel_suffix: str = "") -> dict:
                     state.profiled_non_kv_gb,
                     am.prec,
                     hit,
-                    state.prefill_efficiency,
-                    state.decode_efficiency,
+                    prefill_eff,
+                    decode_eff,
                     spec,
+                    phases=phases,
                 )
                 if result and result.rps > 0 and (best is None or result.rps > best[1].rps):
                     best = (bs, result)
@@ -1210,6 +1228,8 @@ def chart_prompt_caching(state, panel_suffix: str = "") -> dict:
                     "output_tps": result.rps * out_len,
                 }
             )
+        if not any(point["y"] is not None for point in pts):
+            continue
         rated = [p for p in pts if p.get("rps")]
         ceiling_x = None
         if rated:
@@ -1231,9 +1251,12 @@ def chart_prompt_caching(state, panel_suffix: str = "") -> dict:
             state.decode_efficiency,
             spec,
         )
+        label = f"{short_model_name(model.name)}{panel_suffix}"
+        if any(series["label"] == label for series in datasets):
+            label += f" (assignment {am.uid})"
         datasets.append(
             {
-                "label": f"{short_model_name(model.name)}{panel_suffix}",
+                "label": label,
                 "hardware": _hardware_label(am, gpu),
                 "gpu_count": am.gpu_count,
                 "max_batch": max_batch,

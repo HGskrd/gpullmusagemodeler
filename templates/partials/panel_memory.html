@@ -112,5 +112,7 @@
       {% endfor %}
     </div>
   </details>
-  {% include "partials/membar.html" %}
+  <div id="membarSlot-{{ panel }}">
+    {% include "partials/membar.html" %}
+  </div>
 </div>

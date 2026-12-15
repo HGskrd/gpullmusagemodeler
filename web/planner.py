@@ -81,6 +81,7 @@ from state import (
     set_tech_savviness,
 )
 from web.analytics import record_event
+from web.api import get_cached_chart_json
 from web.config import (
     EFFICIENCY_SETTING_BOUNDS,
     INTEGER_SETTING_BOUNDS,
@@ -96,7 +97,9 @@ from web.helpers import (
     _planner_view_context,
     _record_snapshot,
     _request_state,
+    _template_context,
     _tracked_htmx_response,
+    mode_panel_variant,
     with_planner_state,
 )
 from web.middleware import (
@@ -409,7 +412,17 @@ def model_spec(s):
                     }
                 ), 400
     set_model_spec(s, uid, method, spec_k)
-    return _event_htmx_response("model_spec", s)
+    response = _event_htmx_response("model_spec", s)
+    if am and method != "off" and am.spec_method == "off":
+        response.headers["HX-Trigger"] = json.dumps(
+            {
+                "refreshChart": {},
+                "plannerNotice": {
+                    "message": "Speculative decoding is unavailable for this configuration. Kept target-only decoding."
+                },
+            }
+        )
+    return response
 
 
 @planner_bp.route("/model/count", methods=["POST"])
@@ -692,16 +705,51 @@ def project_import(s):
     return _tracked_htmx_response("project_import", s)
 
 
+def _render_mode_slots(sa, sb) -> dict[str, str]:
+    """Render only the workload/memory fragments that depend on plot mode."""
+    context = _template_context()
+    slots: dict[str, str] = {}
+    panels = [("A", sa)] + ([("B", sb)] if sb is not None else [])
+    for panel, state in panels:
+        slots[f"taskSlot-{panel}"] = (
+            render_template("partials/task.html", state=state, panel=panel, **context)
+            if state.mode in ("data", "embedding", "embedquality", "decision")
+            else ""
+        )
+        slots[f"membarSlot-{panel}"] = render_template(
+            "partials/membar.html", state=state, panel=panel, **context
+        )
+    return slots
+
+
 @planner_bp.route("/mode", methods=["POST"])
 def set_mode():
     mode = normalize_plot_mode(request.form.get("mode"))
-    sa = get_state(_scope_id())
-    sb = get_compare_state(_scope_id())
-    if sa:
-        sa.mode = mode
+    scope_id = _scope_id()
+    sa = get_state(scope_id)
+    sb = get_compare_state(scope_id)
+    prev_variant = mode_panel_variant(sa.mode)
+    sa.mode = mode
     if sb:
         sb.mode = mode
-    return _tracked_htmx_response("mode", sa)
+    if request.headers.get("X-Mode-Switch") == "json":
+        record_event("mode", sa, sb)
+        next_variant = mode_panel_variant(mode)
+        need_chart = request.form.get("need_chart", "1") != "0"
+        need_slots_raw = request.form.get("need_slots")
+        need_slots = (
+            need_slots_raw == "1" if need_slots_raw is not None else prev_variant != next_variant
+        )
+        payload: dict[str, object] = {
+            "mode": mode,
+            "panel_variant": next_variant,
+        }
+        if need_chart:
+            payload["chart"] = json.loads(get_cached_chart_json(scope_id, sa, sb).body)
+        if need_slots:
+            payload["slots"] = _render_mode_slots(sa, sb)
+        return jsonify(payload)
+    return _event_htmx_response("mode", sa)
 
 
 @planner_bp.route("/task/preset", methods=["POST"])

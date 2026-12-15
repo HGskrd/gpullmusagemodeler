@@ -264,7 +264,7 @@ input[type="range"]::-webkit-slider-thumb {
 
 .compare-container { display: flex; gap: 0; }
 .compare-container > .cp { flex: 1; min-width: 0; }
-.compare-container > .cp:first-child { padding-right: 6px; }
+.compare-container > .cp:first-child:not(:only-child) { padding-right: 6px; }
 .compare-container > .cp + .cp { padding-left: 6px; border-left: 2px solid var(--b1); }
 
 /* Thin-accent underline sub-tabs (Step 3 chart views, pickers) */
@@ -548,6 +548,7 @@ input.pr-name:focus  { border-color: var(--acc); background: var(--bg0); outline
 
 @media(max-width:700px) {
   .compare-container { flex-direction: column; }
+  .compare-container > .cp:first-child:not(:only-child) { padding-right: 0; }
   .compare-container > .cp + .cp { border-left: none; border-top: 2px solid var(--b1); padding-left: 0; padding-top: 6px; }
 
 }
@@ -665,8 +666,8 @@ input.pr-name:focus  { border-color: var(--acc); background: var(--bg0); outline
 
 /* Model rows: one shared grid, so every column lines up across models. */
 /* Fixed tracks: a click that changes a control's content never shifts the row. */
-.mrows { display: grid; grid-template-columns: minmax(140px, 1fr) 88px 74px 104px 48px 56px 54px 14px; column-gap: 6px; align-items: center; font-size: 11px; }
-.mrows.multi-pool { grid-template-columns: minmax(130px, 1fr) 78px 88px 74px 104px 48px 56px 54px 14px; }
+.mrows { display: grid; grid-template-columns: minmax(130px, 1fr) 88px 74px 104px 48px 64px minmax(54px, 72px) 14px; column-gap: 6px; align-items: center; font-size: 11px; }
+.mrows.multi-pool { grid-template-columns: minmax(122px, 1fr) 78px 88px 74px 104px 48px 64px minmax(54px, 72px) 14px; }
 .mr-h { font-size: 10px; color: var(--fg2); font-weight: 500; padding: 1px 0 2px; border-bottom: 1px solid var(--b2); white-space: nowrap; }
 .mr-h-blank { border-bottom-color: transparent; }
 .mr-c { padding: 2px 0; border-bottom: 1px solid var(--b0); min-width: 0; display: flex; align-items: center; min-height: 22px; overflow: clip; overflow-clip-margin: 3px; }
@@ -781,7 +782,7 @@ input.pr-name:focus  { border-color: var(--acc); background: var(--bg0); outline
 .model-picker-sub { font-size:10px; color:var(--fg2); }
 .model-picker-fit { font-size:10px; white-space:nowrap; text-align:right; }
 .model-picker-fit.fit-fits { color:var(--acc2); }
-.model-picker-fit.fit-tight, .model-picker-fit.fit-needs { color:var(--amber); }
+.model-picker-fit.fit-workload, .model-picker-fit.fit-tight, .model-picker-fit.fit-needs { color:var(--amber); }
 .model-picker-fit.fit-none { color:var(--red); }
 .model-picker-fit.fit-nogpu { color:var(--fg2); }
 .model-picker-q { font:10px var(--mono); color:var(--fg2); white-space:nowrap; text-align:right; min-width:3.2em; }
@@ -851,12 +852,13 @@ input.pr-name:focus  { border-color: var(--acc); background: var(--bg0); outline
   display: flex; align-items: flex-end; flex-wrap: wrap;
   row-gap: 10px; column-gap: 2px;
 }
-.pl-unit { display: inline-flex; flex-direction: column; align-items: stretch; }
+/* Rack-scale machines (NVL72) are wider than the column: wrap copies, then cards. */
+.pl-unit { display: inline-flex; flex-direction: column; align-items: stretch; min-width: 0; max-width: 100%; }
 .pl-groups {
-  display: inline-flex; align-items: flex-end; gap: 9px;
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 9px;
   padding: 0 6px;
 }
-.pl-grp { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.pl-grp { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
 .pl-tp {
   display: flex; flex-direction: column; align-items: center; width: 100%;
   color: var(--c);
@@ -871,7 +873,7 @@ input.pr-name:focus  { border-color: var(--acc); background: var(--bg0); outline
   border-left: 1.25px solid var(--c);
   border-right: 1.25px solid var(--c);
 }
-.pl-cards { display: inline-flex; align-items: center; gap: 3px; }
+.pl-cards { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
 .pl-card {
   width: 14px; height: 24px; border-radius: 2px; padding: 2px;
   border: 1px solid var(--c);

@@ -96,6 +96,7 @@ def scenario_fingerprint(state: PlannerState) -> str:
         return cached[1]
     panel = serialize_scenario(state, None)["panel_a"]
     if isinstance(panel, dict):
+        panel.pop("mode", None)
         gpu_ids = {str(row.get("uid")): index for index, row in enumerate(panel.get("gpus", []))}
         for row in panel.get("gpus", []):
             row.pop("uid", None)

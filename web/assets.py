@@ -12,7 +12,7 @@ def register_asset_versions(application: Flask) -> None:
     versions = {
         path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()[:16]
         for path in root.rglob("*")
-        if path.is_file() and path.suffix in {".css", ".js"}
+        if path.is_file() and path.suffix in {".css", ".js", ".png", ".svg", ".ico"}
     }
 
     @application.url_defaults
