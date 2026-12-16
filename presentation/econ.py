@@ -10,10 +10,8 @@ import math
 
 import cloud_policy
 from data import quality_to_aa_intelligence
-from engine.economics import (
-    _marginal_model_swap_recommendations,
-    compute_revenue_projection,
-)
+from engine.market.projection import compute_revenue_projection
+from engine.market.recommendations import marginal_model_swap_recommendations
 
 _PROJECT_JSON_KEYS = (
     "name",
@@ -177,7 +175,7 @@ def compute_swap_recs(state, p: dict) -> list[dict]:
     """Best same-hardware model replacements (~300ms; call lazily, not per HTMX tick)."""
     if not p["economics_complete"] or not p["has_supply"]:
         return []
-    return _marginal_model_swap_recommendations(
+    return marginal_model_swap_recommendations(
         state,
         p["margin_day"],
         p["value_cloud_day"],

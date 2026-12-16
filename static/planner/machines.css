@@ -1,0 +1,121 @@
+/* Decision chart: model chips, length controls, readout */
+.dc-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 14px; font-size: 11px; margin: 6px 0 4px; }
+.dc-ctl label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--fg1); }
+.dc-ctl input[type=number] { width: 54px; height: 22px; font: 11px var(--mono); }
+.dc-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.dc-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; padding: 2px 7px; border-radius: 4px; border: 1px solid var(--b2); background: transparent; color: var(--fg0); cursor: pointer; white-space: nowrap; }
+.dc-chip i { display: inline-block; width: 10px; height: 2.5px; }
+.dc-chip[aria-pressed="false"] { color: var(--fg2); border-color: var(--b1); text-decoration: line-through; opacity: .75; }
+.dc-chip[aria-pressed="false"] i { opacity: .3; }
+.dc-chip.uv[aria-pressed="false"] { text-decoration: none; opacity: 1; color: var(--fg1); }
+.dc-chip.uv[aria-pressed="true"] { background: var(--fg0); color: var(--bg0); border-color: var(--fg0); }
+.dc-readout { margin-top: 4px; overflow-x: auto; }
+.dc-read { border-collapse: collapse; font-size: 11px; width: 100%; }
+.dc-read th { font-size: 10px; font-weight: 500; color: var(--fg2); text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--b1); white-space: nowrap; }
+.dc-read td { font: 10.5px var(--mono); text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--b0); white-space: nowrap; }
+.dc-read th:first-child, .dc-read td:first-child { text-align: left; font-family: var(--sans); }
+.dc-read td i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; }
+.dc-read .bad { color: var(--red); }
+.dc-read .dim { color: var(--fg2); text-align: left; }
+
+/* D2 boxless Tufte brackets + vertical PCIe/SXM GPU cards (under Hardware) */
+.pl-pool { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--b0); }
+.pl-ok { color: var(--acc2); }
+.pl-bad { color: var(--red); }
+.pl-cluster {
+  display: flex; align-items: flex-end; flex-wrap: wrap;
+  row-gap: 10px; column-gap: 2px;
+}
+/* Rack-scale machines (NVL72) are wider than the column: wrap copies, then cards. */
+.pl-unit { display: inline-flex; flex-direction: column; align-items: stretch; min-width: 0; max-width: 100%; }
+.pl-groups {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 9px;
+  padding: 0 6px;
+}
+.pl-grp { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+.pl-tp {
+  display: flex; flex-direction: column; align-items: center; width: 100%;
+  color: var(--c);
+}
+.pl-tp-lbl {
+  font-family: var(--mono); font-size: 8.5px; font-weight: 600;
+  line-height: 1.1; white-space: nowrap;
+}
+.pl-tp-br {
+  width: calc(100% - 4px); height: 3px; margin-top: 1px;
+  border-top: 1.25px solid var(--c);
+  border-left: 1.25px solid var(--c);
+  border-right: 1.25px solid var(--c);
+}
+.pl-cards { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.pl-card {
+  width: 14px; height: 24px; border-radius: 2px; padding: 2px;
+  border: 1px solid var(--c);
+  background: color-mix(in srgb, var(--c) 18%, var(--bg0));
+  display: inline-flex; align-items: stretch; cursor: default;
+}
+.pl-card i {
+  display: block; width: 100%; height: 100%; border-radius: 1px;
+  background: var(--c); opacity: 0.86;
+}
+.pl-card.idle {
+  border: 1px dashed var(--b2); background: transparent; padding: 0;
+}
+.pl-bracket {
+  height: 5px; margin-top: 3px;
+  border-bottom: 1.25px solid var(--fg1);
+  border-left: 1.25px solid var(--fg1);
+  border-right: 1.25px solid var(--fg1);
+}
+.pl-bracket.heavy { border-bottom-width: 2.25px; border-left-width: 1.75px; border-right-width: 1.75px; }
+.pl-bracket.hot-tp { border-color: var(--red); }
+.pl-bracket.hot-pp { border-color: var(--amber); }
+.pl-mlbl {
+  font-family: var(--mono); font-size: 8.5px; font-weight: 600; color: var(--fg1);
+  text-align: center; margin-top: 3px; white-space: nowrap; line-height: 1.2;
+}
+.pl-mlbl.hot-tp { color: var(--red); }
+.pl-mlbl.hot-pp { color: var(--amber); }
+
+.pl-wire {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 48px; padding: 0 5px; margin-bottom: 22px; gap: 2px;
+}
+.pl-wire-ln { width: 100%; border-top: 1px dashed var(--b2); }
+.pl-wire.tp .pl-wire-ln { border-top: 2px solid var(--red); }
+.pl-wire.pp .pl-wire-ln { border-top: 1.75px solid var(--amber); }
+.pl-wire-tag { font-family: var(--mono); font-size: 8.5px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.pl-wire.tp .pl-wire-tag { color: var(--red); }
+.pl-wire.pp .pl-wire-tag { color: var(--amber); }
+.pl-wire-bw { font-family: var(--mono); font-size: 8px; color: var(--fg2); line-height: 1; white-space: nowrap; }
+
+.pl-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px;
+  margin-top: 6px; font-size: 9.5px; color: var(--fg2);
+}
+.pl-legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pl-legend-item .dot { width: 6px; height: 6px; }
+.pl-free-sw {
+  display: inline-block; width: 6px; height: 9px; border-radius: 1px;
+  border: 1px dashed var(--b2);
+}
+
+/* Pool machine shape */
+.pm { margin-top: 4px; }
+.pm-ctl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pm-toggle { margin-left: auto; }
+.pm-v { display: none; margin-top: 4px; }
+html[data-pm-grid="1"] .pm-B { display: block; }
+.pm-hide, html[data-pm-grid="1"] .pm-show { display: none; }
+html[data-pm-grid="1"] .pm-hide { display: inline; }
+.pm-grid { border-collapse: collapse; font-size: 11px; width: 100%; table-layout: fixed; margin-bottom: 3px; }
+.pm-grid .pm-gh { text-align: center; border-bottom: 1px solid var(--b1); }
+.pm-grid th { text-align: left; font-weight: 500; color: var(--fg2); padding: 2px 6px 2px 0; white-space: nowrap; }
+.pm-grid thead th .T { display: block; font-size: 9.5px; font-weight: 400; }
+.pm-grid td { padding: 2px 5px; border: 1px solid var(--b0); cursor: pointer; vertical-align: top; }
+.pm-grid td:hover { background: var(--b0); }
+.pm-grid td.cur { outline: 2px solid var(--fg1); outline-offset: -2px; }
+.pm-grid td.best { background: rgba(29,158,117,0.12); }
+.pm-grid td.neg .M { color: var(--red); }
+.pm-d { font-size: 10px; color: var(--fg2); margin-left: 3px; }
+.pm-l { display: block; font-size: 10px; color: var(--fg2); }

@@ -23,33 +23,34 @@ from data import (
 )
 from data.hardware import MAX_GPU_POOLS, MAX_GPUS_PER_POOL
 from data.model_archive import ARCHIVED_MODELS, MODEL_KEY_ALIASES
-from state import (
-    DEFAULT_SCALE_KIND,
-    GpuPool,
-    ModelAssignment,
-    PlannerState,
+from domain.assignments import GpuPool, ModelAssignment, normalize_assignment_spec
+from domain.configuration import PlannerState, _sync_aggregate_distribution
+from domain.identity import _next_uid
+from domain.project import (
     Project,
-    _apply_preset_definition,
     _bounded_project_value,
+    _normalize_scale_kind,
+    _payload_float,
+    _payload_optional_float,
+    scale_value_to_tokens,
+    tokens_to_scale_value,
+)
+from domain.projects import (
+    _apply_preset_definition,
     _coerce_requires,
     _find_preset,
     _find_use_case_def,
-    _next_uid,
-    _normalize_scale_kind,
     _normalize_use_case_def,
-    _payload_float,
-    _payload_optional_float,
-    _sync_aggregate_distribution,
     _sync_projects_from_use_case_defs,
     get_use_case_defs,
-    normalize_assignment_spec,
+    normalize_projects,
+)
+from domain.settings import (
+    DEFAULT_SCALE_KIND,
     normalize_auto_strategy,
     normalize_corpo_cloud,
     normalize_day_shape,
     normalize_plot_mode,
-    normalize_projects,
-    scale_value_to_tokens,
-    tokens_to_scale_value,
 )
 
 _IMPORT_BOOLEANS = frozenset(
@@ -117,6 +118,7 @@ def serialize_use_case_defs(state: PlannerState) -> dict:
 
 def replace_use_case_defs(state: PlannerState, payload: Any) -> int:
     validate_import_payload(payload)
+    items: object
     if isinstance(payload, list):
         items = payload
     elif isinstance(payload, dict):
@@ -139,7 +141,7 @@ def replace_use_case_defs(state: PlannerState, payload: Any) -> int:
             else dict(item)
         )
         # Accept the earlier selected-instance export shape by folding scale into seed values.
-        scale = item.get("scale") if isinstance(item.get("scale"), dict) else {}
+        scale = item["scale"] if isinstance(item.get("scale"), dict) else {}
         if "tokens_day" not in raw and "tokens_day" in scale:
             raw["tokens_day"] = scale["tokens_day"]
         if "scale_value" not in raw and "value" in scale:
@@ -362,6 +364,7 @@ def _project_from_payload(state: PlannerState, item: dict) -> Project:
 
 def replace_project_set(state: PlannerState, payload: Any) -> int:
     validate_import_payload(payload)
+    items: object
     if isinstance(payload, list):
         items = payload
     elif isinstance(payload, dict):
@@ -458,27 +461,7 @@ def _scenario_dist(raw: Any, expected: int, fallback: list[int]) -> list[int]:
     return values if any(values) else list(fallback)
 
 
-def deserialize_planner_state(payload: Any) -> PlannerState:
-    """Validate and reconstruct one panel from a scenario payload."""
-    validate_import_payload(payload)
-    if not isinstance(payload, dict):
-        raise ValueError("Each scenario panel must be a JSON object.")
-    state = PlannerState()
-
-    use_case_defs = payload.get("use_case_defs")
-    if isinstance(use_case_defs, list):
-        if len(use_case_defs) > 256:
-            raise ValueError("A scenario may contain at most 256 use-case definitions.")
-        replace_use_case_defs(state, {"use_cases": use_case_defs})
-
-    # Read before the projects: legacy payloads carry one portfolio day shape that
-    # each use case inherits.
-    state.projection_day_shape = normalize_day_shape(payload.get("projection_day_shape"))
-    projects = payload.get("projects", [])
-    if not isinstance(projects, list) or len(projects) > 256:
-        raise ValueError("A scenario panel may contain at most 256 use cases.")
-    replace_project_set(state, {"use_cases": projects})
-
+def _restore_pools(state: PlannerState, payload: dict) -> dict[str, int]:
     gpu_rows = payload.get("gpus", [])
     if not isinstance(gpu_rows, list) or len(gpu_rows) > MAX_GPU_POOLS:
         raise ValueError(f"A scenario panel may contain at most {MAX_GPU_POOLS} GPU pools.")
@@ -527,6 +510,10 @@ def deserialize_planner_state(payload: Any) -> PlannerState:
             )
         )
 
+    return uid_map
+
+
+def _restore_assignments(state: PlannerState, payload: dict, uid_map: dict[str, int]) -> None:
     model_rows = payload.get("models", [])
     if not isinstance(model_rows, list) or len(model_rows) > 512:
         raise ValueError("A scenario panel may contain at most 512 model assignments.")
@@ -573,6 +560,8 @@ def deserialize_planner_state(payload: Any) -> PlannerState:
         )
         state.models.append(assignment)
 
+
+def _restore_settings(state: PlannerState, payload: dict) -> None:
     for key, default, lo, hi in (
         ("mu", 0.90, 0.01, 1.0),
         ("profiled_non_kv_gb", 4.0, 0.0, 4096.0),
@@ -636,6 +625,32 @@ def deserialize_planner_state(payload: Any) -> PlannerState:
     state.auto_excluded = (
         [str(key) for key in excluded if key in MODELS] if isinstance(excluded, list) else []
     )
+
+
+def deserialize_planner_state(payload: Any) -> PlannerState:
+    """Validate and reconstruct one panel from a scenario payload."""
+    validate_import_payload(payload)
+    if not isinstance(payload, dict):
+        raise ValueError("Each scenario panel must be a JSON object.")
+    state = PlannerState()
+
+    use_case_defs = payload.get("use_case_defs")
+    if isinstance(use_case_defs, list):
+        if len(use_case_defs) > 256:
+            raise ValueError("A scenario may contain at most 256 use-case definitions.")
+        replace_use_case_defs(state, {"use_cases": use_case_defs})
+
+    # Read before the projects: legacy payloads carry one portfolio day shape that
+    # each use case inherits.
+    state.projection_day_shape = normalize_day_shape(payload.get("projection_day_shape"))
+    projects = payload.get("projects", [])
+    if not isinstance(projects, list) or len(projects) > 256:
+        raise ValueError("A scenario panel may contain at most 256 use cases.")
+    replace_project_set(state, {"use_cases": projects})
+
+    uid_map = _restore_pools(state, payload)
+    _restore_assignments(state, payload, uid_map)
+    _restore_settings(state, payload)
     # Ignore the legacy user-controlled panel rate and derive the portfolio
     # value from the imported use-case priors.
     _sync_aggregate_distribution(state)

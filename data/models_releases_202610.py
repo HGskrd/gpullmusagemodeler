@@ -8,7 +8,6 @@ from dataclasses import replace
 
 from .model_class import (
     DECISION_PROFILES,
-    MODEL_QUANTIZATION_PROFILES,
     DecisionProfile,
     EmbeddingProfile,
     Model,
@@ -16,7 +15,9 @@ from .model_class import (
     _artifact_profile,
 )
 from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES, ModelArchitectureSource
-from .specs import QuantizationScheme
+from .specs import QuantizationProfile, QuantizationScheme
+
+CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
 
 RELEASE_CAPTURED_AT = "2026-10-27"
 RELEASE_MODELS: dict[str, Model] = {}
@@ -111,7 +112,7 @@ def _register(
         container=container,
         scheme=scheme,
     )
-    MODEL_QUANTIZATION_PROFILES[pair[0]] = replace(
+    CHECKPOINTS[pair[0]] = replace(
         pair[1],
         source_kind="exact" if artifact_exact else "estimate",
         active_weight_bytes_per_param_override=active_bpp,
@@ -2426,4 +2427,4 @@ _bolt_q4 = _artifact_profile(
     storage_evidence="pinned GGUF file bytes",
     captured_at=RELEASE_CAPTURED_AT,
 )
-MODEL_QUANTIZATION_PROFILES[_bolt_q4[0]] = _bolt_q4[1]
+CHECKPOINTS[_bolt_q4[0]] = _bolt_q4[1]

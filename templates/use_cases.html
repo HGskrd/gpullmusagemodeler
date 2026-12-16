@@ -7,7 +7,7 @@
 {% set meta_title = 'Use cases · GPU/LLM Usage Modeler' %}
 {% set meta_description = 'Built-in LLM, embedding, and ASR use-case workload definitions: token shapes, quality gates, SLOs, and demand economics.' %}
 {% include "partials/meta_head.html" %}
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% include 'planner_css.html' %}
 <script src="{{ url_for('static', filename='vendor/htmx.min.js') }}"></script>
 </head>
 <body class="docs-body">
@@ -41,7 +41,7 @@
 
 <script src="{{ url_for('static', filename='gpu_picker.js') }}" defer></script>
 <script src="{{ url_for('static', filename='chart_style.js') }}" defer></script>
-<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+{% include 'planner_js.html' %}
 <script src="{{ url_for('static', filename='use_cases.js') }}" defer></script>
 </body>
 </html>

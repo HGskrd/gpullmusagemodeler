@@ -11,12 +11,15 @@ from data import GPUS, MODELS
 from data.hardware import GPU_TCO_COMPLETE_SYSTEMS, GPU_TCO_POWER_WATTS_OVERRIDE, GPU_TCO_PRICE_USD
 from data.hardware_picker import purchasable_gpu_keys
 from data.specs import PRECISIONS
-from engine.economics import current_cloud_pricing_revision
+from domain.hardware import add_gpu, set_model_prec
 from engine.evidence import digest, number
+from engine.market.pricing import current_cloud_pricing_revision
+from engine.placement.eligibility import model_serves_project
+from engine.placement.expansion import apply_gpu_expansion
+from engine.placement.selection import auto_select_models
+from engine.placement.strategies import retune_models
 from engine.study_cache import StudyResources
 from engine.workloads import WorkloadStudy
-from placement import _model_serves_project, apply_gpu_expansion, auto_select_models, retune_models
-from state import add_gpu, set_model_prec
 
 GOALS = {
     "coverage": "Maximum local coverage",
@@ -298,7 +301,7 @@ def screened_candidates(state, o, first_pair):
             yield label, alt
             continue
         models = [a.model for a in alt.models if a.gpu_count > 0]
-        matches = (any(_model_serves_project(m, p) for m in models) for p in alt.projects)
+        matches = (any(model_serves_project(m, p) for m in models) for p in alt.projects)
         if not first_pair:
             if any(matches):
                 yield label, alt

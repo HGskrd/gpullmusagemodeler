@@ -6,8 +6,9 @@ from hashlib import sha256
 from pathlib import Path
 
 import cloud_policy
-from engine.economics import compute_revenue_projection, current_cloud_pricing_revision
 from engine.evidence import digest
+from engine.market.pricing import current_cloud_pricing_revision
+from engine.market.projection import compute_revenue_projection
 
 
 @lru_cache(maxsize=1)

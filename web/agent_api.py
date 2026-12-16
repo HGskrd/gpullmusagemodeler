@@ -29,14 +29,14 @@ from data import (
 )
 from data.groups import _model_kind
 from data.model_sources import UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES
-from engine.economics import compute_revenue_projection
+from domain.configuration import PlannerState
+from engine.market.projection import compute_revenue_projection
 from planner_service import deserialize_scenario
+from presentation.chart_payload import _build_chart_payload
 from presentation.model_cards import get_model_infos
 from presentation.reports import format_projection_report
 from scenarios import serialize_scenario
-from state import PlannerState
 from web.agent_contract import CALCULATE_REQUEST, EXAMPLE_REQUEST, openapi_document
-from web.api import _build_chart_payload
 from web.config import BASE_DIR
 
 agent_api_bp = Blueprint("agent_api", __name__)

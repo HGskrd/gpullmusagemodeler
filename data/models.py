@@ -9,32 +9,62 @@ from .asr_support import (
     INKLING_ASR_PROFILE,
     INKLING_SMALL_ASR_PROFILE,
 )
+from .catalog import collect_models, index_checkpoints, validate_catalog
+from .hardware import GPUS
 from .model_archive import ARCHIVED_MODELS
 from .model_class import MODEL_ARTIFACT_PROFILES, MODEL_QUANTIZATION_PROFILES, Model
 from .models_asr import ASR_MODELS
+from .models_decision import CHECKPOINTS as DECISION_CHECKPOINTS
 from .models_decision import DECISION_MODELS
+from .models_embedding import CHECKPOINTS as EMBEDDING_CHECKPOINTS
 from .models_embedding import EMBEDDING_MODELS
+from .models_lfm3 import CHECKPOINTS as LFM3_CHECKPOINTS
 from .models_lfm3 import LFM3_MODELS
+from .models_releases_202610 import CHECKPOINTS as RELEASES_202610_CHECKPOINTS
 from .models_releases_202610 import RELEASE_MODELS
+from .models_releases_202611 import ARTIFACTS as RELEASES_202611_ARTIFACTS
+from .models_releases_202611 import CHECKPOINTS as RELEASES_202611_CHECKPOINTS
 from .models_releases_202611 import NOVEMBER_MODELS
+from .models_releases_202612 import ARTIFACTS as RELEASES_202612_ARTIFACTS
+from .models_releases_202612 import CHECKPOINTS as RELEASES_202612_CHECKPOINTS
 from .models_releases_202612 import DECEMBER_MODELS
+from .models_startlux import CHECKPOINTS as STARTLUX_CHECKPOINTS
 from .models_startlux import STARTLUX_MODELS
 from .models_text import TEXT_MODELS
 
-_ALL_MODEL_DEFINITIONS = {
-    **EMBEDDING_MODELS,
-    **TEXT_MODELS,
-    **ASR_MODELS,
-    **DECISION_MODELS,
-    **LFM3_MODELS,
-    **RELEASE_MODELS,
-    **NOVEMBER_MODELS,
-    **DECEMBER_MODELS,
-    **STARTLUX_MODELS,
-}
-_INITIAL_MODELS = {
-    key: model for key, model in _ALL_MODEL_DEFINITIONS.items() if key not in ARCHIVED_MODELS
-}
+# November revises these existing architectures in place, retaining scenario keys.
+_NOVEMBER_REVISIONS = {"ge2", "ge4", "g12", "q08", "q2", "q4", "q9", "qwen38-27b"}
+if _NOVEMBER_REVISIONS != TEXT_MODELS.keys() & NOVEMBER_MODELS.keys():
+    raise ValueError("Unexpected overlap between November and base text models")
+_INITIAL_MODELS = collect_models(
+    ARCHIVED_MODELS,
+    EMBEDDING_MODELS,
+    {k: v for k, v in TEXT_MODELS.items() if k not in _NOVEMBER_REVISIONS},
+    ASR_MODELS,
+    DECISION_MODELS,
+    LFM3_MODELS,
+    RELEASE_MODELS,
+    NOVEMBER_MODELS,
+    DECEMBER_MODELS,
+    STARTLUX_MODELS,
+)
+index_checkpoints(
+    MODEL_QUANTIZATION_PROFILES,
+    MODEL_ARTIFACT_PROFILES,
+    (
+        DECISION_CHECKPOINTS,
+        EMBEDDING_CHECKPOINTS,
+        LFM3_CHECKPOINTS,
+        RELEASES_202610_CHECKPOINTS,
+        RELEASES_202611_CHECKPOINTS,
+        RELEASES_202612_CHECKPOINTS,
+        STARTLUX_CHECKPOINTS,
+    ),
+    (
+        RELEASES_202611_ARTIFACTS,
+        RELEASES_202612_ARTIFACTS,
+    ),
+)
 MODEL_ORDER: tuple[str, ...] = (
     *STARTLUX_MODELS,
     "d1-2b",
@@ -330,3 +360,5 @@ if tuple(MODELS) != _EXPECTED_ORDER:
         "MODELS iteration order does not match MODEL_ORDER + DERIVED_ASR_ORDER; "
         "a duplicate key or a stray insertion has reordered the catalog."
     )
+
+validate_catalog(MODELS, GPUS, MODEL_ARTIFACT_PROFILES, ARCHIVED_MODELS)

@@ -3,8 +3,6 @@
 from dataclasses import replace
 
 from .model_class import (
-    MODEL_ARTIFACT_PROFILES,
-    MODEL_QUANTIZATION_PROFILES,
     EmbeddingProfile,
     Model,
     RealtimeProfile,
@@ -12,6 +10,10 @@ from .model_class import (
 )
 from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES, ModelArchitectureSource
 from .models_releases_202610 import RELEASE_MODELS
+from .specs import QuantizationProfile
+
+CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
+ARTIFACTS: dict[tuple[str, str], QuantizationProfile] = {}
 
 DECEMBER_MODELS: dict[str, Model] = {}
 CAPTURED_AT = "2026-12-09"
@@ -47,8 +49,8 @@ def _register(
         captured_at=CAPTURED_AT,
         storage_evidence=storage_evidence,
     )
-    MODEL_QUANTIZATION_PROFILES[pair] = profile
-    MODEL_ARTIFACT_PROFILES[(model.key, profile.artifact_id)] = profile
+    CHECKPOINTS[pair] = profile
+    ARTIFACTS[(model.key, profile.artifact_id)] = profile
 
 
 _LING_NOTE = (

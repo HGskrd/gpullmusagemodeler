@@ -4,12 +4,14 @@ from typing import NamedTuple
 
 from .model_class import (
     DECISION_PROFILES,
-    MODEL_QUANTIZATION_PROFILES,
     DecisionProfile,
     Model,
     _artifact_profile,
 )
 from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES, ModelArchitectureSource
+from .specs import QuantizationProfile
+
+CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
 
 
 class _Checkpoint(NamedTuple):
@@ -147,7 +149,7 @@ for _checkpoint in _CHECKPOINTS:
         "Captured 2026-11-11: official card/config and physical safetensors headers. "
         "AutoThink shard-index total_size is stale; header payloads determine residency. " + _note,
     )
-    MODEL_QUANTIZATION_PROFILES.update(
+    CHECKPOINTS.update(
         [
             _artifact_profile(
                 model_key=_key,

@@ -6,7 +6,7 @@
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false}'>
 <title>GPU/LLM Usage Modeler</title>
 {% include "partials/meta_head.html" %}
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% include 'planner_css.html' %}
 <link rel="stylesheet" href="{{ url_for('static', filename='econ.css') }}">
 <script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/htmx.min.js') }}"></script>
@@ -72,7 +72,7 @@
 
 <script src="{{ url_for('static', filename='gpu_picker.js') }}" defer></script>
 <script src="{{ url_for('static', filename='chart_style.js') }}" defer></script>
-<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+{% include 'planner_js.html' %}
 <script src="{{ url_for('static', filename='econ.js') }}" defer></script>
 </body>
 </html>

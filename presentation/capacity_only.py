@@ -1,19 +1,16 @@
 """Show capacity for models without a compatible published quality score."""
 
-from calc import (
-    EMBEDDING_BATCH_SIZES,
-    _embedding_doc_dist_for_state,
-    _iter_resolved_models,
-    compute_embedding_distribution,
-    compute_realtime_max_users,
-)
 from data import EMBEDDING_DOC_BUCKETS, PUBLISHED_ASR_WER, PUBLISHED_EMBEDDING_QUALITY
+from engine.inference.constants import EMBEDDING_BATCH_SIZES
+from engine.inference.embedding import compute_embedding_distribution
+from engine.inference.speech import compute_realtime_max_users
+from engine.inference.sweeps import embedding_doc_dist_for_state, iter_resolved_models
 
 
 def capacity_without_quality(state, mode: str, suffix: str = "") -> list[dict]:
     rows = []
     capacity: float
-    for am, gpu in _iter_resolved_models(state):
+    for am, gpu in iter_resolved_models(state):
         model = am.model
         if gpu is None or am.gpu_count <= 0:
             continue
@@ -38,7 +35,7 @@ def capacity_without_quality(state, mode: str, suffix: str = "") -> list[dict]:
                     model,
                     (am.prefill_tp, am.prefill_pp, am.prefill_dp),
                     batch,
-                    _embedding_doc_dist_for_state(state),
+                    embedding_doc_dist_for_state(state),
                     EMBEDDING_DOC_BUCKETS,
                     gpu,
                     state.mu,

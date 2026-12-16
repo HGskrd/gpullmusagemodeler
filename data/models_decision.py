@@ -4,11 +4,13 @@ from dataclasses import replace
 
 from .model_class import (
     DECISION_PROFILES,
-    MODEL_QUANTIZATION_PROFILES,
     DecisionProfile,
     Model,
     _artifact_profile,
 )
+from .specs import QuantizationProfile
+
+CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
 
 DECISION_MODELS: dict[str, Model] = {}
 
@@ -41,7 +43,7 @@ DECISION_PROFILES["d1-3b"] = DecisionProfile(
     "Text-only throughput proxy; vision weights included, image preprocessing unmodeled.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="d1-3b",
@@ -90,7 +92,7 @@ DECISION_PROFILES["d1-omni-600m"] = DecisionProfile(
     "Experimental. Released combined-position cap 16,384; text-only BF16 compute proxy with native FP32 storage. Image/audio encoder latency unmodeled.",
     causal_attention=False,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="d1-omni-600m",
@@ -146,7 +148,7 @@ DECISION_PROFILES["pplx-decider-v1.1-27b"] = DecisionProfile(
     causal_attention=False,
     forward_per_question=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="pplx-decider-v1.1-27b",
@@ -201,7 +203,7 @@ DECISION_PROFILES["clef"] = DecisionProfile(
     "Released encode_record default max_length 16,384; text-only estimate, image latency unmodeled.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="clef",
@@ -256,7 +258,7 @@ DECISION_PROFILES["clef-flash"] = DecisionProfile(
     "Released encode_record default max_length 16,384; text-only estimate, image latency unmodeled.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="clef-flash",
@@ -311,7 +313,7 @@ DECISION_PROFILES["mapika-decider-2b"] = DecisionProfile(
     "Released 32k serving cap includes state, questions and answer options.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="mapika-decider-2b",
@@ -366,7 +368,7 @@ DECISION_PROFILES["mapika-decider-4b"] = DecisionProfile(
     "Released 32k serving cap includes state, questions and answer options.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="mapika-decider-4b",
@@ -423,7 +425,7 @@ DECISION_PROFILES["mapika-decider-35b-a3b"] = DecisionProfile(
     "Released 32k serving cap. Rounded 3B active-parameter proxy; expert routing and multimodal latency uncalibrated.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="mapika-decider-35b-a3b",
@@ -478,7 +480,7 @@ DECISION_PROFILES["kev-27b"] = DecisionProfile(
     "Conservative 65,536-position validated serving envelope; pointer head, prefill only. Questions consume the same input budget.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="kev-27b",
@@ -533,7 +535,7 @@ DECISION_PROFILES["intern-decision-0.8b"] = DecisionProfile(
     "DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="intern-decision-0.8b",
@@ -588,7 +590,7 @@ DECISION_PROFILES["intern-decision-2b"] = DecisionProfile(
     "DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="intern-decision-2b",
@@ -643,7 +645,7 @@ DECISION_PROFILES["intern-decision-4b"] = DecisionProfile(
     "DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens.",
     causal_attention=True,
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="intern-decision-4b",
@@ -700,7 +702,7 @@ DECISION_PROFILES["pplx-decider-flash-v1.2"] = DecisionProfile(
     causal_attention=False,
     task_primitives=("choice", "boolean", "score"),
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="pplx-decider-flash-v1.2",
@@ -751,7 +753,7 @@ DECISION_PROFILES["pplx-decider-flash-v1.3"] = DecisionProfile(
     max_options=255,
     task_primitives=("choice", "boolean", "score", "span_extraction"),
 )
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="pplx-decider-flash-v1.3",

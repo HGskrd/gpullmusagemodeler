@@ -3,6 +3,7 @@
 from dataclasses import replace
 from functools import lru_cache
 
+from .catalog import index_checkpoints
 from .model_class import MODEL_ARTIFACT_PROFILES, MODEL_QUANTIZATION_PROFILES, Model
 from .models import MODELS
 from .specs import (
@@ -14,10 +15,9 @@ from .specs import (
     SERVING_RUNTIMES,
 )
 
-# Family modules can register checkpoint profiles while MODELS is assembled.
-# Index those after catalog imports, preserving additional same-precision artifacts.
-for (_model_key, _precision), _profile in MODEL_QUANTIZATION_PROFILES.items():
-    MODEL_ARTIFACT_PROFILES.setdefault((_model_key, _profile.artifact_id), _profile)
+# An explicit module reload may follow a late checkpoint registration.
+# Refresh the index without replacing same-precision alternatives.
+index_checkpoints(MODEL_QUANTIZATION_PROFILES, MODEL_ARTIFACT_PROFILES, (), ())
 
 
 def artifact_profiles(model_key: str):

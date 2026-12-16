@@ -1,7 +1,7 @@
 {# Model picker dropdown - loaded via HTMX into picker element. One tab per
    model kind (LLM / Embedding / ASR / Decision). Tab switches are HTMX GETs
    into the existing picker. Fit and quality are precomputed per row by
-   presentation.model_picker; static/app.js (initModelPicker) only searches,
+   presentation.model_picker; static/planner/pickers.js (initModelPicker) only searches,
    dims and sorts rows from the data attributes. #}
 <div class="model-picker-head" data-model-picker>
   <input type="search" class="model-picker-search" placeholder="Search models…"

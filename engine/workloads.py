@@ -6,31 +6,24 @@ from collections import Counter, defaultdict
 from copy import copy
 from dataclasses import asdict
 
-from calc import (
-    DATA_BATCH_SIZES,
-    DataPhases,
-    _batch_axis_sweep,
-    compute_data,
-    compute_data_capacity,
-    spec_runtime_for,
-)
 from data import DIST_PRESETS, INPUT_BUCKETS, OUTPUT_BUCKETS, model_profile_quality
 from data.use_case_modalities import workload_unit
-from engine.economics import (
-    _native_deployment_capacity,
-    _project_workload_profile,
-    allocate_capacity,
-    build_supply,
-    classify_demand,
-)
+from domain.demand import project_demand_multiplier
 from engine.evidence import calibration, digest, mixed_trace, queue_trace
+from engine.inference.constants import DATA_BATCH_SIZES
+from engine.inference.processing import DataPhases, compute_data, compute_data_capacity
+from engine.inference.runtime import spec_runtime_for
+from engine.inference.sweeps import batch_axis_sweep
+from engine.market.allocation import allocate_capacity, classify_demand
+from engine.market.capacity import native_deployment_capacity
+from engine.market.demand import project_workload_profile
+from engine.market.supply import build_supply
 from engine.study_cache import StudyResources
-from state import project_demand_multiplier
 
 
 def shapes(project):
     if project.workload_kind != "llm":
-        yield _project_workload_profile(project, {}), 1.0
+        yield project_workload_profile(project, {}), 1.0
         return
     a = DIST_PRESETS.get(project.in_pre, DIST_PRESETS["Chat"])["in"]
     b = DIST_PRESETS.get(project.out_pre, DIST_PRESETS["Chat"])["out"]
@@ -68,7 +61,7 @@ def probe(state, me, profile, prefix, opt, phases, spec) -> dict | None:
         return None
     peak = best = 0.0
     point: dict = {}
-    for bs in _batch_axis_sweep([cap], DATA_BATCH_SIZES):
+    for bs in batch_axis_sweep([cap], DATA_BATCH_SIZES):
         if bs > cap:
             continue
         d = compute_data(model, pre, dec, bs, *args, phases=phases)
@@ -183,7 +176,8 @@ class WorkloadStudy:
         )
         for parent in ordered:
             parent_id = parent.uid
-            prior = self.totals.get(self.previous.get(parent_id))
+            previous = self.previous.get(parent_id)
+            prior = self.totals.get(previous) if previous is not None else None
             before = tuple((tuple(m["remaining_h"]), m["used_fraction"]) for m in supply)
             key = (
                 settings,
@@ -303,7 +297,7 @@ class WorkloadStudy:
             native = memo.get(native_key)
             if native is None:
                 native = memo.put(
-                    native_key, _native_deployment_capacity(self.state, am, me["gpu"], profile)
+                    native_key, native_deployment_capacity(self.state, am, me["gpu"], profile)
                 )
             daily, rps = native
             if not daily:

@@ -615,7 +615,7 @@ def test_cache_write_is_a_separate_input_bucket_and_model_studio_batch_excludes_
 def test_current_quotes_roll_over_and_historical_prices_and_overrides_are_preserved():
     carbon = CLOUD_MODELS["gemini-4-carbon"]
     sol = CLOUD_MODELS["gpt-6.2-sol"]
-    with patch("engine.economics.datetime", wraps=datetime) as clock:
+    with patch("engine.market.pricing.datetime", wraps=datetime) as clock:
         clock.now.return_value = datetime(2026, 11, 30, 23, 59, tzinfo=timezone.utc)
         assert cloud_quote(carbon)[0]["effective_in_per_m"] == 2
         before = current_cloud_pricing_revision()

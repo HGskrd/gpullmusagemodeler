@@ -17,13 +17,6 @@ from flask import (
 )
 
 import cloud_policy
-from calc import (
-    avg_dist,
-    dist_percentile,
-    effective_prefill_length,
-    normalize_dist,
-    strategy_label,
-)
 from data import (
     BATCH_SIZES,
     CAPABILITY_LABELS,
@@ -53,34 +46,32 @@ from data import (
     quality_weights_label,
     required_quality,
 )
-from presentation.compare import compare_summary
-from presentation.econ import econ_payload
-from presentation.formatting import layout_label
-from presentation.model_cards import (
-    get_model_info,
-    get_model_infos,
+from domain.configuration import PlannerState
+from domain.demand import (
+    TECH_SAVVINESS_LABELS,
+    TECH_SAVVINESS_MULTIPLIERS,
+    demand_multiplier,
+    effective_scale_value,
+    project_demand_multiplier,
+)
+from domain.distributions import avg_dist, dist_percentile, normalize_dist
+from domain.project import format_scale_value, scale_decimals
+from domain.projects import _normalize_use_case_def, project_scale_config
+from domain.settings import AUTO_MODEL_STRATEGIES, CHART_MODES, VISIBLE_PLOT_MODES
+from engine.inference.overheads import effective_prefill_length
+from engine.inference.parallelism import strategy_label
+from presentation.cards.labels import (
     short_artifact_label,
     short_gpu_label,
     short_note,
     short_spec_label,
-    tech_scorecard,
 )
+from presentation.compare import compare_summary
+from presentation.econ import econ_payload
+from presentation.formatting import layout_label
+from presentation.model_cards import get_model_info, get_model_infos, tech_scorecard
 from presentation.placement_view import machine_options, placement_view, pool_placement_view
 from scenarios import validate_import_payload
-from state import (
-    AUTO_MODEL_STRATEGIES,
-    TECH_SAVVINESS_LABELS,
-    TECH_SAVVINESS_MULTIPLIERS,
-    VISIBLE_PLOT_MODES,
-    PlannerState,
-    _normalize_use_case_def,
-    demand_multiplier,
-    effective_scale_value,
-    format_scale_value,
-    project_demand_multiplier,
-    project_scale_config,
-    scale_decimals,
-)
 from use_case_evidence import (
     USE_CASE_DETAILS,
     USE_CASE_RESEARCH_CAPTURED_AT,
@@ -227,12 +218,10 @@ DAY_SHAPE_CHOICES = ("workday", "flat", "consumer", "globalsaas")
 
 def mode_panel_variant(mode: str) -> str:
     """Identify which workload/memory panel layout a chart mode requires."""
-    if mode in ("embedding", "embedquality"):
-        return "embed"
-    if mode == "decision":
-        return "decision"
-    if mode == "data":
-        return "data"
+    if mode in CHART_MODES:
+        return CHART_MODES[mode].panel
+    if mode in ("embedding", "data"):
+        return "embed" if mode == "embedding" else "data"
     return "default"
 
 

@@ -6,14 +6,16 @@ line-length = 100
 select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.mypy]
-# Not yet listed, with their current error counts under these settings:
-#   state.py (12), scenarios.py (8), tracking.py (2).
-# Add each one as its errors are fixed rather than relaxing the settings.
-# `follow_imports = "skip"` also means cross-module signatures are not checked
-# yet; drop it once the list above is complete.
 python_version = "3.10"
 files = [
     "app.py",
+    "application",
+    "domain",
+    "infrastructure",
+    "benchmark_planner.py",
+    "tracking.py",
+    "scenarios.py",
+    "state.py",
     "benchmark_feasibility.py",
     "benchmark_research.py",
     "calc.py",
@@ -28,6 +30,7 @@ files = [
     "web",
 ]
 ignore_missing_imports = true
-follow_imports = "skip"
+follow_imports = "normal"
+check_untyped_defs = true
 show_error_codes = true
 pretty = true

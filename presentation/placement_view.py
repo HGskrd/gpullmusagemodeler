@@ -13,18 +13,21 @@ from __future__ import annotations
 import math
 from typing import Any, Optional
 
-from calc import (
-    _pp_boundary_counts,
-    communication_breakdown,
-    compute_decode,
-    compute_memory,
-    physical_placement,
-    spec_runtime_for,
-)
 from data import GPU
-from placement import _preferred_strategy, _probe_batch_sizes
+from domain.assignments import GpuPool, ModelAssignment, pool_gpu
+from domain.configuration import PlannerState
+from engine.inference.communication import (
+    communication_breakdown,
+    physical_placement,
+    pp_boundary_counts,
+)
+from engine.inference.decode import compute_decode
+from engine.inference.memory import compute_memory
+from engine.inference.runtime import spec_runtime_for
+from engine.placement.feasibility import probe_batch_sizes
+from engine.placement.resolution import evaluate_deployment
+from engine.placement.strategies import preferred_strategy
 from presentation.formatting import layout_label, short_model_name
-from state import GpuPool, ModelAssignment, PlannerState, pool_gpu
 
 COPY_COLORS = [
     "#3266ad",
@@ -69,7 +72,7 @@ def _layout_row(
         for mi in ms:
             partner_sets[mi] |= ms - {mi}
     partners = [", ".join(f"M{p + 1}" for p in sorted(ps)) for ps in partner_sets]
-    _, pp_cross = _pp_boundary_counts(tp, pp, g)
+    _, pp_cross = pp_boundary_counts(tp, pp, g)
     tp_cross = tp > g.node_size
     host_per_copy = m.host_weight_bytes(am.prec)
     host_by_machine = [0.0] * len(machines)
@@ -80,7 +83,7 @@ def _layout_row(
         m, tp, pp, g, state.mu, state.profiled_non_kv_gb, am.prec, state.decode_efficiency, spec
     )
     peak_tps, peak_bs, step_ms = 0, 0, 0.0
-    for bs in _probe_batch_sizes(dp):
+    for bs in probe_batch_sizes(dp):
         r = compute_decode(
             m,
             tp,
@@ -184,13 +187,12 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
         if tp <= 0 or pp <= 0 or dp <= 0 or tp * pp * dp != am.gpu_count:
             tp, pp, dp = 1, 1, am.gpu_count
 
-        spec = spec_runtime_for(state, am, m)
-        eff = (
-            state.prefill_efficiency
-            if (m.is_embedding_model or m.is_decision_model)
-            else state.decode_efficiency
+        evaluation = evaluate_deployment(state, am, g)
+        mem = (
+            evaluation.prefill_memory
+            if m.is_embedding_model or m.is_decision_model
+            else evaluation.decode_memory
         )
-        mem = compute_memory(m, tp, pp, g, state.mu, state.profiled_non_kv_gb, am.prec, eff, spec)
         kv_gb = (mem.kv_budget / 1e9) if mem else 0.0
         copy_size = tp * pp
         sname = short_model_name(m.name)
@@ -498,7 +500,7 @@ def _machine_shape_label(count: int, size: int) -> str:
 def _best_on(state: PlannerState, am: ModelAssignment, g: GPU) -> Optional[dict]:
     if am.gpu_count <= 0:
         return None
-    tp, pp, dp = _preferred_strategy(state, am, g, "decode")
+    tp, pp, dp = preferred_strategy(state, am, g, "decode")
     row = _layout_row(state, am, g, tp, pp, dp)
     return row if row["peak_tps"] > 0 else None
 

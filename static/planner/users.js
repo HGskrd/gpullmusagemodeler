@@ -1,0 +1,359 @@
+/* Per-user speed (User Pareto) and per-model capacity strips (User
+ * Capacity). Both read the same series. User Pareto has two view toggles,
+ * remembered per browser: end labels on the chart or as a table below, and
+ * an optional per-user speed target. */
+const userView = { labels: 'chart', targetOn: false, target: 50 };
+try {
+  userView.labels = localStorage.getItem('userChartLabels') === 'table' ? 'table' : 'chart';
+  userView.targetOn = localStorage.getItem('userChartTargetOn') === '1';
+  userView.target = Number(localStorage.getItem('userChartTarget')) || 50;
+} catch (e) { /* storage unavailable */ }
+// The label column is laid out in pixels, so a resize must redraw it.
+let chartRerenderOnResize = false;
+
+function saveUserView() {
+  try {
+    localStorage.setItem('userChartLabels', userView.labels);
+    localStorage.setItem('userChartTargetOn', userView.targetOn ? '1' : '');
+    localStorage.setItem('userChartTarget', String(userView.target));
+  } catch (e) { /* storage unavailable */ }
+}
+
+function userTooltipRow(p, theme, fmtUserTok) {
+  const raw = p.data?.raw;
+  const yStr = raw?.y != null ? `${fmtUserTok(Number(raw.y))} tok/s/user` : 'OOM';
+  const detail = raw?.y != null ? ` <span style="color:${theme.tc};font-size:10px;">total ${Number(raw.total_tps).toLocaleString()} tok/s · ${Number(raw.lat).toFixed(1)}ms/tok</span>` : '';
+  const oom = raw?.y == null;
+  return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:2px 0;font-family:${theme.fontFamily};font-size:11px;">` +
+    `<span style="display:inline-block;width:10px;height:2.5px;border-radius:2px;background:${p.data?.lineColor || p.color};flex-shrink:0;"></span>` +
+    `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px;color:${theme.text};">${escapeTooltipHtml(p.seriesName)}</span>` +
+    `<span style="margin-left:4px;text-align:right;font-weight:600;color:${oom ? 'var(--red)' : theme.text};">${yStr}${detail}</span>` +
+    `</div>` + hardwareDisclosureHtml(p, theme) + specDisclosureHtml(p, theme);
+}
+
+function userAxisTooltip(theme, fmtBatch, fmtUserTok) {
+  return paramsArr => {
+    if (!Array.isArray(paramsArr) || !paramsArr.length) return '';
+    const rows = paramsArr.filter(p => p.data?.raw);
+    if (!rows.length) return '';
+    const xVal = Number(rows[0].axisValue ?? rows[0].data?.value?.[0]);
+    let html = axisHeader(theme, 'Concurrent users', fmtBatch(xVal));
+    [...rows]
+      .sort((a, b) => (b.data?.raw?.y ?? -Infinity) - (a.data?.raw?.y ?? -Infinity))
+      .forEach(p => { html += userTooltipRow(p, theme, fmtUserTok); });
+    return html;
+  };
+}
+
+function userPoints(ds) { return (ds.data || []).filter(p => p.y != null); }
+
+// Most users the line reaches and whether it stopped because the KV cache filled.
+function userEnd(ds, xMax) {
+  const pts = userPoints(ds);
+  if (!pts.length) return null;
+  const last = pts[pts.length - 1];
+  return { x: Number(last.x), y: Number(last.y), raw: last, kvLimited: xMax && Number(last.x) < Number(xMax) };
+}
+
+// Line with a bar at its end when the KV cache is full there.
+function userSeries(ds, xMax, opts = {}) {
+  const s = makeSeries(ds, true);
+  const end = userEnd(ds, xMax);
+  if (end?.kvLimited) {
+    s.data = s.data.map(d => d.raw === end.raw
+      ? { ...d, symbol: 'rect', symbolSize: [3, 14], itemStyle: { color: ds.borderColor, borderWidth: 0 } }
+      : d);
+  }
+  if (opts.solid) s.lineStyle = { ...s.lineStyle, type: 'solid' };
+  if (opts.grid != null) { s.xAxisIndex = opts.grid; s.yAxisIndex = opts.grid; }
+  return s;
+}
+
+// Log-2 y range cropped to the data, so no band of the plot sits empty.
+function userYRange(datasets) {
+  const ys = datasets.flatMap(ds => userPoints(ds).map(p => Number(p.y))).filter(v => v > 0);
+  if (!ys.length) return {};
+  return { min: 2 ** Math.floor(Math.log2(Math.min(...ys))), max: 2 ** Math.ceil(Math.log2(Math.max(...ys))) };
+}
+
+function userEndText(ds, end, fmtBatch, fmtUserTok) {
+  return end.kvLimited
+    ? `full load: ${fmtBatch(end.x)} users × ${fmtUserTok(end.y)} tok/s`
+    : `${fmtBatch(end.x)} users: ${fmtUserTok(end.y)} tok/s`;
+}
+
+// End labels stacked in a column right of the grid, joined to their line
+// ends by dotted leaders, so they never overlap each other or the lines.
+function userLabelColumn(theme, datasets, xMax, gridIndex, f) {
+  const rect = chart.getModel().getComponent('grid', gridIndex).coordinateSystem.getRect();
+  const colX = rect.x + rect.width + 22;
+  const gap = 31;
+  const items = datasets.map(ds => {
+    const end = userEnd(ds, xMax);
+    if (!end) return null;
+    const [px, py] = chart.convertToPixel({ gridIndex }, [end.x, end.y]);
+    return { ds, end, px, py, ly: py };
+  }).filter(Boolean).sort((a, b) => a.py - b.py);
+  if (!items.length) return [];
+  for (let i = 1; i < items.length; i++) items[i].ly = Math.max(items[i].ly, items[i - 1].ly + gap);
+  const over = items[items.length - 1].ly - (rect.y + rect.height);
+  if (over > 0) items.forEach(it => { it.ly -= over; });
+  for (let i = items.length - 2; i >= 0; i--) items[i].ly = Math.min(items[i].ly, items[i + 1].ly - gap);
+  return items.flatMap(({ ds, end, px, py, ly }) => [
+    {
+      type: 'polyline', silent: true, z: 1,
+      shape: { points: [[px + 5, py], [colX - 14, py], [colX - 4, ly]] },
+      style: { stroke: ds.borderColor, lineWidth: 1, lineDash: [2, 3], fill: 'none', opacity: 0.6 },
+    },
+    {
+      type: 'text', silent: true, x: colX, y: ly - 14,
+      style: {
+        text: `{n|${ds.short_label || ds.label}}\n{s|${userEndText(ds, end, f.fmtBatch, f.fmtUserTok)}}`,
+        rich: {
+          n: { fill: ds.borderColor, fontFamily: theme.fontFamily, fontSize: 11.5, fontWeight: 600, lineHeight: 15 },
+          s: { fill: theme.tc, fontFamily: theme.fontFamily, fontSize: 10.5, lineHeight: 13 },
+        },
+      },
+    },
+  ]);
+}
+
+// Users a line holds before per-user speed drops below `target`
+// (log-log interpolation between sampled points).
+function userAtTarget(ds, target, xMax) {
+  const pts = userPoints(ds).map(p => [Number(p.x), Number(p.y)]);
+  if (!pts.length || pts[0][1] < target) return { users: 0, limit: 'too slow with one user' };
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i][1] < target) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      const t = (Math.log(y0) - Math.log(target)) / (Math.log(y0) - Math.log(y1));
+      return { users: Math.exp(Math.log(x0) + t * (Math.log(x1) - Math.log(x0))), y: target, limit: 'speed' };
+    }
+  }
+  const end = userEnd(ds, xMax);
+  return { users: end.x, y: end.y, limit: end.kvLimited ? 'memory full' : 'end of axis' };
+}
+
+function renderUserControls(data) {
+  const root = document.getElementById('chartControls');
+  if (!root) return;
+  const seg = (value, label) =>
+    `<button type="button" data-uv-labels="${value}" aria-pressed="${userView.labels === value}">${label}</button>`;
+  root.innerHTML =
+    `<label>Labels <span class="seg-ctl" role="group" aria-label="Chart labels">${seg('chart', 'On chart')}${seg('table', 'Table')}</span></label>` +
+    `<label><button type="button" class="dc-chip uv" data-uv-target-on aria-pressed="${userView.targetOn}">Speed target</button>` +
+    (userView.targetOn ? ` <span class="u-input"><input type="number" min="1" step="5" data-uv-target value="${userView.target}" aria-label="Target tok/s per user"><span class="u-affix r">tok/s</span></span>` : '') +
+    `</label>`;
+  root.hidden = false;
+  root.onclick = e => {
+    const labels = e.target.closest('[data-uv-labels]');
+    if (labels) userView.labels = labels.dataset.uvLabels;
+    else if (e.target.closest('[data-uv-target-on]')) userView.targetOn = !userView.targetOn;
+    else return;
+    saveUserView();
+    renderChart(data);
+  };
+  root.onchange = e => {
+    if (!e.target.matches('[data-uv-target]')) return;
+    const v = Number(e.target.value);
+    if (!(v > 0)) return;
+    userView.target = v;
+    saveUserView();
+    renderChart(data);
+  };
+}
+
+function renderUserReadout(html) {
+  const root = document.getElementById('chartReadout');
+  if (!root) return;
+  root.innerHTML = html;
+  root.hidden = !html;
+}
+
+function bindUserReadoutHover(datasets) {
+  const root = document.getElementById('chartReadout');
+  root?.querySelectorAll('tr[data-ux]').forEach(tr => {
+    const name = datasets[Number(tr.dataset.ux)]?.label;
+    const on = () => chart?.dispatchAction({ type: 'highlight', seriesName: name });
+    const off = () => chart?.dispatchAction({ type: 'downplay', seriesName: name });
+    tr.addEventListener('mouseenter', on);
+    tr.addEventListener('mouseleave', off);
+  });
+}
+
+function renderUserChart(data, el, theme, datasets, f) {
+  if (data.mode === 'usercapacity') {
+    renderUserCapacityChart(data, theme, datasets, f);
+    return;
+  }
+  const { fmtBatch, fmtUserTok, narrowChart } = f;
+  const xMax = data.x_max;
+  const { labels, targetOn, target } = userView;
+  const sideLabels = labels === 'chart' && !narrowChart;
+  renderUserControls(data);
+  renderUserReadout('');
+  chartRerenderOnResize = sideLabels;
+
+  const axisFmt = v => Math.round(Number(v)).toLocaleString();
+  const yRange = userYRange(datasets);
+  const yMin = Math.min(yRange.min ?? Infinity, targetOn ? 2 ** Math.floor(Math.log2(target)) : Infinity);
+  const yMax = Math.max(yRange.max ?? 0, targetOn ? 2 ** Math.ceil(Math.log2(target)) : 0);
+  const hits = targetOn ? datasets.map((ds, i) => ({ ds, i, ...userAtTarget(ds, target, xMax) })) : [];
+
+  const targetSeries = targetOn ? [
+    {
+      type: 'line', data: [], silent: true, tooltip: { show: false },
+      markArea: {
+        silent: true,
+        itemStyle: { color: theme.dk ? 'rgba(255,255,255,.04)' : 'rgba(0,0,0,.04)' },
+        label: { show: true, position: 'insideBottomLeft', color: theme.tc, fontFamily: theme.fontFamily, fontSize: 10.5, formatter: 'slower than target' },
+        data: [[{ yAxis: yMin }, { yAxis: target }]],
+      },
+      markLine: {
+        silent: true, symbol: 'none',
+        lineStyle: { color: theme.tc, type: 'solid', width: 1 },
+        label: { position: 'insideEndTop', color: theme.text, fontFamily: theme.fontFamily, fontSize: 11, fontWeight: 600, formatter: `${fmtUserTok(target)} tok/s` },
+        data: [{ yAxis: target }],
+      },
+    },
+    {
+      type: 'scatter', z: 5, symbolSize: 9, silent: true, tooltip: { show: false },
+      labelLayout: { hideOverlap: true },
+      data: hits.filter(h => h.users >= 1).map(h => ({
+        value: [h.users, h.y],
+        itemStyle: { color: h.ds.borderColor, borderColor: theme.bg, borderWidth: 2 },
+        label: { show: true, position: 'bottom', distance: 4, color: h.ds.borderColor, fontFamily: theme.fontFamily, fontSize: 10.5, fontWeight: 600, formatter: String(fmtBatch(h.users)) },
+      })),
+    },
+  ] : [];
+
+  chart.setOption({
+    ...baseOption(theme, userAxisTooltip(theme, fmtBatch, fmtUserTok), 'axis'),
+    // Labels: a column right of the plot, a table below it, or (narrow
+    // screens, where the column would squeeze the plot) a legend.
+    grid: { top: narrowChart ? 58 : 34, right: sideLabels ? 236 : 18, bottom: 48, left: 22, containLabel: true },
+    legend: narrowChart && labels === 'chart' ? {
+      show: true, type: 'scroll', top: 0, left: 8, right: 8, icon: 'roundRect', itemWidth: 14, itemHeight: 5,
+      textStyle: { color: theme.tc, fontFamily: theme.fontFamily, fontSize: 11 },
+      formatter: name => (datasets.find(d => d.label === name)?.short_label) || name,
+    } : { show: false },
+    xAxis: axisCommon(theme, 'Concurrent users', v => fmtBatch(Number(v)), {
+      type: 'log', min: 1, max: xMax, nameGap: 30,
+    }),
+    yAxis: axisCommon(theme, 'Decode tok/s each user sees', axisFmt, {
+      type: 'log', logBase: 2,
+      min: Number.isFinite(yMin) ? yMin : undefined,
+      max: yMax > 0 ? yMax : undefined,
+      nameLocation: 'end',
+      nameGap: 12,
+      nameTextStyle: { color: theme.tc, fontFamily: theme.fontFamily, fontSize: 11.5, align: 'left' },
+    }),
+    series: [...datasets.map(ds => userSeries(ds, xMax)), ...targetSeries],
+  });
+  if (sideLabels) chart.setOption({ graphic: userLabelColumn(theme, datasets, xMax, 0, f) });
+  setChartCaption('Bar at a line end: the KV cache is full, so that is the most users the deployment holds at once.');
+
+  if (labels === 'table') {
+    const byIndex = new Map(hits.map(h => [h.i, h]));
+    const order = datasets.map((ds, i) => ({ ds, i, end: userEnd(ds, xMax) })).filter(r => r.end)
+      .sort((a, b) => b.end.x - a.end.x);
+    const targetHead = targetOn ? `<th>Users at ≥ ${fmtUserTok(target)} tok/s</th><th>Limited by</th>` : '';
+    const rows = order.map(({ ds, i, end }) => {
+      const alone = userPoints(ds)[0];
+      const h = byIndex.get(i);
+      const targetCells = h ? `<td>${h.users >= 1 ? fmtBatch(h.users) : '0'}</td><td>${userLimitText(h, target, fmtUserTok)}</td>` : '';
+      return `<tr data-ux="${i}"><td><i style="background:${ds.borderColor}"></i>${escapeTooltipHtml(ds.short_label || ds.label)}</td>` +
+        `<td>${escapeTooltipHtml(ds.hardware || '')}</td>` +
+        `<td>${fmtUserTok(Number(alone.y))}</td>` +
+        `<td>${fmtBatch(end.x)}</td><td>${fmtUserTok(end.y)}</td>` +
+        `<td>${Number(end.raw.total_tps).toLocaleString()}</td>` +
+        `<td>${end.kvLimited ? 'KV cache full' : 'end of axis'}</td>${targetCells}</tr>`;
+    }).join('');
+    renderUserReadout(`<table class="dc-read"><thead><tr><th>Model</th><th>Hardware</th><th>Alone tok/s</th><th>Most users</th><th>tok/s each there</th><th>Total tok/s there</th><th>Stops because</th>${targetHead}</tr></thead><tbody>${rows}</tbody></table>`);
+    bindUserReadoutHover(datasets);
+  } else if (targetOn) {
+    const rows = [...hits].sort((a, b) => b.users - a.users).map(h =>
+      `<tr data-ux="${h.i}"><td><i style="background:${h.ds.borderColor}"></i>${escapeTooltipHtml(h.ds.short_label || h.ds.label)}</td>` +
+      `<td>${h.users >= 1 ? fmtBatch(h.users) : '0'}</td>` +
+      `<td>${h.users >= 1 ? fmtUserTok(h.y) : '—'}</td>` +
+      `<td>${h.users >= 1 ? Math.round(h.users * h.y).toLocaleString() : '—'}</td>` +
+      `<td>${userLimitText(h, target, fmtUserTok)}</td></tr>`).join('');
+    renderUserReadout(`<table class="dc-read"><thead><tr><th>Model</th><th>Users at ≥ ${fmtUserTok(target)} tok/s</th><th>tok/s each</th><th>Total tok/s</th><th>Limited by</th></tr></thead><tbody>${rows}</tbody></table>`);
+    bindUserReadoutHover(datasets);
+  }
+}
+
+function userLimitText(h, target, fmtUserTok) {
+  return h.limit === 'speed' ? `drops below ${fmtUserTok(target)} tok/s` : h.limit;
+}
+
+// One strip per model from 1 user to the most it holds; each segment's
+// opacity shows the per-user speed over that stretch of load.
+function renderUserCapacityChart(data, theme, datasets, f) {
+  const { fmtBatch, fmtUserTok, narrowChart } = f;
+  const xMax = data.x_max;
+  const yRange = userYRange(datasets);
+  const order = datasets.map(ds => ({ ds, end: userEnd(ds, xMax) })).filter(r => r.end)
+    .sort((a, b) => b.end.x - a.end.x);
+  const cats = order.map(r => r.ds.short_label || r.ds.label);
+  const lo = Math.log(yRange.min || 1), hi = Math.log(yRange.max || 2);
+  const alpha = y => 0.14 + 0.86 * Math.min(1, Math.max(0, (Math.log(y) - lo) / (hi - lo || 1)));
+  const segData = (ds, c) => {
+    const pts = userPoints(ds);
+    return pts.map((p, k) => ({
+      value: [k ? Number(pts[k - 1].x) : Number(p.x), Number(p.x), c, Number(p.y)],
+      raw: p, hardware: ds.hardware || '', specDisclosure: ds.spec_disclosure || '', lineColor: ds.borderColor,
+      itemStyle: { color: echarts.color.modifyAlpha(ds.borderColor, alpha(Number(p.y))) },
+    })).filter(d => d.value[1] > d.value[0]);
+  };
+  chart.setOption({
+    ...baseOption(theme, p => p.data?.raw
+      ? axisHeader(theme, 'Concurrent users', fmtBatch(Number(p.data.raw.x))) + userTooltipRow(p, theme, fmtUserTok)
+      : '', 'item'),
+    grid: { top: 18, right: narrowChart ? 18 : 190, bottom: 48, left: 22, containLabel: true },
+    xAxis: axisCommon(theme, 'Concurrent users', v => fmtBatch(Number(v)), {
+      type: 'log', min: 1, max: xMax, nameGap: 30,
+    }),
+    yAxis: {
+      type: 'category', data: cats, inverse: true,
+      axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
+      axisLabel: { color: theme.text, fontFamily: theme.fontFamily, fontSize: 11 },
+    },
+    series: [
+      ...order.map(({ ds }, c) => ({
+        name: ds.label, type: 'custom',
+        renderItem: (params, api) => {
+          const a = api.coord([api.value(0), api.value(2)]);
+          const b = api.coord([api.value(1), api.value(2)]);
+          const h = Math.min(22, api.size([0, 1])[1] * 0.6);
+          return { type: 'rect', shape: { x: a[0], y: a[1] - h / 2, width: Math.max(1, b[0] - a[0] + 0.5), height: h }, style: { fill: api.visual('color') } };
+        },
+        encode: { x: [0, 1], y: 2 },
+        data: segData(ds, c),
+      })),
+      {
+        type: 'scatter', silent: true, tooltip: { show: false }, z: 4,
+        data: order.flatMap(({ ds, end }, c) => {
+          const first = userPoints(ds)[0];
+          return [
+            {
+              value: [end.x, c], symbol: end.kvLimited ? 'rect' : 'none', symbolSize: [3, 26],
+              itemStyle: { color: theme.text },
+              label: {
+                show: !narrowChart, position: 'right', distance: 8,
+                formatter: `{b|${fmtBatch(end.x)} users} × ${fmtUserTok(end.y)} tok/s`,
+                color: theme.tc, fontFamily: theme.fontFamily, fontSize: 10.5,
+                rich: { b: { color: theme.text, fontWeight: 600, fontFamily: theme.fontFamily, fontSize: 10.5 } },
+              },
+            },
+            {
+              value: [Number(first.x), c], symbol: 'circle', symbolSize: 0,
+              label: { show: true, position: 'right', distance: 4, formatter: `${fmtUserTok(Number(first.y))} alone`, color: theme.text, fontFamily: theme.fontFamily, fontSize: 10, fontWeight: 600 },
+            },
+          ];
+        }),
+      },
+    ],
+  });
+  setChartCaption('Each strip runs from 1 user to the most the KV cache holds (bar). Darker means faster per user. Hover a stretch for its numbers.');
+}

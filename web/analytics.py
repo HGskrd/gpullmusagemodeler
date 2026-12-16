@@ -1,20 +1,8 @@
-"""Visitor analytics: request context, slim event recording, admin payload.
-
-What is stored, per visitor: a first-touch row (Cloudflare country/region/
-city/timezone headers, referrer *host*, UTM tags, entry path, device class
-from the User-Agent, first Accept-Language tag, and an internal flag for the
-admin's own browser). Per action: a small event with the whitelisted form
-fields and a compact summary of the affected planner panel (GPU pools, model
-assignments, whether each fits). No IP address or full URL is stored; agent
-API callers without a cookie are grouped by a daily-rotating salted hash.
-
-Tracking never breaks a request: storage errors are logged and swallowed.
-"""
+"""Web analytics."""
 
 from __future__ import annotations
 
 import hashlib
-import re
 import threading
 import time
 from collections import OrderedDict
@@ -25,178 +13,26 @@ from urllib.parse import urlsplit
 from flask import current_app, g, request, session
 
 from data import GPUS, MODELS
-from placement import _assignment_memories
-from state import PlannerState
+from domain.configuration import PlannerState
+from engine.placement.resolution import evaluate_deployment
+from infrastructure.audience import catalog_payload, channel_for, classify_user_agent
+from infrastructure.audience import gpu_class as gpu_class
+from infrastructure.audience import model_kind as model_kind
+from infrastructure.events import (
+    _ALWAYS_REPORT_FIT,
+    _FIT_SENSITIVE,
+    _VIEW_ONLY,
+    _api_gpu_count,
+    _final,
+    _fit_result,
+    _normalize,
+)
 from web.config import ADMIN_SESSION_KEY
 from web.middleware import _tab_id, _visitor_id
 
 SESSION_GAP_MS = 30 * 60 * 1000
 _TOUCH_INTERVAL_MS = 10 * 60 * 1000
 _CACHE_LIMIT = 50_000
-
-# ---------------------------------------------------------------------------
-# User-Agent classification
-# ---------------------------------------------------------------------------
-
-# User-triggered AI fetchers and scripts: counted, as "agent" visitors.
-_AGENT_PATTERNS = (
-    ("Claude-User", re.compile(r"Claude-User", re.I)),
-    ("ChatGPT-User", re.compile(r"ChatGPT-User", re.I)),
-    ("Perplexity-User", re.compile(r"Perplexity-User", re.I)),
-    ("MistralAI-User", re.compile(r"MistralAI-User", re.I)),
-    ("Gemini", re.compile(r"Google-Gemini|Gemini-User", re.I)),
-    ("python-httpx", re.compile(r"python-httpx", re.I)),
-    ("python-requests", re.compile(r"python-requests", re.I)),
-    ("aiohttp", re.compile(r"aiohttp", re.I)),
-    ("curl", re.compile(r"^curl/", re.I)),
-    ("node", re.compile(r"node-fetch|undici|axios|node\.js", re.I)),
-    ("Go", re.compile(r"Go-http-client", re.I)),
-)
-# Indexers and link-preview crawlers: not people, not tracked at all.
-_CRAWLER_RE = re.compile(
-    r"bot\b|bot/|crawler|spider|crawl|slurp|facebookexternalhit|embedly|preview|"
-    r"headless|lighthouse|pingdom|uptime|monitor|scrapy|httrack|wget",
-    re.I,
-)
-
-
-def classify_user_agent(ua: str) -> dict:
-    ua = ua or ""
-    for name, pattern in _AGENT_PATTERNS:
-        if pattern.search(ua):
-            return {"device": "agent", "os": None, "agent": name, "crawler": False}
-    if not ua or _CRAWLER_RE.search(ua):
-        return {"device": "bot", "os": None, "agent": None, "crawler": True}
-    if re.search(r"iPad|Tablet|Android(?!.*Mobile)", ua):
-        device = "tablet"
-    elif re.search(r"Mobi|iPhone|iPod|Android.*Mobile", ua):
-        device = "mobile"
-    else:
-        device = "desktop"
-    if re.search(r"iPhone|iPad|iPod", ua):
-        os_name = "iOS"
-    elif "Android" in ua:
-        os_name = "Android"
-    elif "Windows" in ua:
-        os_name = "Windows"
-    elif "Mac OS X" in ua or "Macintosh" in ua:
-        os_name = "macOS"
-    elif "CrOS" in ua:
-        os_name = "ChromeOS"
-    elif "Linux" in ua:
-        os_name = "Linux"
-    else:
-        os_name = None
-    return {"device": device, "os": os_name, "agent": None, "crawler": False}
-
-
-# ---------------------------------------------------------------------------
-# Referrer channels (computed at read time so the rules can evolve)
-# ---------------------------------------------------------------------------
-
-_CHANNEL_RULES = (
-    (
-        "AI assistant",
-        re.compile(
-            r"(^|\.)(chatgpt\.com|openai\.com|claude\.ai|perplexity\.ai|gemini\.google\.com|copilot\.microsoft\.com|chat\.mistral\.ai|kagi\.com/assistant|phind\.com|you\.com)$"
-        ),
-    ),
-    (
-        "Search",
-        re.compile(
-            r"(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|yahoo\.[a-z.]+|baidu\.com|yandex\.[a-z.]+|ecosia\.org|search\.brave\.com|kagi\.com|startpage\.com|naver\.com)$"
-        ),
-    ),
-    ("Hacker News", re.compile(r"(^|\.)news\.ycombinator\.com$")),
-    ("Reddit", re.compile(r"(^|\.)(reddit\.com|redd\.it)$")),
-    ("X / Twitter", re.compile(r"(^|\.)(x\.com|twitter\.com|t\.co)$")),
-    ("LinkedIn", re.compile(r"(^|\.)(linkedin\.com|lnkd\.in)$")),
-    ("GitHub", re.compile(r"(^|\.)github\.(com|io)$")),
-    ("Hugging Face", re.compile(r"(^|\.)huggingface\.co$")),
-    ("Bluesky / Mastodon", re.compile(r"(^|\.)(bsky\.app|mastodon\.[a-z.]+|fosstodon\.org)$")),
-    ("Discord / Slack", re.compile(r"(^|\.)(discord\.com|discordapp\.com|slack\.com)$")),
-    ("YouTube", re.compile(r"(^|\.)(youtube\.com|youtu\.be)$")),
-)
-_UTM_CHANNELS = {
-    "linkedin": "LinkedIn",
-    "twitter": "X / Twitter",
-    "x": "X / Twitter",
-    "reddit": "Reddit",
-    "hn": "Hacker News",
-    "hackernews": "Hacker News",
-    "github": "GitHub",
-    "newsletter": "Newsletter",
-    "email": "Newsletter",
-    "chatgpt.com": "AI assistant",
-    "perplexity": "AI assistant",
-}
-
-
-def channel_for(visitor: dict) -> str:
-    if visitor.get("device") == "agent":
-        return "Agent / API"
-    utm = (visitor.get("utm_source") or "").lower()
-    if utm in _UTM_CHANNELS:
-        return _UTM_CHANNELS[utm]
-    host = (visitor.get("referrer_host") or "").lower()
-    if not host:
-        return "Campaign" if utm else "Direct"
-    for label, pattern in _CHANNEL_RULES:
-        if pattern.search(host):
-            return label
-    return "Other sites"
-
-
-# ---------------------------------------------------------------------------
-# Catalog classification used by the admin pages
-# ---------------------------------------------------------------------------
-
-
-def gpu_class(key: str) -> str:
-    gpu = GPUS[key]
-    name = gpu.name
-    if key.startswith("MAC_") or re.search(r"DGX Spark|Ryzen AI Max|Jetson", name):
-        return "unified"
-    if re.search(r"GeForce|Radeon RX|Laptop", name):
-        return "consumer"
-    if re.search(
-        r"RTX PRO|RTX A\d|RTX 6000 Ada|Radeon PRO|Radeon AI PRO|Arc Pro|DGX Station|Blackhole p1",
-        name,
-    ):
-        return "workstation"
-    return "datacenter"
-
-
-def model_kind(model) -> str:
-    if getattr(model, "is_asr_model", False):
-        return "asr"
-    if getattr(model, "is_embedding_model", False):
-        return "emb"
-    if getattr(model, "is_decision_model", False):
-        return "decision"
-    return "llm"
-
-
-def catalog_payload() -> dict:
-    return {
-        "gpus": {
-            key: {
-                "name": gpu.name,
-                "cls": gpu_class(key),
-                "vram": round(gpu.mem / 1e9),
-                "vendor": gpu.vendor,
-            }
-            for key, gpu in GPUS.items()
-        },
-        "models": {
-            key: {
-                "name": model.name,
-                "kind": model_kind(model),
-                "b": round(model.total_params / 1e9, 2),
-            }
-            for key, model in MODELS.items()
-        },
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -388,8 +224,7 @@ def plan_summary(state: Optional[PlannerState]) -> Optional[dict]:
             if pool is None or am.gpu_count <= 0:
                 fits = False
             else:
-                _, decode = _assignment_memories(state, am, pool.gpu)
-                fits = decode is not None
+                fits = evaluate_deployment(state, am, pool.gpu).physical_issue is None
         except Exception:  # noqa: BLE001 - a summary must not fail the request
             fits = None
         models.append([am.uid, am.model_key, am.prec, am.gpu_uid, am.gpu_count, fits, need_gb])
@@ -463,17 +298,6 @@ def record_event(
         current_app.logger.warning("Visitor analytics event failed", exc_info=True)
 
 
-def _api_gpu_count(value: object) -> int | None:
-    """Keep positive whole counts; rejected input and legacy markup are unknown."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int) and value > 0:
-        return value
-    if isinstance(value, float) and value > 0 and value.is_integer():
-        return int(value)
-    return None
-
-
 def record_api_call(response) -> None:
     """Log one agent-API request: endpoint, status, and the scenario it asked about.
 
@@ -530,310 +354,6 @@ def record_api_call(response) -> None:
         )
     except Exception:  # noqa: BLE001
         current_app.logger.warning("Visitor analytics API log failed", exc_info=True)
-
-
-# ---------------------------------------------------------------------------
-# Admin payload: visitors -> sessions -> normalized events
-# ---------------------------------------------------------------------------
-
-
-def _plan_maps(plan: Optional[dict]):
-    if not plan:
-        return {}, {}
-    gpus = {
-        row[0]: {"key": row[1], "qty": row[2], "cost": row[3] if len(row) > 3 else 0}
-        for row in plan.get("g", [])
-    }
-    models = {
-        row[0]: {
-            "key": row[1],
-            "prec": row[2],
-            "gpu_uid": row[3],
-            "count": row[4],
-            "fits": row[5],
-            "need_gb": row[6],
-        }
-        for row in plan.get("m", [])
-    }
-    return gpus, models
-
-
-def _int(value, default=None):
-    try:
-        return int(str(value))
-    except (TypeError, ValueError):
-        return default
-
-
-def _fit_result(plan: Optional[dict]) -> Optional[dict]:
-    gpus, models = _plan_maps(plan)
-    if not models:
-        return None
-    failing = [m for m in models.values() if m["fits"] is False]
-    if failing:
-        first = failing[0]
-        pool = gpus.get(first["gpu_uid"])
-        vram = 0.0
-        if pool and pool["key"] in GPUS:
-            vram = GPUS[pool["key"]].mem / 1e9 * max(0, first["count"] or 0)
-        return {
-            "fits": False,
-            "model": first["key"],
-            "prec": first["prec"],
-            "gpu": pool["key"] if pool else None,
-            "qty": first["count"],
-            "need_gb": first["need_gb"],
-            "vram_gb": round(vram),
-        }
-    if any(m["fits"] is not True for m in models.values()):
-        return {"fits": None, "need_gb": None, "vram_gb": None}
-    need = sum(m["need_gb"] or 0 for m in models.values())
-    vram = sum(GPUS[p["key"]].mem / 1e9 * p["qty"] for p in gpus.values() if p["key"] in GPUS)
-    return {"fits": True, "need_gb": round(need), "vram_gb": round(vram)}
-
-
-_FIT_SENSITIVE = {
-    "gpu_add",
-    "gpu_qty",
-    "gpu_remove",
-    "model_add",
-    "model_add_many",
-    "model_auto",
-    "model_remove",
-    "model_prec",
-    "model_count",
-    "model_gpu_pool",
-    "model_strat",
-    "model_spec",
-    "settings_mu",
-    "settings_non_kv",
-    "scenario_import",
-}
-_ALWAYS_REPORT_FIT = {"model_add", "model_add_many", "model_auto", "model_prec", "model_count"}
-
-# Events that carry a plan snapshot without the visitor having changed it.
-_VIEW_ONLY = {
-    "open",
-    "econ_view",
-    "use_cases_view",
-    "explainer_view",
-    "export_report",
-    "scenario_export",
-    "use_case_export",
-}
-
-_PASSTHROUGH = {
-    "session_reset",
-    "compare_duplicate",
-    "compare_close",
-    "scenario_import",
-    "export_report",
-    "scenario_export",
-    "use_case_export",
-    "use_cases_view",
-    "explainer_view",
-}
-
-
-def _normalize(raw_type: str, detail: dict, prev: dict) -> list[dict]:
-    """Translate one stored event into display events, using the previous plan per panel."""
-    panel = detail.get("p", "A")
-    form = detail.get("f", {})
-    extra = detail.get("x", {})
-    plan = detail.get("plan")
-    prev_plan = prev.get(panel)
-    prev_gpus, prev_models = _plan_maps(prev_plan)
-    gpus, models = _plan_maps(plan)
-    out: list[dict] = []
-
-    def model_from_uid(uid):
-        uid = _int(uid)
-        return models.get(uid) or prev_models.get(uid)
-
-    if raw_type == "open":
-        out.append({"type": "open", "path": extra.get("path", "/")})
-    elif raw_type == "gpu_add":
-        key = form.get("gpu_type")
-        qty = next((p["qty"] for p in gpus.values() if p["key"] == key), _int(form.get("count"), 8))
-        out.append(
-            {
-                "type": "compare_gpu" if panel == "B" else "gpu_add",
-                "gpu": key,
-                "qty": qty,
-                "side": panel,
-            }
-        )
-    elif raw_type in ("gpu_qty", "gpu_remove", "gpu_cost"):
-        uid = _int(form.get("uid"))
-        pool = gpus.get(uid) or prev_gpus.get(uid)
-        if pool:
-            if raw_type == "gpu_qty":
-                out.append(
-                    {
-                        "type": "compare_gpu" if panel == "B" else "gpu_qty",
-                        "gpu": pool["key"],
-                        "qty": pool["qty"],
-                        "side": panel,
-                    }
-                )
-            elif raw_type == "gpu_remove":
-                out.append({"type": "gpu_remove", "gpu": pool["key"]})
-            else:
-                out.append({"type": "gpu_cost", "gpu": pool["key"], "usd_hr": pool["cost"]})
-    elif raw_type in ("model_add", "model_add_many", "model_auto"):
-        added = (
-            [m for uid, m in models.items() if uid not in prev_models]
-            if prev_plan
-            else list(models.values())
-        )
-        if raw_type == "model_add" and form.get("model_key"):
-            added = [m for m in added if m["key"] == form["model_key"]] or added
-        for m in added:
-            out.append(
-                {
-                    "type": "model_add",
-                    "model": m["key"],
-                    "prec": m["prec"],
-                    "auto": raw_type == "model_auto",
-                    "side": panel,
-                }
-            )
-    elif raw_type == "model_add_rejected":
-        error = extra.get("error", "")
-        if "does not fit" in error:
-            reason = "fits_nowhere"
-        elif "Add a GPU pool" in error:
-            reason = "no_gpu"
-        else:
-            reason = "invalid"
-        out.append(
-            {
-                "type": "model_rejected",
-                "model": extra.get("model") or form.get("model_key"),
-                "error": error,
-                "reason": reason,
-            }
-        )
-    elif raw_type == "model_remove":
-        m = prev_models.get(_int(form.get("uid")))
-        if m:
-            out.append({"type": "model_remove", "model": m["key"]})
-    elif raw_type == "model_prec":
-        m = model_from_uid(form.get("uid"))
-        if m:
-            out.append({"type": "model_prec", "model": m["key"], "prec": m["prec"]})
-    elif raw_type == "model_count":
-        m = model_from_uid(form.get("uid"))
-        if m:
-            out.append({"type": "model_count", "model": m["key"], "count": m["count"]})
-    elif raw_type in (
-        "model_gpu_pool",
-        "model_strat",
-        "model_spec",
-        "model_auto_exclude",
-        "model_auto_reallow",
-    ):
-        m = model_from_uid(form.get("uid"))
-        what = {
-            "model_gpu_pool": "moved to another GPU pool",
-            "model_strat": f"TP/PP/DP {form.get('tp', '?')}/{form.get('pp', '1')}/{form.get('dp', '?')}",
-            "model_spec": f"speculative decoding: {form.get('method', 'off')}",
-            "model_auto_exclude": "excluded from auto-pick",
-            "model_auto_reallow": "re-allowed in auto-pick",
-        }[raw_type]
-        out.append(
-            {"type": "model_tune", "model": (m or {}).get("key") or form.get("key"), "what": what}
-        )
-    elif raw_type == "mode":
-        out.append({"type": "mode", "mode": form.get("mode") or (plan or {}).get("mode")})
-    elif raw_type in ("dist_preset", "dist_slide", "task_preset", "task_length"):
-        out.append(
-            {
-                "type": "workload",
-                "what": raw_type.replace("_", " "),
-                "detail": form.get("preset") or form.get("key") or form.get("kind") or "",
-            }
-        )
-    elif raw_type.startswith("settings_"):
-        out.append(
-            {
-                "type": "settings",
-                "what": raw_type[len("settings_") :],
-                "key": form.get("key", ""),
-                "value": form.get("value", ""),
-            }
-        )
-    elif raw_type.startswith("projection_"):
-        out.append(
-            {
-                "type": "projection",
-                "what": raw_type[len("projection_") :],
-                "key": form.get("key", ""),
-            }
-        )
-    elif raw_type in ("project_add", "project_add_all"):
-        out.append(
-            {
-                "type": "use_case_add",
-                "use_case": form.get("preset")
-                or ("all presets" if raw_type == "project_add_all" else "custom"),
-            }
-        )
-    elif raw_type.startswith("project_") or raw_type.startswith("use_case_def"):
-        out.append({"type": "use_case_edit", "what": raw_type, "field": form.get("field", "")})
-    elif raw_type == "econ_view":
-        out.append({"type": "econ_view", "page": extra.get("page", "")})
-    elif raw_type == "api_call":
-        call = {
-            "type": "api_call",
-            "endpoint": extra.get("endpoint", ""),
-            "status": extra.get("status", 200),
-        }
-        if extra.get("gpus"):
-            call["gpu"], call["qty"] = extra["gpus"][0][0], extra["gpus"][0][1]
-            # Previously stored events may predate the capture boundary.
-            call["qty"] = _api_gpu_count(call["qty"])
-        if extra.get("models"):
-            call["model"], call["prec"] = extra["models"][0][0], extra["models"][0][1]
-        if "fits" in extra:
-            call["fits"] = extra["fits"]
-        if extra.get("unknown"):
-            call["unknown"] = extra["unknown"]
-        if extra.get("error"):
-            call["error"] = extra["error"]
-        out.append(call)
-    elif raw_type in _PASSTHROUGH:
-        out.append({"type": raw_type})
-    else:
-        out.append({"type": "other", "what": raw_type})
-
-    if plan is not None:
-        prev[panel] = plan
-    return out
-
-
-def _final(plan: Optional[dict]) -> Optional[dict]:
-    if plan is None:
-        return None
-    gpus, models = _plan_maps(plan)
-    fit = None
-    if models:
-        values = [m["fits"] for m in models.values()]
-        fit = False if False in values else (True if all(v is True for v in values) else None)
-    return {
-        "gpus": [{"key": p["key"], "qty": p["qty"]} for p in gpus.values()],
-        "models": [
-            {
-                "key": m["key"],
-                "prec": m["prec"],
-                "fits": m["fits"],
-                "gpu": gpus[m["gpu_uid"]]["key"] if m["gpu_uid"] in gpus else None,
-                "qty": m["count"],
-            }
-            for m in models.values()
-        ],
-        "fit": fit,
-    }
 
 
 def build_admin_payload(store, *, days: int) -> dict:

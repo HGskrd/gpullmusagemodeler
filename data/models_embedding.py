@@ -6,11 +6,13 @@ from .embedding_support import (
     _pplx_embed_model,
 )
 from .model_class import (
-    MODEL_QUANTIZATION_PROFILES,
     EmbeddingProfile,
     Model,
     _artifact_profile,
 )
+from .specs import QuantizationProfile
+
+CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
 
 EMBEDDING_MODELS: dict[str, Model] = {
     "meta-encoder-v1": Model(
@@ -436,7 +438,7 @@ EMBEDDING_MODELS: dict[str, Model] = {
 
 
 # Hub/index metadata excludes this separately loaded 6656 × 6656 BF16 head.
-MODEL_QUANTIZATION_PROFILES.update(
+CHECKPOINTS.update(
     [
         _artifact_profile(
             model_key="meta-encoder-v1",

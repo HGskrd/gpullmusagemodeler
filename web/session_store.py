@@ -18,19 +18,17 @@ import time
 import weakref
 from typing import Optional
 
-from data import normalize_precision
-from state import (
-    CORPO_CLOUD_DEFAULT,
+from data import CORPO_CLOUD_DEFAULT, normalize_precision
+from domain.configuration import PlannerState, normalize_embedding_doc_distribution
+from domain.projects import normalize_projects
+from domain.settings import (
     DEFAULT_AUTO_MODEL_STRATEGY,
-    PlannerState,
-    create_default_scenario,
     normalize_auto_strategy,
     normalize_corpo_cloud,
     normalize_day_shape,
-    normalize_embedding_doc_distribution,
     normalize_plot_mode,
-    normalize_projects,
 )
+from planner_service import create_default_scenario
 
 
 def _env_nonnegative_int(name: str, default: int) -> int:

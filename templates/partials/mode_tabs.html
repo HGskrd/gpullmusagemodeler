@@ -1,5 +1,5 @@
 {% for k, label in VISIBLE_PLOT_MODES %}
-<button data-mode="{{ k }}"
+<button data-mode="{{ k }}" data-variant="{{ mode_panel_variant(k) }}"
         type="button" aria-pressed="{{ 'true' if A.mode == k else 'false' }}"
         class="{{ 'on' if A.mode == k else '' }}">{{ label }}</button>
 {% endfor %}

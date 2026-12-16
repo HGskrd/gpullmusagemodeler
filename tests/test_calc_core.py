@@ -175,9 +175,9 @@ class CoreCapacityMathTests(unittest.TestCase):
         recurrent = per_replica_recurrent_state_bytes(model, "bf16", 1, 1)
 
         with (
-            patch("calc.SPEC_DRAFT_LAUNCH_OVERHEAD_S", 0.0),
-            patch("calc.SPEC_SCHEDULER_OVERHEAD_S", 0.0),
-            patch("calc.SPEC_REJECTION_SYNC_OVERHEAD_S", 0.0),
+            patch("engine.inference.decode.SPEC_DRAFT_LAUNCH_OVERHEAD_S", 0.0),
+            patch("engine.inference.decode.SPEC_SCHEDULER_OVERHEAD_S", 0.0),
+            patch("engine.inference.decode.SPEC_REJECTION_SYNC_OVERHEAD_S", 0.0),
         ):
             cycle = _decode_step_time(model, 1, 1, 1, gpu, "bf16", 100, eff, spec=spec)
 
@@ -1349,9 +1349,9 @@ class SpeculativeDecodingMathTests(unittest.TestCase):
         args = (model, 1, 1, 1, GPUS["H100"], "bf16", 1024, self.eff)
         charged = _decode_step_time(*args, spec=runtime)
         with (
-            patch("calc.SPEC_DRAFT_LAUNCH_OVERHEAD_S", 0.0),
-            patch("calc.SPEC_SCHEDULER_OVERHEAD_S", 0.0),
-            patch("calc.SPEC_REJECTION_SYNC_OVERHEAD_S", 0.0),
+            patch("engine.inference.decode.SPEC_DRAFT_LAUNCH_OVERHEAD_S", 0.0),
+            patch("engine.inference.decode.SPEC_SCHEDULER_OVERHEAD_S", 0.0),
+            patch("engine.inference.decode.SPEC_REJECTION_SYNC_OVERHEAD_S", 0.0),
         ):
             without_fixed_cost = _decode_step_time(*args, spec=runtime)
 

@@ -2,12 +2,14 @@
 
 from .model_class import (
     DECISION_PROFILES,
-    MODEL_QUANTIZATION_PROFILES,
     DecisionProfile,
     Model,
     _artifact_profile,
 )
 from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES
+from .specs import QuantizationProfile
+
+CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
 
 LFM3_CAPTURED_AT = "2026-10-27"
 LFM3_CODEC_PARAMS = 73_559_090
@@ -46,7 +48,7 @@ def _lfm3_model(
             "bidirectional attention; question-set sharing and multimodal latency unmodeled.",
             causal_attention=False,
         )
-    MODEL_QUANTIZATION_PROFILES.update(
+    CHECKPOINTS.update(
         [
             _artifact_profile(
                 model_key=key,
@@ -187,7 +189,7 @@ for _precision, _repo, _revision, _bytes, _quantized_params, _counts, _group in 
     ),
 ):
     _share = _quantized_params / 1_728_801_536
-    MODEL_QUANTIZATION_PROFILES.update(
+    CHECKPOINTS.update(
         [
             _artifact_profile(
                 model_key="lfm3-1.7b",

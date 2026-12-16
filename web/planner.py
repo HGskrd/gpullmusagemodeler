@@ -13,79 +13,68 @@ from flask import (
     request,
 )
 
-from calc import (
-    avg_dist,
-    resolve_spec_runtime,
-    valid_strategies,
+from application.mutations import (
+    add_all_projects,
+    apply_and_retune,
+    apply_task_length,
+    apply_task_preset,
+    change_project,
+    set_setting,
 )
+from application.strategies import set_model_strat
 from data import (
-    EMBEDDING_DOC_BUCKETS,
-    EMBEDDING_DOC_PRESETS,
     MODELS,
     PRECISIONS,
-    TASK_PRESETS,
-    aa_intelligence_to_quality,
 )
 from data.elo import calibration
 from data.hardware_picker import purchasable_gpu_keys
-from placement import (
-    auto_select_models,
-    retune_models,
+from domain.bounds import (
+    EFFICIENCY_SETTING_BOUNDS,
+    INTEGER_SETTING_BOUNDS,
 )
+from domain.demand import (
+    TECH_SAVVINESS_MULTIPLIERS,
+    set_company_size,
+    set_tech_savviness,
+)
+from domain.hardware import (
+    add_gpu,
+    auto_exclude_model,
+    auto_reallow_model,
+    remove_gpu,
+    remove_model,
+    set_gpu_cost,
+    set_gpu_machines,
+)
+from domain.projects import (
+    add_project,
+    remove_project,
+    set_project_day_shape,
+    set_project_scale_locked,
+)
+from domain.settings import normalize_auto_strategy, normalize_plot_mode
+from domain.workloads import set_dist_preset, set_dist_value
+from engine.placement.selection import auto_select_models
 from planner_service import (
     add_model,
     add_models,
     apply_gpu_expansion,
     apply_model_swap,
+    change_artifact,
     change_gpu_qty,
+    change_spec_method,
     create_default_scenario,
-    set_model_artifact,
     set_model_gpu_count,
     set_model_gpu_pool,
     set_model_prec,
-    set_model_spec,
 )
 from presentation.placement_view import machine_options
 from scenarios import (
     replace_project_set,
     serialize_project_set,
 )
-from state import (
-    TECH_SAVVINESS_MULTIPLIERS,
-    add_gpu,
-    add_project,
-    auto_exclude_model,
-    auto_reallow_model,
-    get_use_case_defs,
-    normalize_auto_strategy,
-    normalize_plot_mode,
-    project_demand_multiplier,
-    remove_gpu,
-    remove_model,
-    remove_project,
-    set_company_size,
-    set_dist_preset,
-    set_dist_value,
-    set_gpu_cost,
-    set_gpu_machines,
-    set_model_strat,
-    set_project_batch_eligible,
-    set_project_capability,
-    set_project_day_shape,
-    set_project_dist_preset,
-    set_project_field,
-    set_project_kind,
-    set_project_name,
-    set_project_scale_locked,
-    set_project_scale_value,
-    set_tech_savviness,
-)
 from web.analytics import record_event
 from web.api import get_cached_chart_json
-from web.config import (
-    EFFICIENCY_SETTING_BOUNDS,
-    INTEGER_SETTING_BOUNDS,
-)
 from web.helpers import (
     _bounded_int,
     _event_htmx_response,
@@ -221,9 +210,7 @@ def gpu_machines(s):
         lo=0.0,
         hi=3200.0,
     )
-    set_gpu_machines(s, uid, per_machine, network)
-    # A new machine shape changes which layouts stay inside one machine.
-    retune_models(s, preserve_existing=False)
+    apply_and_retune(s, set_gpu_machines, uid, per_machine, network)
     return _tracked_htmx_response("gpu_machines", s)
 
 
@@ -351,30 +338,7 @@ def model_prec(s):
 @with_planner_state
 def model_artifact(s):
     uid = _form_int("uid")
-    assignment = s.find_model(uid)
-    if assignment is None:
-        raise ValueError("Model assignment not found.")
-    set_model_artifact(
-        s,
-        uid,
-        request.form.get("artifact_id", ""),
-        request.form.get(
-            "execution_backend",
-            "auto" if assignment.execution_backend == "legacy" else assignment.execution_backend,
-        ),
-        request.form.get(
-            "kv_precision",
-            "auto" if assignment.kv_precision == "legacy" else assignment.kv_precision,
-        ),
-        request.form.get(
-            "recurrent_precision",
-            "auto"
-            if assignment.recurrent_precision == "legacy"
-            else assignment.recurrent_precision,
-        ),
-        request.form.get("serving_runtime", assignment.serving_runtime),
-        request.form.get("runtime_version", assignment.runtime_version),
-    )
+    change_artifact(s, uid, request.form)
     return _htmx_response(s)
 
 
@@ -387,33 +351,9 @@ def model_spec(s):
         spec_k = _form_int("spec_k", 0)
     except (TypeError, ValueError):
         spec_k = 0
-    am = s.find_model(uid)
-    if am is not None and method != "off" and spec_k > 0:
-        model = MODELS.get(am.model_key)
-        profile = (
-            next(
-                (p for p in getattr(model, "available_spec_profiles", ()) if p.method == method),
-                None,
-            )
-            if model is not None
-            else None
-        )
-        supported_ks = tuple(getattr(profile, "supported_ks", ()) or ())
-        if supported_ks and spec_k not in supported_ks:
-            if method != am.spec_method:
-                # The method selector submits the old method's k alongside
-                # the new profile. Start the new profile in Auto instead of
-                # rejecting an otherwise valid method change.
-                spec_k = 0
-            else:
-                return jsonify(
-                    {
-                        "error": f"k={spec_k} is unsupported for {profile.label}; choose one of {supported_ks} or Auto"
-                    }
-                ), 400
-    set_model_spec(s, uid, method, spec_k)
+    fell_back = change_spec_method(s, uid, method, spec_k)
     response = _event_htmx_response("model_spec", s)
-    if am and method != "off" and am.spec_method == "off":
+    if fell_back:
         response.headers["HX-Trigger"] = json.dumps(
             {
                 "refreshChart": {},
@@ -455,14 +395,8 @@ def model_strat(s):
     if gp is None:
         return jsonify({"error": "GPU not found"}), 404
 
-    model = am.model
-    spec = resolve_spec_runtime(model, am.spec_method, am.spec_k, s.spec_acceptance, am.prec)
-    valid = valid_strategies(model, am.gpu_count, gp.gpu, s.mu, s.profiled_non_kv_gb, am.prec, spec)
-    strategy = (tp, pp, dp)
-    if strategy not in valid:
-        return jsonify({"error": "Invalid strategy for this model/GPU combination"}), 400
-
-    set_model_strat(s, uid, tp, pp, dp, phase)
+    if not set_model_strat(s, uid, tp, pp, dp, phase):
+        raise ValueError("Invalid strategy for this model/GPU combination")
     return _event_htmx_response("model_strat", s)
 
 
@@ -478,10 +412,9 @@ def model_gpu_pool(s):
 @planner_bp.route("/dist/preset", methods=["POST"])
 @with_planner_state
 def dist_preset(s):
-    kind = request.form.get("kind")
-    preset = request.form.get("preset")
-    set_dist_preset(s, kind, preset)
-    retune_models(s, preserve_existing=False)
+    kind = request.form.get("kind", "")
+    preset = request.form.get("preset", "")
+    apply_and_retune(s, set_dist_preset, kind, preset)
     return _tracked_htmx_response("dist_preset", s)
 
 
@@ -493,8 +426,7 @@ def dist_slide(s):
         return jsonify({"error": "Invalid distribution kind"}), 400
     index = _bounded_int(request.form.get("index"), name="index", lo=0, hi=256)
     value = _bounded_int(request.form.get("value"), name="value", lo=0, hi=1_000_000)
-    set_dist_value(s, kind, index, value)
-    retune_models(s, preserve_existing=False)
+    apply_and_retune(s, set_dist_value, kind, index, value)
     return _tracked_htmx_response("dist_slide", s)
 
 
@@ -502,8 +434,7 @@ def dist_slide(s):
 @with_planner_state
 def settings_mu(s):
     value = _bounded_int(request.form.get("value"), name="gpu_mem_util", lo=50, hi=98)
-    s.mu = value / 100
-    retune_models(s, preserve_existing=False)
+    set_setting(s, "mu", value / 100)
     return _tracked_htmx_response("settings_mu", s)
 
 
@@ -513,35 +444,32 @@ def settings_non_kv(s):
     value = _finite_float(
         request.form.get("value"), name="profiled non-KV memory", lo=0.0, hi=4096.0
     )
-    s.profiled_non_kv_gb = value
-    retune_models(s, preserve_existing=False)
+    set_setting(s, "profiled_non_kv_gb", value)
     return _tracked_htmx_response("settings_non_kv", s)
 
 
 @planner_bp.route("/settings/eff", methods=["POST"])
 @with_planner_state
 def settings_eff(s):
-    key = request.form.get("key")
+    key = request.form.get("key", "")
     bounds = EFFICIENCY_SETTING_BOUNDS.get(key)
     if bounds is None:
         return jsonify({"error": "Invalid efficiency setting"}), 400
     lo, hi = bounds
     value = _finite_float(request.form.get("value"), name=key, lo=lo * 100, hi=hi * 100) / 100
-    setattr(s, key, value)
-    retune_models(s, preserve_existing=False)
+    set_setting(s, key, value)
     return _tracked_htmx_response("settings_eff", s)
 
 
 @planner_bp.route("/settings/int", methods=["POST"])
 @with_planner_state
 def settings_int(s):
-    key = request.form.get("key")
+    key = request.form.get("key", "")
     bounds = INTEGER_SETTING_BOUNDS.get(key)
     if bounds is None:
         return jsonify({"error": "Invalid integer setting"}), 400
     value = _bounded_int(request.form.get("value"), name=key, lo=bounds[0], hi=bounds[1])
-    setattr(s, key, value)
-    retune_models(s, preserve_existing=False)
+    set_setting(s, key, value)
     return _tracked_htmx_response("settings_int", s)
 
 
@@ -583,17 +511,14 @@ def project_day_shape(s):
 @with_planner_state
 def project_add(s):
     preset_key = request.form.get("preset") or None
-    add_project(s, preset_key)
-    retune_models(s, preserve_existing=False)
+    apply_and_retune(s, add_project, preset_key)
     return _tracked_htmx_response("project_add", s)
 
 
 @planner_bp.route("/project/add-all", methods=["POST"])
 @with_planner_state
 def project_add_all(s):
-    for preset in get_use_case_defs(s):
-        add_project(s, str(preset["key"]))
-    retune_models(s, preserve_existing=False)
+    add_all_projects(s)
     return _tracked_htmx_response("project_add_all", s)
 
 
@@ -601,8 +526,7 @@ def project_add_all(s):
 @with_planner_state
 def project_remove(s):
     uid = _form_int("uid", 0)
-    remove_project(s, uid)
-    retune_models(s, preserve_existing=False)
+    apply_and_retune(s, remove_project, uid)
     return _tracked_htmx_response("project_remove", s)
 
 
@@ -612,70 +536,7 @@ def project_set(s):
     uid = _form_int("uid", 0)
     field_name = request.form.get("field", "")
     raw_value = request.form.get("value", "")
-    if field_name == "kind":
-        set_project_kind(s, uid, raw_value)
-        retune_models(s, preserve_existing=False)
-    elif field_name == "name":
-        set_project_name(s, uid, raw_value)
-    elif field_name == "batch_eligible":
-        set_project_batch_eligible(s, uid, raw_value in ("on", "true", "1"))
-    elif field_name == "tokens_day_m":
-        # slider gives millions of tokens/day; persist in tokens/day
-        set_project_field(s, uid, "tokens_day", float(raw_value or 0.0) * 1e6)
-        retune_models(s, preserve_existing=False)
-    elif field_name == "scale_value":
-        # The scale input shows grouped digits ("5,000,000") and, for unlocked use
-        # cases, the value at the current company size; store it at the reference size.
-        typed = float(str(raw_value or 0).replace(",", "").strip() or 0)
-        project = next((p for p in s.projects if p.uid == uid), None)
-        multiplier = project_demand_multiplier(s, project) if project is not None else 1.0
-        set_project_scale_value(s, uid, typed / multiplier if multiplier > 0 else typed)
-        retune_models(s, preserve_existing=False)
-    elif field_name == "wtp_per_m_cents":
-        # slider gives cents per M tokens; persist as $/M tokens
-        set_project_field(s, uid, "wtp_per_m", float(raw_value or 0.0) / 100.0)
-    elif field_name == "min_success_rate_pct":
-        # slider gives whole-number percent; persist as 0..1 fraction
-        set_project_field(s, uid, "min_success_rate", float(raw_value or 0.0) / 100.0)
-    elif field_name == "quality_floor_pct":
-        set_project_field(s, uid, "quality_floor", float(raw_value or 0.0) / 100.0)
-    elif field_name == "difficulty_pct":
-        # legacy: slider gave whole-number percent; persist as 0..1 fraction
-        set_project_field(s, uid, "difficulty", float(raw_value or 0.0) / 100.0)
-    elif field_name == "difficulty_aa_index":
-        # UI uses the same published source scale as the model anchors.
-        set_project_field(s, uid, "difficulty", aa_intelligence_to_quality(float(raw_value or 0.0)))
-    elif field_name == "difficulty_elo":  # Legacy form payloads from pre-AA-index UI.
-        elo = float(raw_value or 0.0)
-        set_project_field(s, uid, "difficulty", max(0.0, min(1.0, elo / 3000.0)))
-    elif field_name == "capability":
-        # `cap` field carries the capability name; `value` is on/off
-        cap_name = request.form.get("cap", "")
-        set_project_capability(s, uid, cap_name, raw_value in ("on", "true", "1"))
-    elif field_name == "latent_jobs_day_m":
-        # slider gives millions of latent tokens/day; persist as tokens/day
-        set_project_field(s, uid, "latent_jobs_day", float(raw_value or 0.0) * 1e6)
-    elif field_name == "unlock_price_per_m_cents":
-        # slider gives cents per M tokens; persist as $/M tokens
-        set_project_field(s, uid, "unlock_price_per_m", float(raw_value or 0.0) / 100.0)
-    elif field_name == "in_pre":
-        set_project_dist_preset(s, uid, "in", raw_value)
-        retune_models(s, preserve_existing=False)
-    elif field_name == "out_pre":
-        set_project_dist_preset(s, uid, "out", raw_value)
-        retune_models(s, preserve_existing=False)
-    elif field_name in (
-        "tokens_day",
-        "wtp_per_m",
-        "difficulty",
-        "min_success_rate",
-        "quality_floor",
-        "latent_jobs_day",
-        "unlock_price_per_m",
-    ):
-        set_project_field(s, uid, field_name, float(raw_value or 0.0))
-        if field_name == "tokens_day":
-            retune_models(s, preserve_existing=False)
+    change_project(s, uid, field_name, raw_value, request.form.get("cap", ""))
     return _tracked_htmx_response("project_set", s)
 
 
@@ -700,8 +561,7 @@ def project_import(s):
     if not raw.strip():
         return jsonify({"error": "Choose a use-case JSON file first."}), 400
     payload = _load_import_json(raw)
-    replace_project_set(s, payload)
-    retune_models(s, preserve_existing=False)
+    apply_and_retune(s, replace_project_set, payload)
     return _tracked_htmx_response("project_import", s)
 
 
@@ -755,22 +615,8 @@ def set_mode():
 @planner_bp.route("/task/preset", methods=["POST"])
 @with_planner_state
 def task_preset(s):
-    key = request.form.get("key")
-    if getattr(s, "mode", "") in ("embedding", "embedquality"):
-        preset = EMBEDDING_DOC_PRESETS.get(key)
-        if preset:
-            s.embedding_doc_dist = list(preset)
-            s.embedding_doc_pre = key
-            s.task_il = avg_dist(s.embedding_doc_dist, EMBEDDING_DOC_BUCKETS)
-            s.task_ol = 0
-            retune_models(s, preserve_existing=False)
-        return _tracked_htmx_response("task_preset", s)
-
-    tp = TASK_PRESETS.get(key)
-    if tp:
-        s.task_il = tp["i"]
-        s.task_ol = tp["o"]
-        retune_models(s, preserve_existing=False)
+    key = request.form.get("key", "")
+    apply_task_preset(s, key)
     return _tracked_htmx_response("task_preset", s)
 
 
@@ -781,9 +627,5 @@ def task_length(s):
     # astronomically large integer. 2**23 stays inside the scenario import bound.
     length = 2 ** _bounded_int(request.form.get("value"), name="value", lo=0, hi=23)
     kind = request.form.get("kind")
-    if kind == "in":
-        s.task_il = length
-    else:
-        s.task_ol = length
-    retune_models(s, preserve_existing=False)
+    apply_task_length(s, kind, length)
     return _tracked_htmx_response("task_length", s)

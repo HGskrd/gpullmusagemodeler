@@ -12,7 +12,7 @@
 - Use the project virtual environment when present; install with `python -m pip install -r requirements.txt` only when dependencies are missing.
 - Run locally with `python app.py`; the documented default is port `5014`.
 - For executable code or catalog changes, run the following once against the final edits before handoff (independent read-only checks may run concurrently):
-  - `python -m compileall -q app.py benchmark_feasibility.py benchmark_research.py calc.py cloud_policy.py data deployment.py engine placement.py planner_service.py presentation scenarios.py state.py tracking.py use_case_evidence.py web`
+  - `python -m compileall -q app.py application benchmark_feasibility.py benchmark_planner.py benchmark_research.py calc.py cloud_policy.py data deployment.py domain engine infrastructure placement.py planner_service.py presentation scenarios.py state.py tracking.py use_case_evidence.py web`
   - `python -m ruff check . && python -m ruff format --check . && python -m mypy`
   - `python -m pytest -q`
 - `compileall` exits 0 for paths it cannot list, so a stale path in that
@@ -63,7 +63,7 @@ Use the physical checkout on this Mac. The legacy `~/Documents/ProgrammingProjec
 
 ## Catalog invariants
 
-- `MODELS[key].key` must equal `key`. `calc.py` keys its geometry caches
+- `MODELS[key].key` must equal `key`. `engine/inference/geometry.py` keys its geometry caches
   (`_KV_ELEMS_CACHE`, `_KV_BYTES_CACHE`, `_LINEAR_STATE_CACHE`,
   `_REPLICA_KV_CACHE`) on `m.key`, so a derived entry built with
   `dataclasses.replace()` that omits `key=` silently returns the parent's

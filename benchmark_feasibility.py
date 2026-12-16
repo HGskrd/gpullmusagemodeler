@@ -7,20 +7,18 @@ from dataclasses import asdict, dataclass
 from math import isfinite
 from typing import Any
 
-from calc import (
-    EfficiencyParams,
-    compute_data,
-    compute_decision,
-    compute_embedding,
-    compute_memory,
-    compute_prefill,
-    compute_realtime_capacity,
-    context_supported,
-    resolve_execution,
-    valid_strategies,
-)
 from data import GPU, GPUS, Model, configured_model, normalize_gpu_count
 from data.artifacts import validate_runtime
+from domain.efficiency import EfficiencyParams
+from engine.inference.attention import context_supported
+from engine.inference.decision import compute_decision
+from engine.inference.embedding import compute_embedding
+from engine.inference.execution import resolve_execution
+from engine.inference.memory import compute_memory
+from engine.inference.prefill import compute_prefill
+from engine.inference.processing import compute_data
+from engine.inference.speech import compute_realtime_capacity
+from engine.inference.strategies import valid_strategies
 
 
 @dataclass(frozen=True)

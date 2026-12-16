@@ -112,7 +112,7 @@ def create_app(config: dict | None = None) -> Flask:
         )
 
     if _env_bool("PLANNER_BEHIND_PROXY", False):
-        application.wsgi_app = ProxyFix(application.wsgi_app, x_for=1, x_proto=1)
+        application.wsgi_app = ProxyFix(application.wsgi_app, x_for=1, x_proto=1)  # type: ignore[method-assign]
 
     for blueprint in (
         planner_bp,

@@ -8,8 +8,6 @@ from dataclasses import replace
 
 from .model_class import (
     DECISION_PROFILES,
-    MODEL_ARTIFACT_PROFILES,
-    MODEL_QUANTIZATION_PROFILES,
     DecisionProfile,
     EmbeddingProfile,
     Model,
@@ -23,7 +21,10 @@ from .models_embedding import EMBEDDING_MODELS
 from .models_lfm3 import LFM3_MODELS
 from .models_releases_202610 import RELEASE_MODELS
 from .models_text import TEXT_MODELS
-from .specs import QuantizationScheme
+from .specs import QuantizationProfile, QuantizationScheme
+
+CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
+ARTIFACTS: dict[tuple[str, str], QuantizationProfile] = {}
 
 CAPTURED_AT = "2026-11-11"
 CAPTURED_AT_NOV22 = "2026-11-22"
@@ -100,8 +101,8 @@ def _profile(
         or "Kernel support and throughput require runtime-specific calibration.",
     )
     if default:
-        MODEL_QUANTIZATION_PROFILES[pair] = profile
-    MODEL_ARTIFACT_PROFILES[(key, profile.artifact_id)] = profile
+        CHECKPOINTS[pair] = profile
+    ARTIFACTS[(key, profile.artifact_id)] = profile
 
 
 def _source(key, repo, rev, note, *, captured_at=CAPTURED_AT):

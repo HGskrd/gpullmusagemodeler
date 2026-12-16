@@ -325,53 +325,33 @@ Complete scenarios can be exported and imported as versioned JSON from the calcu
 
 ## Module Layout
 
-The import graph is acyclic and every module imports downward only, with one
-recorded exception noted below. `tests/test_architecture.py` enforces both.
+`app.py` builds the Flask application. The dependency tests inspect individual
+modules, including relative imports, and require every application module to
+belong to a layer. No upward import exemptions are needed.
 
-| Layer | Modules | Owns |
+| Layer | Modules | Responsibility |
 |---|---|---|
-| `web/` | `planner`, `use_cases`, `scenarios`, `api`, `agent_api`, `admin`, `econ` | HTTP route handlers, one blueprint per responsibility |
-| | `helpers`, `middleware`, `config`, `cache`, `session_store` | Form coercion and the HTMX envelope; security headers, rate limiting and compression; environment and constants; derived-response caches; the process-local state registry |
-| `presentation/` | `charts`, `econ`, `model_cards`, `reports`, `formatting` | Chart series, economics payloads, model card view models, the plain-text report, number formatting |
-| `planner_service.py` | | Orchestration: mutate, retune, validate |
-| `engine/`, `calc.py`, `placement.py` | `economics`, `deployment.py` | Estimator math, topology resolution, projection economics |
-| `state.py`, `scenarios.py` | | `PlannerState` and its mutators; scenario serialization |
-| `data/` | 13 catalog modules | Models, GPUs, pricing, quality, presets, use cases |
+| Catalog | `data/`, `cloud_policy.py`, `use_case_evidence.py` | Architecture, artifacts, devices, pricing, quality and evidence |
+| Domain | `domain/`, `scenarios.py` | Planner state, assignments, projects, settings, revision tracking and versioned scenario codecs |
+| Infrastructure | `infrastructure/`, `tracking.py` | SQLite schema and migration, snapshot encoding, visitor analytics, bounded caches |
+| Engine | `engine/inference/`, `deployment.py`, `engine/placement/` | Execution, memory, latency, throughput, topology, deployment evaluation and selection |
+| Engine | `engine/market/`, `engine/planning.py`, `engine/workloads.py`, `engine/evidence.py` | Hourly allocation, pricing, projection, recommendations and detached studies |
+| Application | `application/`, `planner_service.py` | Validate edits, coordinate retuning, load defaults and restore scenarios |
+| Presentation | `presentation/` | Cards, reports, series, chart payloads, machine maps and comparisons |
+| HTTP | `web/` | Browser and agent endpoints, session scope, response caches, analytics collection and middleware |
+| Browser | `templates/`, `static/planner/`, `static/app.js` | Versioned assets, chart requests, renderers, pickers, import/export and HTMX lifecycle |
 
-`app.py` is the composition root only: it builds `create_app()`, registers the
-blueprints, middleware, error handlers and template filters, and holds no
-routes or business logic.
-
-Two invariants are worth knowing before editing:
-
-- **Revision bumps.** Derived caches key on `PlannerState.revision`. Mutators in
-  `state.py` carry `@bumps_revision`; code outside it (notably `placement.py`)
-  must bump explicitly. `tests/test_revision_invariant.py` enforces both.
-- **Catalog order.** `data/models.py` builds `MODELS` by walking `MODEL_ORDER`,
-  so a family entry missing from that tuple never reaches the picker. The module
-  raises at import if that happens.
-- **No lazy imports.** Function-level imports are how the previous cycles were
-  hidden, so they are rejected outside `typing`/`dataclasses`.
-- **Release retirement.** Superseded open releases live in
-  `data/model_archive.py`, outside `MODELS`. Each record pins its successor,
-  source revision, date, and migration safety; only footprint-compatible
-  aliases are rewritten during scenario import.
-- **Native precision.** A model card's first precision option is its released
-  checkpoint format, backed by the actual BF16/FP8/FP4 calculation key. Exact
-  artifact profiles override weight bytes and mixed-compute shares; generic
-  conversions remain explicitly labeled estimates.
-
-One upward dependency remains and is recorded as an exception in
-`tests/test_architecture.py`: `state.py` calls `avg_dist`,
-`resolve_spec_runtime` and `valid_strategies` from `calc.py` inside its
-mutators. Clearing it means moving those calls up into `planner_service.py`.
+The legacy Python entry points `calc`, `state`, `placement`, `engine.economics`
+and `presentation.charts` re-export existing callables. Application modules
+import their owners directly. See [the maintenance guide](docs/architecture.md)
+for extension points, cache identity and regression checks.
 
 ## Development and Validation
 
 Run the full regression suite and source compilation checks before changing planner math or catalog data:
 
 ```bash
-python -m compileall -q app.py benchmark_feasibility.py benchmark_research.py calc.py cloud_policy.py data deployment.py engine placement.py planner_service.py presentation scenarios.py state.py tracking.py use_case_evidence.py web
+python -m compileall -q app.py application benchmark_feasibility.py benchmark_planner.py benchmark_research.py calc.py cloud_policy.py data deployment.py domain engine infrastructure placement.py planner_service.py presentation scenarios.py state.py tracking.py use_case_evidence.py web
 python -m pytest -q
 ```
 

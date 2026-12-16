@@ -91,22 +91,3 @@ REQUEST_RATE_LIMIT = _env_positive_int("PLANNER_RATE_LIMIT_PER_MINUTE", 600)
 ADMIN_LOGIN_RATE_LIMIT = _env_positive_int("PLANNER_ADMIN_LOGIN_ATTEMPTS_PER_MINUTE", 10)
 
 RATE_LIMIT_MAX_IDENTITIES = _env_positive_int("PLANNER_RATE_LIMIT_MAX_IDENTITIES", 20000)
-
-EFFICIENCY_SETTING_BOUNDS = {
-    "prefill_bw_eff": (0.50, 1.00),
-    "prefill_comp_eff": (0.50, 1.00),
-    "prefill_overhead": (0.00, 0.25),
-    "prefill_paged_oh": (0.00, 0.25),
-    "prefill_ar_overlap": (0.00, 0.80),
-    "decode_bw_eff": (0.50, 1.00),
-    "decode_comp_eff": (0.50, 1.00),
-    "decode_overhead": (0.00, 0.25),
-    "decode_paged_oh": (0.00, 0.25),
-    "decode_ar_overlap": (0.00, 0.80),
-    "kv_slack": (0.00, 0.10),
-    "moe_imbalance": (1.00, 2.00),
-    "pd_interference": (0.00, 1.00),
-    "spec_acceptance": (0.00, 0.99),
-}
-
-INTEGER_SETTING_BOUNDS = {"decode_sched_budget": (2048, 65536)}

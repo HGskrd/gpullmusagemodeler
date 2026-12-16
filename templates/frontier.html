@@ -7,7 +7,7 @@
 {% set meta_title = 'Model frontier · GPU/LLM Usage Modeler' %}
 {% set meta_description = 'Compare model quality vs. concurrent user capacity across BF16, FP8, NVFP4, and MXFP4 on your GPU pool.' %}
 {% include "partials/meta_head.html" %}
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% include 'planner_css.html' %}
 <link rel="stylesheet" href="{{ url_for('static', filename='frontier.css') }}">
 <script defer src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
 <script defer src="{{ url_for('static', filename='gpu_picker.js') }}"></script>

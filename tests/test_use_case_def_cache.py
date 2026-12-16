@@ -12,7 +12,7 @@ from dataclasses import asdict
 from typing import Any
 from unittest.mock import patch
 
-import state as state_module
+import domain.projects as state_module
 from scenarios import replace_use_case_defs, serialize_scenario
 from state import (
     PlannerState,

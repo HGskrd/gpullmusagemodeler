@@ -6,10 +6,8 @@ import json
 
 from flask import Blueprint, abort, current_app, g, jsonify, render_template, request
 
-from engine.economics import (
-    compute_revenue_projection,
-    current_cloud_pricing_revision,
-)
+from engine.market.pricing import current_cloud_pricing_revision
+from engine.market.projection import compute_revenue_projection
 from engine.planning import pricing_key, report
 from engine.study_cache import StudyResources
 from planner_service import create_default_scenario, deserialize_scenario

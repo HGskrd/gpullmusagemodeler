@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 from app_factory import create_test_app
 
-import state as state_module
+import domain.assignments as state_module
 import web.planner as planner_routes
 import web.session_store as session_store
 from data import GPUS

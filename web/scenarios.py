@@ -11,18 +11,14 @@ from flask import (
     request,
 )
 
+from domain.demand import set_cloud_enabled, set_price_driven_demand
+from domain.workloads import set_projection_choice, set_projection_toggle
 from planner_service import (
     deserialize_scenario,
 )
 from presentation.history import history
 from scenarios import (
     serialize_scenario,
-)
-from state import (
-    set_cloud_enabled,
-    set_price_driven_demand,
-    set_projection_choice,
-    set_projection_toggle,
 )
 from web.analytics import record_event
 from web.helpers import (

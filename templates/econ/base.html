@@ -7,7 +7,7 @@
 {% set meta_title = (variants[variant].title ~ ' · Demand & economics · GPU/LLM Usage Modeler') if variant and variant in variants else 'Demand & economics · GPU/LLM Usage Modeler' %}
 {% set meta_description = 'Economic projection for local GPU serving vs. cloud API fallback across token demand, margin, and fleet utilization.' %}
 {% include "partials/meta_head.html" %}
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% include 'planner_css.html' %}
 <link rel="stylesheet" href="{{ url_for('static', filename='econ.css') }}">
 <script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/htmx.min.js') }}"></script>

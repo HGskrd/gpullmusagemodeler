@@ -17,7 +17,7 @@ from data import (
     QUALITY_DOMAIN_LABELS,
 )
 from data.hardware import MAX_GPU_POOLS, MAX_GPUS_PER_POOL
-from state import ALLOWED_AUTO_MODEL_STRATEGIES, ALLOWED_CAPABILITIES, ALLOWED_PLOT_MODES
+from domain.settings import ALLOWED_AUTO_MODEL_STRATEGIES, ALLOWED_CAPABILITIES, ALLOWED_PLOT_MODES
 
 
 def obj(properties: dict, required: tuple[str, ...] = ()) -> dict:

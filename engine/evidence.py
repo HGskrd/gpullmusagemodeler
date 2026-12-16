@@ -100,12 +100,12 @@ def mixed_trace(loads, rates, burst, deadline, seed=42):
     waits for spare time. Shape-specific capacity already accounts for batching.
     """
     rng = random.Random(seed)
-    pressure = defaultdict(float)
+    pressure: defaultdict[int, float] = defaultdict(float)
     for (device, pid, batch), volume in loads.items():
         pressure[device] += volume / rates[pid] / 86400
     if not pressure:
         return None
-    device = max(pressure, key=pressure.get)
+    device = max(pressure, key=pressure.__getitem__)
     arrivals = [(v / rates[pid] / 86400, b) for (d, pid, b), v in loads.items() if d == device]
     queue = [0.0, 0.0]
     waits = []

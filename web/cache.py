@@ -9,10 +9,11 @@ from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Optional
 
+from domain.configuration import PlannerState
+from infrastructure.lru import BoundedCache
 from scenarios import serialize_scenario
-from state import PlannerState
 
 ChartCacheKey = tuple[int | str, str, str]
 
@@ -56,29 +57,11 @@ class ScopedRevisionCache:
         return value
 
 
-class FingerprintCache:
-    """Thread-safe bounded LRU for scenario-derived Python values."""
+class FingerprintCache(BoundedCache):
+    """Fingerprint keys include every result-affecting input and bound identifier."""
 
     def __init__(self, max_entries: int = 256):
-        self._max_entries = max(1, int(max_entries))
-        self._entries: OrderedDict[str, Any] = OrderedDict()
-        self._lock = threading.Lock()
-
-    def get(self, fingerprint: str) -> Any:
-        with self._lock:
-            if fingerprint not in self._entries:
-                return None
-            value = self._entries.pop(fingerprint)
-            self._entries[fingerprint] = value
-            return value
-
-    def put(self, fingerprint: str, value: Any) -> Any:
-        with self._lock:
-            self._entries.pop(fingerprint, None)
-            self._entries[fingerprint] = value
-            while len(self._entries) > self._max_entries:
-                self._entries.popitem(last=False)
-        return value
+        super().__init__(max_entries)
 
 
 def combined_revision(state_a: PlannerState, state_b: Optional[PlannerState]) -> int:

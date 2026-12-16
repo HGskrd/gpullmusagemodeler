@@ -9,10 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from calc import compute_memory
 from data import PRECISION_LABELS, Model, effective_quality, required_quality
-from placement import _model_serves_project, no_fit_reason, plan_model_add
-from state import PlannerState
+from domain.configuration import PlannerState
+from engine.inference.memory import compute_memory
+from engine.placement.addition import no_fit_reason, plan_model_add
+from engine.placement.eligibility import model_serves_project
 
 # A placement that fits is flagged "tight" when the per-GPU memory left for KV
 # cache (gpu mem x mu - weights - profiled non-KV) is below this share of the
@@ -63,7 +64,7 @@ def picker_row(
     passes_quality = (
         quality is None
         or not state.projects
-        or any(_model_serves_project(model, project) for project in state.projects)
+        or any(model_serves_project(model, project) for project in state.projects)
     )
     if not state.gpus:
         return PickerRow(

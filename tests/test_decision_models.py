@@ -147,10 +147,13 @@ def test_noncausal_perplexity_attention_is_charged_without_a_decode_loop():
     import calc
 
     original = calc._prefill_attention_work
-    with patch("calc._prefill_attention_work", wraps=original) as work:
+    with patch("engine.inference.decision._prefill_attention_work", wraps=original) as work:
         assert estimate(model, seq=8192) is not None
     assert work.call_args.kwargs["causal"] is False
-    with patch("calc._compute_decode_core", side_effect=AssertionError("decode forbidden")):
+    with patch(
+        "engine.inference.decode._compute_decode_core",
+        side_effect=AssertionError("decode forbidden"),
+    ):
         assert estimate(model) is not None
 
 

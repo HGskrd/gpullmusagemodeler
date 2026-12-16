@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import unittest
+from functools import lru_cache
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -19,10 +20,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # Lower number = lower layer. A module may import from its own layer or below.
 LAYERS = {
     "data": 0,
-    "deployment": 0,
+    "deployment": 2,
     "cloud_policy": 0,
     "use_case_evidence": 0,
-    "state": 1,
+    "domain": 1,
+    "infrastructure": 1,
+    "application": 3,
+    "benchmark_research": 3,
+    "benchmark_feasibility": 2,
+    "benchmark_planner": 7,
+    "state": 3,
     "scenarios": 1,
     "tracking": 1,
     "calc": 2,
@@ -33,12 +40,6 @@ LAYERS = {
     "web": 5,
     "app": 6,
 }
-
-# state.py still calls three estimator functions (avg_dist, resolve_spec_runtime,
-# valid_strategies) from inside its mutators, plus the EfficiencyParams value
-# object. Untangling it means moving those calls up into planner_service. Until
-# then this is the one accepted upward edge -- do not add others.
-ACCEPTED_UPWARD_EDGES = {("state", "calc")}
 
 
 def _source_files():
@@ -52,24 +53,34 @@ def _source_files():
         yield relative, path
 
 
+@lru_cache(maxsize=1)
 def _dependency_graph():
-    files = list(_source_files())
-    top_level = {relative.parts[0].removesuffix(".py") for relative, _ in files}
-    graph: dict[str, set[str]] = {}
-    for relative, path in files:
-        owner = relative.parts[0].removesuffix(".py")
-        deps = graph.setdefault(owner, set())
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    sources = {
+        ".".join(path.with_suffix("").parts).removesuffix(".__init__"): file
+        for path, file in _source_files()
+    }
+    graph = {name: set() for name in sources}
+    for owner, file in sources.items():
+        package = owner if file.name == "__init__.py" else owner.rpartition(".")[0]
+        for node in ast.walk(ast.parse(file.read_text())):
             if isinstance(node, ast.Import):
-                for alias in node.names:
-                    root = alias.name.split(".")[0]
-                    if root in top_level:
-                        deps.add(root)
-            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                root = node.module.split(".")[0]
-                if root in top_level:
-                    deps.add(root)
-        deps.discard(owner)
+                targets = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                prefix = (
+                    package.split(".")[: len(package.split(".")) - node.level + 1]
+                    if node.level
+                    else []
+                )
+                module = ".".join(filter(None, [*prefix, node.module]))
+                targets = [
+                    f"{module}.{a.name}" if f"{module}.{a.name}" in sources else module
+                    for a in node.names
+                ]
+            else:
+                continue
+            graph[owner].update(
+                target for target in targets if target in sources and target != owner
+            )
     return graph
 
 
@@ -99,29 +110,22 @@ class DependencyGraphTests(unittest.TestCase):
             (module, dependency)
             for module, dependencies in graph.items()
             for dependency in dependencies
-            if module in LAYERS
-            and dependency in LAYERS
-            and LAYERS[dependency] > LAYERS[module]
-            and (module, dependency) not in ACCEPTED_UPWARD_EDGES
+            if LAYERS[dependency.split(".")[0]] > LAYERS[module.split(".")[0]]
         )
         self.assertEqual(violations, [], f"upward dependencies: {violations}")
 
-    def test_the_accepted_upward_edges_still_exist(self):
-        """Delete an exemption once the debt it records is paid off."""
-        graph = _dependency_graph()
-        stale = sorted(
-            edge for edge in ACCEPTED_UPWARD_EDGES if edge[1] not in graph.get(edge[0], ())
-        )
-        self.assertEqual(
-            stale,
-            [],
-            "ACCEPTED_UPWARD_EDGES lists a dependency that no longer exists; remove it",
-        )
+    def test_all_modules_have_layers(self):
+        self.assertEqual({name.split(".")[0] for name in _dependency_graph()}, set(LAYERS))
+
+    def test_internal_modules_use_implementations_directly(self):
+        facades = {"state", "calc", "placement", "engine.economics", "presentation.charts"}
+        for owner, deps in _dependency_graph().items():
+            self.assertFalse(deps & facades, (owner, deps & facades))
 
     def test_app_is_only_a_composition_root(self):
         graph = _dependency_graph()
         self.assertEqual(
-            graph["app"],
+            {dep.split(".")[0] for dep in graph["app"]},
             {"presentation", "web"},
             "app.py should wire blueprints and filters, not reach into the engine",
         )

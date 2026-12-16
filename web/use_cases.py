@@ -10,22 +10,20 @@ from flask import (
     request,
 )
 
+from application.mutations import apply_and_retune
 from data import (
     aa_intelligence_to_quality,
 )
-from placement import (
-    retune_models,
-)
-from scenarios import (
-    replace_use_case_defs,
-    serialize_use_case_defs,
-)
-from state import (
+from domain.projects import (
     add_use_case_def,
     get_use_case_defs,
     remove_use_case_def,
     set_use_case_def_capability,
     set_use_case_def_field,
+)
+from scenarios import (
+    replace_use_case_defs,
+    serialize_use_case_defs,
 )
 from use_case_evidence import (
     USE_CASE_DETAILS,
@@ -176,6 +174,5 @@ def use_case_definition_import():
     raw = request.form.get("json", "")
     if not raw.strip():
         return jsonify({"error": "Choose a use-case JSON file first."}), 400
-    replace_use_case_defs(s, _load_import_json(raw))
-    retune_models(s, preserve_existing=False)
+    apply_and_retune(s, replace_use_case_defs, _load_import_json(raw))
     return _use_case_library_response("use_case_def_import")

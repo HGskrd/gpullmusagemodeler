@@ -15,12 +15,7 @@ def run_js(source):
 
 
 def test_latest_chart_request_owns_rendering_and_mutations_invalidate_pending_requests():
-    source = (ROOT / "static/app.js").read_text()
-    refresh = source[
-        source.index("let chartRequestEpoch =") : source.index(
-            "function updateChartAccessibleSummary"
-        )
-    ]
+    refresh = (ROOT / "static/planner/chart-controller.js").read_text()
     run_js(
         """
 const assert = require('node:assert/strict');
@@ -47,20 +42,18 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 def test_failed_admin_load_reveals_error_and_removes_loading_indicator():
     source = (ROOT / "static/admin/admin.js").read_text()
-    start = source[
-        source.index("  function start(render)") : source.index("  // ---------- tooltip")
-    ]
     run_js(
         """
 const assert = require('node:assert/strict');
 const content = {hidden:true}, loading = {remove() {this.removed = true;}};
-const document = {getElementById: id => ({content, loading})[id]};
-const load = () => Promise.reject(new Error('offline'));
+const window = {};
+const document = {createElement:()=>({}),addEventListener:()=>{},getElementById: id => ({content, loading})[id]};
+const fetch = () => Promise.reject(new Error('offline'));
 let rendered = false;
 """
-        + start
+        + source
         + """
-start(() => {rendered = true;});
+window.UI.start(() => {rendered = true;});
 setImmediate(() => {
   assert.equal(content.hidden, false);
   assert.equal(loading.removed, true);

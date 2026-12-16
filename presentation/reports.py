@@ -8,17 +8,18 @@ characterized by golden fixtures rather than exercised through the client.
 from __future__ import annotations
 
 import cloud_policy
-from calc import strategy_label
 from data import (
     MODELS,
     effective_quality,
     quality_to_aa_intelligence,
 )
 from data.use_case_modalities import model_workload_kind, workload_unit
-from engine.economics import compute_revenue_projection
+from domain.configuration import PlannerState
+from domain.settings import AUTO_MODEL_STRATEGY_LABELS
+from engine.inference.parallelism import strategy_label
+from engine.market.projection import compute_revenue_projection
 from presentation.formatting import fmt_money, fmt_num
 from presentation.model_cards import get_model_info
-from state import AUTO_MODEL_STRATEGY_LABELS, PlannerState
 
 
 def _fmt_pct(value: float, decimals: int = 0) -> str:
@@ -58,74 +59,13 @@ def _projection_diagnostic(row: dict) -> str:
     return "No routed demand."
 
 
-def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
-    p = compute_revenue_projection(state)
-    native = any(proj.workload_kind != "llm" for proj in state.projects)
-    unit = "work units" if native else "tokens"
-    short_unit = "units" if native else "tok"
-    policy = cloud_policy.summary()
-    f = p["fates"]
-    lines = [
-        label,
-        "=" * len(label),
-        "",
-        "Deployment",
-        f"- GPUs: {sum(g.count for g in state.gpus)} total, {sum(m.gpu_count for m in state.models)} assigned",
-        f"- Auto model selection: {'on' if state.auto_mode else 'off'}",
-        f"- Auto strategy: {AUTO_MODEL_STRATEGY_LABELS.get(getattr(state, 'auto_strategy', ''), AUTO_MODEL_STRATEGY_LABELS['balanced'])}",
-        f"- gpu_mem_util: {state.mu:.2f}",
-        f"- Profiled non-KV runtime memory: {state.profiled_non_kv_gb:g} GB/GPU",
-        f"- Empirical prefix-token reuse (portfolio average): {state.prefix_hit_rate * 100:.0f}%",
-    ]
-    if native:
-        lines.append(
-            "- Native stages estimate capacity only; accuracy/retries are uncalibrated. ASR work units are audio seconds; embedding/decision units are input tokens. Mixed totals are accounting only, not comparable tasks. Pipeline dependencies are not simulated."
-        )
-    if state.spec_acceptance > 0:
-        lines.append(
-            f"- Speculative acceptance override: {state.spec_acceptance * 100:.0f}% per-token alpha for all drafters"
-        )
-    gateway = cloud_policy.corpo_presets().get(getattr(state, "corpo_cloud", ""), {})
-    lines.append(
-        f"- Cloud gateway: {gateway.get('label', getattr(state, 'corpo_cloud', 'current'))}"
-        + ("" if getattr(state, "cloud_enabled", True) else " (cloud fallback off)")
-    )
-    lines.append(
-        "- Demand: "
-        + (
-            "price-driven (latent demand and willingness to pay apply)"
-            if getattr(state, "price_driven_demand", False)
-            else "workload as entered"
-        )
-        + "; served hour by hour, batch use cases fill free hours"
-    )
-    if state.auto_excluded:
-        excluded = [MODELS[key].name if key in MODELS else key for key in state.auto_excluded]
-        lines.append(f"- Excluded from auto: {', '.join(excluded)}")
-    if policy["active"]:
-        lines.append(
-            f"- Cloud policy: active; {policy['allowed_count']}/{policy['total_count']} models allowed, "
-            f"{len(policy['overridden'])} price override(s)"
-        )
-
-    if state.gpus:
-        lines.append("- GPU pools:")
-        for gp in state.gpus:
-            g = gp.gpu
-            free = state.free_gpu_for_pool(gp.uid)
-            cost = (
-                f"${gp.cost_per_gpu_hour:.2f}/GPU-hr" if gp.cost_per_gpu_hour > 0 else "TCO not set"
-            )
-            lines.append(
-                f"  - {g.name}: {gp.count} GPUs ({free} free), {g.bw_tbs:.1f} TB/s, {g.vendor_label}, {cost}"
-            )
-
+def _append_deployments(lines, state):
     if state.models:
         lines.extend(["", "Deployed Models"])
         for am in state.models:
             model = am.model
-            gp = state.find_gpu(am.gpu_uid)
-            gpu_name = gp.gpu.name if gp else "No GPU pool"
+            pool = state.find_gpu(am.gpu_uid)
+            gpu_name = pool.gpu.name if pool else "No GPU pool"
             prec = model.weight_precision_display(am.prec)
             info = get_model_info(state, am)
             if info["issue"]:
@@ -153,6 +93,7 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
             if model.is_decision_model:
                 decision = info["decision"]
                 profile = model.decision_profile
+                assert profile is not None
                 sample = decision["sample"]
                 lines.append(
                     f"- {model.name}: {model.size_label}, {prec}; {gpu_name} x{am.gpu_count}; "
@@ -172,6 +113,7 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                 continue
             if model.is_embedding_model:
                 ep = model.embedding_profile
+                assert ep is not None
                 lines.append(
                     f"- {model.name}: {model.size_label}, {prec}, {ep.mode_label}, {ep.output_dim}d"
                     f"{f' / late {ep.late_interaction_dim}d' if ep.late_interaction_dim else ''}; "
@@ -180,7 +122,11 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                 if model.architecture_note:
                     lines.append(f"  Architecture assumptions: {model.architecture_note}")
                 continue
-            if model.is_asr_model and model.realtime_profile.audio_chunk_seconds:
+            if (
+                model.is_asr_model
+                and model.realtime_profile
+                and model.realtime_profile.audio_chunk_seconds
+            ):
                 profile = model.realtime_profile
                 realtime = info["realtime"]
                 lines.append(
@@ -248,6 +194,8 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                     f"Source: {spec['profile'].source}."
                 )
 
+
+def _append_economics(lines, state, p, f, unit, short_unit):
     lines.extend(
         [
             "",
@@ -313,6 +261,8 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                 price = "not runnable"
             lines.append(f"- {m['name']}: {price}")
 
+
+def _append_projects(lines, p):
     if p["projects"]:
         lines.extend(["", "Per Use Case"])
         for row in p["projects"]:
@@ -370,6 +320,72 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
                     f"({row['latent_activation_pct']:.0f}% of pool) at ${row['cheapest_effective_pm']:.2f}/M."
                 )
 
+
+def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
+    p = compute_revenue_projection(state)
+    native = any(proj.workload_kind != "llm" for proj in state.projects)
+    unit = "work units" if native else "tokens"
+    short_unit = "units" if native else "tok"
+    policy = cloud_policy.summary()
+    f = p["fates"]
+    lines = [
+        label,
+        "=" * len(label),
+        "",
+        "Deployment",
+        f"- GPUs: {sum(g.count for g in state.gpus)} total, {sum(m.gpu_count for m in state.models)} assigned",
+        f"- Auto model selection: {'on' if state.auto_mode else 'off'}",
+        f"- Auto strategy: {AUTO_MODEL_STRATEGY_LABELS.get(getattr(state, 'auto_strategy', ''), AUTO_MODEL_STRATEGY_LABELS['balanced'])}",
+        f"- gpu_mem_util: {state.mu:.2f}",
+        f"- Profiled non-KV runtime memory: {state.profiled_non_kv_gb:g} GB/GPU",
+        f"- Empirical prefix-token reuse (portfolio average): {state.prefix_hit_rate * 100:.0f}%",
+    ]
+    if native:
+        lines.append(
+            "- Native stages estimate capacity only; accuracy/retries are uncalibrated. ASR work units are audio seconds; embedding/decision units are input tokens. Mixed totals are accounting only, not comparable tasks. Pipeline dependencies are not simulated."
+        )
+    if state.spec_acceptance > 0:
+        lines.append(
+            f"- Speculative acceptance override: {state.spec_acceptance * 100:.0f}% per-token alpha for all drafters"
+        )
+    gateway = cloud_policy.corpo_presets().get(getattr(state, "corpo_cloud", ""), {})
+    lines.append(
+        f"- Cloud gateway: {gateway.get('label', getattr(state, 'corpo_cloud', 'current'))}"
+        + ("" if getattr(state, "cloud_enabled", True) else " (cloud fallback off)")
+    )
+    lines.append(
+        "- Demand: "
+        + (
+            "price-driven (latent demand and willingness to pay apply)"
+            if getattr(state, "price_driven_demand", False)
+            else "workload as entered"
+        )
+        + "; served hour by hour, batch use cases fill free hours"
+    )
+    if state.auto_excluded:
+        excluded = [MODELS[key].name if key in MODELS else key for key in state.auto_excluded]
+        lines.append(f"- Excluded from auto: {', '.join(excluded)}")
+    if policy["active"]:
+        lines.append(
+            f"- Cloud policy: active; {policy['allowed_count']}/{policy['total_count']} models allowed, "
+            f"{len(policy['overridden'])} price override(s)"
+        )
+
+    if state.gpus:
+        lines.append("- GPU pools:")
+        for gp in state.gpus:
+            g = gp.gpu
+            free = state.free_gpu_for_pool(gp.uid)
+            cost = (
+                f"${gp.cost_per_gpu_hour:.2f}/GPU-hr" if gp.cost_per_gpu_hour > 0 else "TCO not set"
+            )
+            lines.append(
+                f"  - {g.name}: {gp.count} GPUs ({free} free), {g.bw_tbs:.1f} TB/s, {g.vendor_label}, {cost}"
+            )
+
+    _append_deployments(lines, state)
+    _append_economics(lines, state, p, f, unit, short_unit)
+    _append_projects(lines, p)
     if p["models"]:
         lines.extend(["", "Supply"])
         for m in p["models"]:

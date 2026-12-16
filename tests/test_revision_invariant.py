@@ -1,17 +1,7 @@
-"""Every mutation path must advance PlannerState.revision.
+"""Every nested state edit must invalidate the memoized scenario fingerprint.
 
-Chart JSON, ETags and the swap-recommendation cache are all keyed on
-`revision` (directly, or through `web.cache.combined_revision`). A mutation that
-does not advance it serves a stale body under a matching ETag, which no other
-test in the suite would notice.
-
-Two layers guard that:
-
-* a structural check, so a new `set_*` / `add_*` mutator added to `state.py`
-  without `@bumps_revision` fails immediately; and
-* a behavioural check that drives every real entry point — including the ones
-  in `placement.py` and `planner_service.py`, which are *not* covered by the
-  decorator and bump only as a side effect of what they happen to assign.
+Discover the mutation owners directly so adding a command without re-exporting
+it through the legacy state module cannot hide it from the coverage checks.
 """
 
 from __future__ import annotations
@@ -22,25 +12,23 @@ import unittest
 import placement
 import planner_service
 import state as state_module
+from application import strategies
+from domain import demand, hardware, projects, workloads
 from web.cache import combined_revision
 
 # Names with these prefixes mutate planner state and must carry @bumps_revision.
 _MUTATOR_PREFIXES = ("add_", "remove_", "set_", "change_", "auto_")
 
-# Registry and lookup helpers that share a prefix but own no PlannerState field.
-_NON_MUTATORS = {
-    "allow_visitor_scope",
-    "configure_default_scenario_factory",
-}
-
 
 def _public_state_functions():
-    for name, function in vars(state_module).items():
-        if name.startswith("_") or not inspect.isfunction(function):
-            continue
-        if function.__module__ != "state":
-            continue
-        yield name, function
+    for module in (demand, hardware, workloads, projects, strategies):
+        for name, function in vars(module).items():
+            if (
+                not name.startswith("_")
+                and inspect.isfunction(function)
+                and function.__module__ == module.__name__
+            ):
+                yield name, function
 
 
 class BumpsRevisionCoverageTests(unittest.TestCase):
@@ -49,13 +37,12 @@ class BumpsRevisionCoverageTests(unittest.TestCase):
             name
             for name, function in _public_state_functions()
             if name.startswith(_MUTATOR_PREFIXES)
-            and name not in _NON_MUTATORS
             and not getattr(function, "__bumps_revision__", False)
         )
         self.assertEqual(
             missing,
             [],
-            f"state.py mutators missing @bumps_revision; derived caches would go stale: {missing}",
+            f"Domain mutators missing @bumps_revision; derived caches would go stale: {missing}",
         )
 
     def test_the_decorator_is_not_applied_to_read_only_helpers(self):
