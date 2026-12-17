@@ -233,6 +233,7 @@ def gateway_short_label(key: str) -> str:
         "with_cohere": "+ Cohere",
         "with_kimi": "+ Kimi K3",
         "october_2026": "Oct 2026 releases",
+        "mistral_5": "Mistral 5 Preview",
     }.get(key, key)
 
 

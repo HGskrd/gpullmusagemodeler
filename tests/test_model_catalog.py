@@ -194,6 +194,7 @@ class ModelCatalogTests(unittest.TestCase):
                 "2026-11-22",
                 "2026-11-25",
                 "2026-12-06",
+                "2026-12-17",
             }:
                 self.assertTrue(cloud["pricing_source"].startswith("https://"))
                 continue
@@ -278,7 +279,9 @@ class ModelCatalogTests(unittest.TestCase):
                 self.assertNotIn("kimi", key)
                 self.assertEqual(
                     record["captured_at"],
-                    "2026-12-09"
+                    "2026-12-17"
+                    if key.split(":")[-1] in {"mistral-5-flash", "mistral-5-nano"}
+                    else "2026-12-09"
                     if key in {"gpu:RUBIN_NVL72", "gpu:CrescentIsland"}
                     else "2026-11-11"
                     if key == "gpu:TT_GALAXY_BLACKHOLE"

@@ -9,6 +9,7 @@ import pytest
 from calc import (
     EfficiencyParams,
     _decode_attention_work,
+    _linear_attention_work,
     attention_kv_read_bytes_for_sequence,
     communication_breakdown,
     compute_decision,
@@ -17,6 +18,8 @@ from calc import (
     embedding_output_bytes_per_input,
     embedding_vectors_per_input,
     kv_cache_bytes_for_sequence,
+    linear_attention_state_bytes,
+    per_replica_recurrent_state_bytes,
     per_replica_token_kv_cache_bytes,
     per_replica_token_kv_read_bytes,
     resolve_execution,
@@ -27,12 +30,15 @@ from data import (
     GPUS,
     MODEL_ARTIFACT_PROFILES,
     MODELS,
+    OPEN_MODEL_ARCHITECTURE_SOURCES,
     PRECISION_SPECS,
     PREVIEW_ASSUMPTIONS,
     PUBLISHED_ASR_WER,
     PUBLISHED_EMBEDDING_QUALITY,
+    aa_intelligence_to_quality,
 )
 from data.artifacts import artifact_profiles, configured_model, default_artifact_id
+from data.groups import models_by_kind
 from data.hardware import GPU_TCO_PRICE_USD
 from data.hardware_picker import hardware_choices
 from data.specs import _storage_bytes
@@ -385,6 +391,8 @@ def test_integer_artifact_labels_do_not_inherit_float_precision_slots(encoding, 
     "key",
     [
         "mistral-large-4",
+        "mistral-5-flash",
+        "mistral-5-nano",
         "pplx-embed-v2-context-0.6b",
         "pplx-embed-v2-context-9b",
         "pplx-decider-v1.2",
@@ -437,6 +445,108 @@ def test_new_catalog_entries_execute_and_roundtrip_a_public_planner_report(key):
         replay = client.post("/api/v1/calculate", json={**payload, "scenario": result["scenario"]})
         assert replay.status_code == 200
         assert replay.get_json()["report"] == result["report"]
+
+
+@pytest.mark.parametrize(
+    "key,total,active,layers,hidden,heads,sparse,gdp,gdp_heads,routed,size",
+    [
+        (
+            "mistral-5-flash",
+            422.1e9,
+            24.1e9,
+            92,
+            5632,
+            32,
+            12,
+            40,
+            40,
+            36 * 10 * 2 * 1536 * 7168,
+            258_257_436_246,
+        ),
+        (
+            "mistral-5-nano",
+            95.2e9,
+            6.7e9,
+            72,
+            3072,
+            16,
+            8,
+            32,
+            24,
+            28 * 10 * 2 * 768 * 4096,
+            63_283_851_710,
+        ),
+    ],
+)
+def test_mistral5_mixed_checkpoint_and_hybrid_state(
+    key, total, active, layers, hidden, heads, sparse, gdp, gdp_heads, routed, size
+):
+    assert MODELS[key] in models_by_kind()["llm"]["Mistral"]
+    model = configured(key, "mxfp4", kv="auto")
+    assert (model.total_params, model.active_params, model.layers) == (total, active, layers)
+    assert (model.hidden_size, model.num_heads, model.kv_heads, model.head_dim) == (
+        hidden,
+        heads,
+        1,
+        256,
+    )
+    assert (model.moe_routed_experts, model.moe_active_experts, model.moe_shared_experts) == (
+        512,
+        10,
+        1,
+    )
+    assert model.max_context_tokens == 1_048_576
+    assert {"ctx_128k", "images", "reasoning", "tools"} <= model.capabilities
+    assert model.native_precision_key == "mxfp4"
+    profile = MODEL_ARTIFACT_PROFILES[(key, model.selected_artifact_id)]
+    source = OPEN_MODEL_ARCHITECTURE_SOURCES[key]
+    assert source.config_url.endswith(f"/{profile.source_revision}/params.json")
+    assert profile.captured_at == "2026-12-17"
+    assert _storage_bytes(profile.storage_format_counts) == model.weight_bytes("mxfp4") == size
+    assert model.compute_shares("mxfp4")["mxfp4"] == pytest.approx(routed / active)
+    assert model.active_weight_bytes("mxfp4") == pytest.approx(
+        routed * 17 / 32 + (active - routed) * 2
+    )
+
+    # FP8 MQA and index keys are replicated. A decode reads only the selected
+    # KV positions but scans every index key, even past the 2,048-token cap.
+    seq = 8192
+    resident = sparse * seq * (2 * 256 + 128)
+    reads = sparse * (2048 * 2 * 256 + seq * 128)
+    assert per_replica_token_kv_cache_bytes(model, seq, "mxfp4", 1, 2) == resident
+    assert per_replica_token_kv_read_bytes(model, seq, "mxfp4", 1, 2) == reads
+    bf16 = configured(key, "mxfp4", kv="bf16")
+    assert per_replica_token_kv_cache_bytes(bf16, seq, "mxfp4", 1, 2) == 2 * resident
+
+    # One FP32 matrix plus BF16 convolution history for Q and three K/V pairs.
+    state = gdp * gdp_heads * (128 * 64 * 4 + 3 * (128 + 3 * (128 + 64)) * 2)
+    assert linear_attention_state_bytes(model, "mxfp4") == state
+    assert per_replica_recurrent_state_bytes(bf16, "mxfp4", 1, 2) == state / 2
+    assert _linear_attention_work(model, seq) == seq * gdp * gdp_heads * 128 * 64 * 7
+
+
+@pytest.mark.parametrize(
+    "key,price,cached,output,score",
+    [
+        ("mistral-5-flash", 0.21, 0.025, 0.60, 40.4),
+        ("mistral-5-nano", 0.105, 0.0125, 0.30, 35.7),
+    ],
+)
+def test_mistral5_preview_api_rates_and_limits(key, price, cached, output, score):
+    row = CLOUD_MODELS[key]
+    assert row["vendor"] == "Mistral" and row["api_model"] == key
+    assert row["pricing_captured_at"] == "2026-12-17"
+    assert row["quality"] == MODELS[key].quality == aa_intelligence_to_quality(score)
+    assert row["token_efficiency"] == MODELS[key].token_efficiency == 1.0
+    quote, cost = cloud_quote(row, in_len=1000, out_len=1000, hit=0.5)
+    assert quote["effective_in_per_m"] == price
+    assert quote["effective_cached_in_per_m"] == cached
+    assert quote["effective_out_per_m"] == output
+    assert cost * quote["success_rate"] == pytest.approx((price + cached + 2 * output) / 4)
+    assert cloud_quote(row, out_len=256_000)[0] is not None
+    assert cloud_quote(row, out_len=256_001)[0] is None
+    assert cloud_quote(row, in_len=999_999, out_len=1)[0] is not None
+    assert cloud_quote(row, in_len=1_000_000, out_len=1)[0] is None
 
 
 def test_december_09_ling_fp8_target_excludes_mtps_storage():

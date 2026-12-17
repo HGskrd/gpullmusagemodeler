@@ -2,7 +2,7 @@
 
 from .cloud_releases_202611 import CLOUD_RELEASE_PROXIES, apply_cloud_release_updates
 from .hardware import PREVIEW_ASSUMPTIONS
-from .quality import aa_intelligence_to_quality, aa_output_tokens_to_efficiency
+from .quality import AA_MODEL_METRICS, aa_intelligence_to_quality, aa_output_tokens_to_efficiency
 
 CLOUD_PRICING_CAPTURED_AT = "2026-09-21"
 CLOUD_PRICING_SOURCES = {
@@ -477,6 +477,41 @@ CLOUD_MODELS.update(
     }
 )
 
+for _variant, _input, _cached, _output in (
+    ("Flash", 0.21, 0.025, 0.60),
+    ("Nano", 0.105, 0.0125, 0.30),
+):
+    _key = f"mistral-5-{_variant.lower()}"
+    _source = f"https://docs.mistral.ai/models/{_key}"
+    _note = (
+        "Public preview rates. The API accepts 1,000,000 tokens. The open checkpoint "
+        "supports 1,048,576 positions. Quality uses the model card's Max reasoning "
+        "score. Token efficiency uses the neutral baseline."
+    )
+    CLOUD_MODELS[_key] = {
+        "label": f"Mistral 5 {_variant} Preview",
+        "vendor": "Mistral",
+        "api_model": _key,
+        "released_at": "2026-12-17",
+        "pricing_captured_at": "2026-12-17",
+        "pricing_source": _source,
+        "price_note": _note,
+        "in_per_m": _input,
+        "cached_in_per_m": _cached,
+        "out_per_m": _output,
+        "max_context_tokens": 1_000_000,
+        "max_input_tokens": 1_000_000,
+        "max_output_tokens": 256_000,
+        "supported_service_tiers": ("standard",),
+        "capabilities": ("tools", "ctx_128k", "images", "reasoning"),
+    }
+    PREVIEW_ASSUMPTIONS[f"cloud:{_key}"] = {
+        "captured_at": "2026-12-17",
+        "status": "Public API preview with open weights",
+        "source": _source,
+        "assumptions": (_note,),
+    }
+
 for _cloud in CLOUD_MODELS.values():
     _pricing_source = CLOUD_PRICING_SOURCES.get(str(_cloud["vendor"]))
     if _pricing_source:
@@ -499,6 +534,8 @@ AA_CLOUD_METRICS: dict[str, tuple[float, float]] = {
     "gemini-flash-lite": (35.0, 36.0),  # Compact Gemini 3-family proxy.
     "mistral-medium": (39.0, 90.0),  # Mistral Medium 3.5.
     "mistral-large": (37.0, 60.0),  # Mistral Large 3 family proxy pending a direct row.
+    "mistral-5-flash": AA_MODEL_METRICS["mistral-5-flash"],
+    "mistral-5-nano": AA_MODEL_METRICS["mistral-5-nano"],
     "mistral-small": (31.0, 35.0),  # Size-class proxy pending a direct Mistral Small 4 row.
     "mistral-large-2": (15.0, 2.6),  # Compatibility anchor for imported legacy policies.
     "codestral-2501": (
@@ -690,6 +727,10 @@ for _new_key, _parent_key in CLOUD_RELEASE_PROXIES.items():
 CORPO_CLOUD_PRESETS["november_2026"] = {
     "label": "Recent API releases · November 2026",
     "models": (*CLOUD_RELEASE_PROXIES, "mistral-large-4"),
+}
+CORPO_CLOUD_PRESETS["mistral_5"] = {
+    "label": "Mistral 5 Preview",
+    "models": ("mistral-5-flash", "mistral-5-nano"),
 }
 
 

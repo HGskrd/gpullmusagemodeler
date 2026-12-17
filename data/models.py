@@ -212,6 +212,8 @@ MODEL_ORDER: tuple[str, ...] = (
     "ms4",
     "ml3",
     "mistral-large-4",
+    "mistral-5-flash",
+    "mistral-5-nano",
     "granite42-3b",
     "granite42-8b",
     "granite42-30b",

@@ -336,6 +336,10 @@ AA_MODEL_METRICS: dict[str, tuple[float, float]] = {
     ),  # Proxy from Devstral Small (Jul '25'); no AA page for Codestral 22B found.
     "mm31": (21.0, 7.6),
     "mistral-medium-3.5": (39.0, 90.0),
+    # Dec 17 preview cards, AA v5.0.2 at Max effort. No comparable suite
+    # token totals are given, so keep the neutral efficiency baseline.
+    "mistral-5-flash": (40.4, AA_TOKEN_EFFICIENCY_REF_OUTPUT_TOKENS_M),
+    "mistral-5-nano": (35.7, AA_TOKEN_EFFICIENCY_REF_OUTPUT_TOKENS_M),
     "ms4": (19.0, 3.9),
     "ml3": (23.0, 5.2),
     "granite42-3b": (14.0, 12.0),

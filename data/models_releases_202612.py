@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from .hardware import PREVIEW_ASSUMPTIONS
 from .model_class import (
     EmbeddingProfile,
     Model,
@@ -10,7 +11,7 @@ from .model_class import (
 )
 from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES, ModelArchitectureSource
 from .models_releases_202610 import RELEASE_MODELS
-from .specs import QuantizationProfile
+from .specs import MXFP4_WEIGHT_BPP, QuantizationProfile
 
 CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
 ARTIFACTS: dict[tuple[str, str], QuantizationProfile] = {}
@@ -51,6 +52,167 @@ def _register(
     )
     CHECKPOINTS[pair] = profile
     ARTIFACTS[(model.key, profile.artifact_id)] = profile
+
+
+def _register_mistral5(
+    variant: str,
+    repo: str,
+    revision: str,
+    *,
+    total: float,
+    active: float,
+    hidden: int,
+    heads: int,
+    sparse: int,
+    index_heads: int,
+    gdp: int,
+    gdp_heads: int,
+    moe: int,
+    latent: int,
+    intermediate: int,
+    size: int,
+    counts: dict[str, int],
+) -> None:
+    captured = "2026-12-17"
+    key = f"mistral-5-{variant.lower()}"
+    # The hybrid pattern counts attention and FFN sublayers separately.
+    # Each 'E' has two squared-ReLU projections per routed expert.
+    routed = moe * 10 * 2 * latent * intermediate
+    share = routed / active
+    active_bytes = routed * MXFP4_WEIGHT_BPP + (active - routed) * 2
+    note = (
+        f"NemoChonk preview. {gdp} GDP, {sparse} sparse MQA, {moe} MoE and 4 dense "
+        "sublayers. Only routed experts use packed MXFP4. The full checkpoint includes "
+        "vision and the three-token MTP drafter. Text estimates omit image processing "
+        "and speculative speedup. Non-routed compute and traffic use a BF16 proxy. "
+        "FP8 KV and index keys exclude runtime padding and scale overhead. "
+        "Throughput and token efficiency are uncalibrated. Quality uses the model "
+        "card's Artificial Analysis v5.0.2 score at maximum reasoning effort."
+    )
+    model = Model(
+        key=key,
+        name=f"Mistral 5 {variant} Preview",
+        cat="Mistral",
+        color="#C2410C" if variant == "Flash" else "#EA7809",
+        total_params=total,
+        active_params=active,
+        prefill_active_params=active,
+        is_moe=True,
+        layers=gdp + sparse + moe + 4,
+        hidden_dim=hidden,
+        num_heads=heads,
+        kv_heads=1,
+        head_dim=256,
+        is_mla=False,
+        attention_layers=sparse,
+        kv_layers=sparse,
+        sparse_attention_top_k=2048,
+        sparse_indexer_layers=sparse,
+        sparse_indexer_heads=index_heads,
+        sparse_indexer_head_dim=128,
+        sparse_indexer_compression_ratio=1,
+        sparse_indexer_cache_elements_per_compressed_token=128,
+        linear_attention_layers=gdp,
+        linear_attention_heads=gdp_heads,
+        linear_attention_head_dim=64,
+        linear_attention_k_heads=gdp_heads,
+        linear_attention_k_head_dim=128,
+        linear_attention_conv_kernel=4,
+        linear_attention_delta_steps=3,
+        moe_latent_dim=latent,
+        moe_intermediate_dim=intermediate,
+        moe_routed_experts=512,
+        moe_active_experts=10,
+        moe_shared_experts=1,
+        activation_label="Squared ReLU",
+        max_context_tokens=1_048_576,
+        extra_capabilities=frozenset({"images", "reasoning"}),
+        attention_label=f"{gdp} GDP + {sparse} sparse MQA · top 2,048",
+        native_precision="mxfp4",
+        native_precision_label="Official MXFP4 + BF16",
+        native_precision_note=note,
+        architecture_note=note,
+        quality_confidence=0.65,
+    )
+    DECEMBER_MODELS[key] = model
+    source = ModelArchitectureSource(
+        f"https://huggingface.co/{repo}", revision, f"Captured {captured}. {note}", "params.json"
+    )
+    OPEN_MODEL_ARCHITECTURE_SOURCES[key] = source
+    PREVIEW_ASSUMPTIONS[f"model:{key}"] = {
+        "captured_at": captured,
+        "status": "Open-weight preview",
+        "source": f"{source.repository}/tree/{revision}",
+        "assumptions": (note,),
+    }
+    pair, profile = _artifact_profile(
+        model_key=key,
+        precision_key=model.native_precision,
+        label=model.native_precision_label,
+        source_repo=repo,
+        source_revision=revision,
+        total_weight_bytes=size,
+        storage_format_counts=counts,
+        compute_precision_shares={"mxfp4": share, "bf16": 1 - share},
+        quantized=("Routed experts (MXFP4 with group-32 scales)",),
+        retained=("BF16 attention, shared experts, dense layers, embeddings and vision",),
+        notes=note,
+        quant_algo="MXFP4",
+        group_size=32,
+        kv_cache_format="FP8",
+        captured_at=captured,
+        storage_evidence="Pinned consolidated.safetensors.index.json and all shard headers.",
+    )
+    profile = replace(
+        profile,
+        active_weight_bytes_per_param_override=active_bytes / active,
+        active_traffic_evidence="10 of 512 routed experts per MoE sublayer, remainder at BF16.",
+        runtime_evidence=(
+            "Mistral reference vLLM fork, kernel throughput uncalibrated. "
+            "https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/"
+            "16916ca8d880553d3fa46e40715654c1b6d2f2c3"
+        ),
+    )
+    CHECKPOINTS[pair] = profile
+    ARTIFACTS[(key, profile.artifact_id)] = profile
+
+
+_register_mistral5(
+    "Flash",
+    "mistralai/NemoChonk-Flash-422B-A24B-Preview",
+    "418b84aa0a1f4c912fe220f544f515a44b259389",
+    total=422.1e9,
+    active=24.1e9,
+    hidden=5632,
+    heads=32,
+    sparse=12,
+    index_heads=8,
+    gdp=40,
+    gdp_heads=40,
+    moe=36,
+    latent=1536,
+    intermediate=7168,
+    size=258_257_436_246,
+    counts={"U8": 221_610_246_144, "BF16": 18_323_557_163, "F32": 18_944},
+)
+_register_mistral5(
+    "Nano",
+    "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+    "734979ee6f2e51b194a223139ce58b00f7a6dde2",
+    total=95.2e9,
+    active=6.7e9,
+    hidden=3072,
+    heads=16,
+    sparse=8,
+    index_heads=4,
+    gdp=32,
+    gdp_heads=24,
+    moe=28,
+    latent=768,
+    intermediate=4096,
+    size=63_283_851_710,
+    counts={"U8": 49_627_004_928, "BF16": 6_746_801_375, "F32": 40_811_008},
+)
 
 
 _LING_NOTE = (

@@ -146,23 +146,7 @@ def _compressed_indexer_cache_bytes(m: Model, seq_len: float, prec: str) -> floa
 
 
 def linear_attention_state_bytes(m: Model, prec: str) -> float:
-    short_conv_bytes = m.short_conv_state_elements * m.convolution_bytes_per_elem(prec)
-    layers = m.linear_attention_layer_count
-    if layers <= 0:
-        return short_conv_bytes
-
-    heads = m.linear_attention_head_count
-    head_dim = m.linear_attention_head_size
-    k_heads = m.linear_attention_k_head_count
-    k_head_dim = m.linear_attention_k_head_size
-    conv_len = m.linear_attention_kernel_size - 1
-
-    recurrent_elems = heads * head_dim * head_dim
-    conv_elems = conv_len * ((heads * head_dim) + (2 * k_heads * k_head_dim))
-    return short_conv_bytes + layers * (
-        recurrent_elems * m.recurrent_bytes_per_elem(prec)
-        + conv_elems * m.convolution_bytes_per_elem(prec)
-    )
+    return _per_tp_linear_attention_state_bytes_uncached(m, prec, 1)
 
 
 def _head_aligned_tp_shards(heads: int, tp: int) -> int:
@@ -208,9 +192,14 @@ def _per_tp_linear_attention_state_bytes_uncached(m: Model, prec: str, tp: int) 
     head_shards = _head_aligned_tp_shards(heads, tp)
     k_head_shards = _head_aligned_tp_shards(k_heads, tp)
 
-    recurrent_elems = heads * head_dim * head_dim / head_shards
+    # GDP keeps one V × K matrix per head, with one query and a K/V pair
+    # for each delta step in the causal convolution. Retain the square-state
+    # convention for models without a GDP profile.
+    steps = m.linear_attention_delta_steps or 1
+    state_width = k_head_dim if m.linear_attention_delta_steps else head_dim
+    recurrent_elems = heads * head_dim * state_width / head_shards
     conv_elems = conv_len * (
-        (heads * head_dim / head_shards) + (2 * k_heads * k_head_dim / k_head_shards)
+        steps * heads * head_dim / head_shards + (1 + steps) * k_heads * k_head_dim / k_head_shards
     )
     return short_conv_bytes + layers * (
         recurrent_elems * m.recurrent_bytes_per_elem(prec)
@@ -382,6 +371,16 @@ def per_replica_kv_cache_bytes(m: Model, seq_len: float, prec: str, pp: int, tp:
     return value
 
 
+def _sparse_mqa(m: Model) -> bool:
+    # The single KV head and its sparse index are both replicated across TP.
+    return (
+        m.kv_heads == 1
+        and m.sparse_attention_top_k > 0
+        and not m.local_attention_layers
+        and not m.is_mla
+    )
+
+
 def per_replica_token_kv_cache_bytes(
     m: Model, seq_len: float, prec: str, pp: int, tp: int
 ) -> float:
@@ -401,7 +400,7 @@ def per_replica_token_kv_cache_bytes(
             _shared_sparse_global_cache_bytes(m, seq_len)
             + _shared_sparse_local_cache_bytes(m, seq_len) * pp_fraction
         ) / kv_shards(m, tp)
-    if m.is_mla:
+    if m.is_mla or _sparse_mqa(m):
         token_cache = kv_cache_bytes_for_sequence(m, seq_len, prec) / kv_shards(m, tp)
     else:
         full_layers, local_layers = _split_attention_layers(
@@ -438,7 +437,9 @@ def per_replica_token_kv_read_bytes(m: Model, seq_len: float, prec: str, pp: int
             full_bytes / kv_shards_for_heads(_kv_heads_for_layer(m, True), tp)
             + local_bytes / kv_shards_for_heads(_kv_heads_for_layer(m), tp)
         ) * _pp_peak_fraction(m, max(pp, 1))
-    if m.is_mla and m.local_kv_layers >= 0 and m.shared_sparse_attention is None:
+    if _sparse_mqa(m) or (
+        m.is_mla and m.local_kv_layers >= 0 and m.shared_sparse_attention is None
+    ):
         return (
             attention_kv_read_bytes_for_sequence(m, seq_len, prec)
             * _pp_peak_fraction(m, max(pp, 1))

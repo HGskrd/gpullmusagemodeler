@@ -458,6 +458,9 @@ class Model:
     # Explicit text-path traffic for dense multimodal models and table-heavy
     # backbones; zero preserves historical full-checkpoint read assumptions.
     active_weight_params: float = 0.0
+    # Gated Delta Product (GDP) projects one K/V pair per update, sharing
+    # one rectangular recurrent matrix across all updates for a token.
+    linear_attention_delta_steps: int = 0
 
     @property
     def cache_key(self) -> str:

@@ -30,6 +30,13 @@ def _linear_attention_work(m: Model, seq_len: float) -> float:
         return 0.0
     heads = m.linear_attention_head_count
     head_dim = m.linear_attention_head_size
+    if m.linear_attention_delta_steps:
+        # GDP performs a matrix-vector product and a rank-one update per
+        # delta step, then one query readout. Callers count two FLOPs per MAC.
+        passes = 2 * m.linear_attention_delta_steps + 1
+        return (
+            layers * heads * head_dim * m.linear_attention_k_head_size * passes * max(seq_len, 0.0)
+        )
     return layers * heads * head_dim * head_dim * max(seq_len, 0.0)
 
 
