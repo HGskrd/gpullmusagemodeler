@@ -51,7 +51,8 @@ def test_new_releases_have_pinned_sources_and_correct_picker_kind(key):
     )
     assert len(OPEN_MODEL_ARCHITECTURE_SOURCES[key].revision) == 40
     if key in TEXT_KEYS:
-        assert model.quality_confidence == 0
+        reviewed = {"beam-1.0-501b-a23b", "nemotron35-super-vl", "muse-spark-open-816b-a42b"}
+        assert model.quality_confidence == (0.65 if key in reviewed else 0)
         assert "uncalibrated" in model.architecture_note
         assert model.speculative_profiles == ()
 

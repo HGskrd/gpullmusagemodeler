@@ -3,8 +3,10 @@
    remove. Capacity outputs (users, KV) live in the technical result step.
    ▸ opens a full-width row with every remaining setting and engine detail. #}
 {% set is_llm = not m.is_embedding_model and not m.is_asr_model and not m.is_decision_model %}
+{% set release = info.quality_evidence.get("release") if is_llm else none %}
+{% if is_llm %}{% set aa_score = release.score if release else quality_to_aa_intelligence(m.quality) %}{% endif %}
 {% set notes = namespace(items=[]) %}
-{% if m.local_capacity_proxy %}{% set notes.items = ['Hosted release with no public checkpoint. Local fit, speed and cost are hypothetical.'] %}{% endif %}
+{% if m.local_capacity_proxy %}{% set notes.items = ['No public local checkpoint. Local fit, speed and cost are hypothetical.'] %}{% endif %}
 {% for alert in info.precision_alerts + info.prefill_alerts + info.decode_alerts %}
   {% if alert not in notes.items %}{% set notes.items = notes.items + [alert] %}{% endif %}
 {% endfor %}
@@ -131,7 +133,7 @@
 <div class="mr-c">
   {% if is_llm %}
   {% set q = effective_quality(m) %}
-  <span class="mr-q" title="Quality {{ '%.2f'|format(q) }} on a 0–1 scale, confidence-adjusted (raw {{ '%.2f'|format(m.quality) }}, benchmark confidence {{ '%.0f'|format(m.quality_confidence * 100) }}%{% if m.quality_confidence > 0 %}, AA {{ '%.1f'|format(quality_to_aa_intelligence(m.quality)) }}{% endif %}). A use case is served only by models at or above its quality floor. Token efficiency {{ '%.2f'|format(m.token_efficiency) }}×.">
+  <span class="mr-q" title="Quality {{ '%.2f'|format(q) }} on a 0–1 scale, confidence-adjusted (raw {{ '%.2f'|format(m.quality) }}, benchmark confidence {{ '%.0f'|format(m.quality_confidence * 100) }}%{% if m.quality_confidence > 0 %}, AA {{ '%.1f'|format(aa_score) }}{% endif %}). A use case is served only by models at or above its quality floor. Token efficiency {{ '%.2f'|format(m.token_efficiency) }}×.">
     <span class="mr-qbar"><i style="width:{{ (q * 100)|round(1) }}%"></i></span><span class="M">{{ "%.2f"|format(q) }}</span>
   </span>
   {% else %}<span class="T">—</span>{% endif %}
@@ -345,6 +347,7 @@
   <div class="T" style="margin-bottom:3px;" title="{{ ep.note }} Source: {{ ep.source }}.">
     {{ ep.mode_label }} · {{ ep.output_dim }}d{% if ep.late_interaction_dim %} / late {{ ep.late_interaction_dim }}d{% endif %} · max {{ ep.input_limit(query=state.embedding_doc_pre == 'Query', extended_context=state.embedding_doc_pre == 'Extended')|fmt_num }} tok{% if ep.storage_format %} · {{ ep.storage_format }} vectors{% endif %}
   </div>
+  {% if m.local_capacity_proxy %}<div class="T">{{ m.architecture_note }}</div>{% endif %}
   {% if ep.extended_sequence_length %}
   <div class="T">{% if ep.query_length %}Query {{ ep.query_length|fmt_num }} · {% endif %}Document {{ ep.max_sequence_length|fmt_num }} · Extended {{ ep.extended_sequence_length|fmt_num }} tokens</div>
   {% endif %}
@@ -389,19 +392,33 @@
   {% endif %}
   {% if not m.is_asr_model and not m.is_embedding_model and not m.is_decision_model %}
   <div class="T" style="margin-bottom:3px;display:flex;gap:6px;flex-wrap:wrap;">
-    {% if m.quality_confidence > 0 %}
-    <span class="tip" title="Artificial Analysis Intelligence Index anchor, transformed internally only for routing. Scores supplied through a family proxy are confidence-discounted.">AA&nbsp;{{ "%.1f"|format(quality_to_aa_intelligence(m.quality)) }}</span>
+    {% if release %}
+    <a class="tip" href="{{ release.source }}" target="_blank" rel="noopener noreferrer" title="{{ release.evaluation }} · checked {{ release.checked }}. Published score before the routing floor of 7 and confidence adjustment. Local settings may differ.">AA&nbsp;{{ "%.1f"|format(aa_score) }} · v{{ release.version }}</a>
+    {% elif m.local_capacity_proxy %}
+    <span class="tip" title="Historical hosted estimate transferred to this hypothetical local model.">Historical AA proxy&nbsp;{{ "%.1f"|format(aa_score) }}</span>
+    {% elif m.quality_confidence > 0 %}
+    <span class="tip" title="Artificial Analysis Intelligence Index anchor, transformed internally only for routing. Scores supplied through a family proxy are confidence-discounted.">AA&nbsp;{{ "%.1f"|format(aa_score) }}</span>
     {% else %}
-    <span class="tip" title="No comparable independent quality or token-efficiency benchmark is available. Routing uses an explicitly discounted placeholder.">Quality uncalibrated</span>
+    <span class="tip" title="General routing uses a discounted placeholder. Domain scores apply only to matching workloads.">General quality uncalibrated</span>
     {% endif %}
     <span class="tip" title="Confidence-adjusted general routing quality. Raw Q {{ '%.2f'|format(m.quality) }} · benchmark confidence {{ '%.0f'|format(m.quality_confidence * 100) }}%.">Q general&nbsp;{{ "%.2f"|format(effective_quality(m)) }}</span>
-    {% for domain, anchor in MODEL_DOMAIN_QUALITY_ANCHORS.get(m.key, {}).items() %}
-    <span class="tip" title="{{ anchor.benchmark }} raw {{ '%.1f'|format(anchor.raw_score) }} · confidence {{ '%.0f'|format(anchor.confidence * 100) }}%{% if anchor.note %} · {{ anchor.note }}{% endif %}">
+    {% for domain, anchor in info.quality_evidence.domains.items() %}
+    <a class="tip" href="{{ anchor.source }}" target="_blank" rel="noopener noreferrer" title="{{ anchor.benchmark }} raw {{ '%g'|format(anchor.raw_score) }} · confidence {{ '%.0f'|format(anchor.confidence * 100) }}%{% if anchor.note %} · {{ anchor.note }}{% endif %}">
       Q {{ QUALITY_DOMAIN_LABELS[domain]|lower }}&nbsp;{{ "%.2f"|format(effective_quality(m, domain)) }}
-    </span>
+    </a>
     {% endfor %}
+    {% if release or info.quality_evidence.placeholder %}
+    <span class="tip" title="No compatible output-token total for this release.">η&nbsp;{{ "%.2f"|format(m.token_efficiency) }}× uncalibrated</span>
+    {% else %}
     <span class="tip" title="Token efficiency: 1.00× = 10M output tokens on AA's Intelligence Index reference; 0.50× = twice as verbose (thinks ~2× longer); 2.00× = half as many output tokens. Effective $/M scales the output side only, so long-prompt workloads are penalized less than pure generation workloads.">η&nbsp;{{ "%.2f"|format(m.token_efficiency) }}×</span>
+    {% endif %}
   </div>
+  {% if info.quality_evidence.get("unmatched") %}
+  <div class="T">{{ info.quality_evidence.unmatched.reason }} <a href="{{ info.quality_evidence.unmatched.source }}" target="_blank" rel="noopener noreferrer">Model card</a></div>
+  {% endif %}
+  {% if info.runtime_reference %}
+  <div class="T">{{ info.runtime_reference.summary }} <a href="{{ info.runtime_reference.source }}" target="_blank" rel="noopener noreferrer">Published benchmark</a></div>
+  {% endif %}
   {% endif %}
   {% if m.is_moe %}
   <div class="T" style="margin-bottom:3px;">

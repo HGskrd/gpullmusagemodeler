@@ -75,7 +75,7 @@ def _append_deployments(lines, state):
             info = get_model_info(state, am)
             if model.local_capacity_proxy:
                 lines.append(
-                    f"  {model.name} is hosted. Local fit, speed and cost are hypothetical."
+                    f"  {model.name} has no public local checkpoint. Local fit, speed and cost are hypothetical."
                 )
             if info["issue"]:
                 issue = info["issue"]
@@ -175,6 +175,23 @@ def _append_deployments(lines, state):
                 f"{gpu_name} x{am.gpu_count}; P {strategy_label(am.prefill_tp, am.prefill_pp, am.prefill_dp)}, "
                 f"D {strategy_label(am.tp, am.pp, am.dp)}"
             )
+            if reference := info["runtime_reference"]:
+                lines.append(f"  {reference['summary']} {reference['source']}")
+            evidence = info["quality_evidence"]
+            if evidence["placeholder"]:
+                lines.append("  General quality is a discounted placeholder.")
+            if unmatched := evidence.get("unmatched"):
+                lines.append(f"  {unmatched['reason']} {unmatched['source']}")
+            if evidence["domains"]:
+                results = [
+                    f"{domain} {anchor.raw_score:g} ({anchor.benchmark}, {anchor.confidence:.0%} confidence)"
+                    for domain, anchor in evidence["domains"].items()
+                ]
+                lines.append("  Domain evidence · " + " · ".join(results))
+                for source in dict.fromkeys(
+                    anchor.source for anchor in evidence["domains"].values()
+                ):
+                    lines.append(f"  {source}")
             if "images" in model.capabilities:
                 lines.append(
                     "  Vision-enabled runtime required for images. Timing excludes image encoding."

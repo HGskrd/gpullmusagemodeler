@@ -10,7 +10,8 @@ import uuid
 from app_factory import create_test_app
 
 import web.session_store as session_store
-from data import MODELS, models_by_kind, required_quality
+from data import MODELS, effective_quality, model_profile_quality, models_by_kind, required_quality
+from domain.project import Project
 from planner_service import add_model, plan_model_add
 from presentation.model_cards import get_model_info
 from presentation.model_picker import (
@@ -135,6 +136,34 @@ class ModelPickerRowTests(unittest.TestCase):
             )
         self.assertGreater(TIGHT_KV_HEADROOM_FRACTION, 0)
 
+    def test_quality_filter_explains_a_domain_match_below_the_general_threshold(self):
+        coding = Project(
+            1,
+            "Code",
+            0.55,
+            1_000_000,
+            20.0,
+            min_success_rate=0.85,
+            requires=frozenset({"ctx_128k", "tools"}),
+            quality_weights={"coding": 0.7, "reasoning": 0.2, "long_context": 0.1},
+        )
+        state = PlannerState(projects=[coding])
+        model = MODELS["nemotron35-super-vl"]
+        floor = panel_quality_floor(state)
+        assert floor is not None
+        row = picker_row(state, model, floor, True)
+        self.assertAlmostEqual(row.quality, 0.3438490566)
+        self.assertGreater(floor, 0.72)
+        self.assertTrue(row.passes_quality)
+        self.assertEqual(row.quality_matches, ("Code",))
+        self.assertIsNone(
+            panel_quality_floor(
+                PlannerState(
+                    projects=[Project(2, "Audio", 0.1, 1_000_000, 20.0, workload_kind="asr")]
+                )
+            )
+        )
+
     def test_quality_floor_is_least_demanding_use_case(self):
         state = PlannerState(gpus=[GpuPool(1, "H100", 8)])
         self.assertIsNone(panel_quality_floor(state))
@@ -143,13 +172,26 @@ class ModelPickerRowTests(unittest.TestCase):
         expected = min(
             required_quality(p.difficulty, p.min_success_rate, quality_floor=p.quality_floor)
             for p in base.projects
+            if p.workload_kind == "llm"
         )
         self.assertAlmostEqual(panel_quality_floor(base), expected)
         rows = picker_rows(base, models_by_kind()["llm"], "llm")
         flat = [row for group in rows.values() for row in group]
         for row in flat:
             assert row.quality is not None
-            self.assertEqual(row.passes_quality, row.quality + 1e-9 >= expected)
+            self.assertEqual(row.quality, effective_quality(row.model))
+            # The displayed minimum only summarizes the panel. Match each
+            # workload independently, including its required capabilities.
+            matches = tuple(
+                p.name
+                for p in base.projects
+                if p.workload_kind == "llm"
+                and p.requires <= row.model.capabilities
+                and model_profile_quality(row.model, p.quality_weights, p.quality_domain) + 1e-9
+                >= required_quality(p.difficulty, p.min_success_rate, quality_floor=p.quality_floor)
+            )
+            self.assertEqual(row.quality_matches, matches)
+            self.assertEqual(row.passes_quality, bool(matches))
         # Non-LLM kinds carry no quality and never fail the quality chip.
         embed = picker_rows(base, models_by_kind()["embedding"], "embedding")
         self.assertTrue(

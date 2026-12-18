@@ -39,7 +39,12 @@ class PickerRow:
     fit_title: str
     passes_fit: bool
     quality: Optional[float]
-    passes_quality: bool
+    # None means the filter is inactive. An empty tuple means no match.
+    quality_matches: tuple[str, ...] | None
+
+    @property
+    def passes_quality(self) -> bool:
+        return self.quality_matches is None or bool(self.quality_matches)
 
     @property
     def search_text(self) -> str:
@@ -48,12 +53,14 @@ class PickerRow:
 
 
 def panel_quality_floor(state: PlannerState) -> Optional[float]:
-    """Display-only general-quality threshold; eligibility uses each project's profile."""
-    if not state.projects:
-        return None
+    """Lowest LLM threshold for display. Each use case has its own profile."""
     return min(
-        required_quality(p.difficulty, p.min_success_rate, quality_floor=p.quality_floor)
-        for p in state.projects
+        (
+            required_quality(p.difficulty, p.min_success_rate, quality_floor=p.quality_floor)
+            for p in state.projects
+            if p.workload_kind == "llm"
+        ),
+        default=None,
     )
 
 
@@ -61,10 +68,10 @@ def picker_row(
     state: PlannerState, model: Model, quality_floor: Optional[float], is_llm: bool
 ) -> PickerRow:
     quality = effective_quality(model) if is_llm else None
-    passes_quality = (
-        quality is None
-        or not state.projects
-        or any(model_serves_project(model, project) for project in state.projects)
+    quality_matches = (
+        tuple(p.name for p in state.projects if model_serves_project(model, p))
+        if is_llm and quality_floor is not None
+        else None
     )
     if not state.gpus:
         return PickerRow(
@@ -76,7 +83,7 @@ def picker_row(
             "Add a GPU pool to check fit",
             True,
             quality,
-            passes_quality,
+            quality_matches,
         )
     plan = plan_model_add(state, model)
     if plan is None:
@@ -90,7 +97,7 @@ def picker_row(
             no_fit_reason(state, model),
             False,
             quality,
-            passes_quality,
+            quality_matches,
         )
     gpu = plan.pool.gpu
     configured = plan.model
@@ -106,7 +113,7 @@ def picker_row(
             plan.issue.detail,
             False,
             quality,
-            passes_quality,
+            quality_matches,
         )
     if not plan.fits_now:
         free = state.free_gpu_for_pool(plan.pool.uid)
@@ -119,7 +126,7 @@ def picker_row(
             f"Needs {plan.gpus_needed} × {gpu.name}; {free} free",
             False,
             quality,
-            passes_quality,
+            quality_matches,
         )
     tp, pp, _ = plan.layout
     memory = compute_memory(
@@ -148,7 +155,7 @@ def picker_row(
             f"Fits on {plan.gpu_count} × {gpu.name}, {left_gb:.1f} GB per GPU left for {buffer}",
             True,
             quality,
-            passes_quality,
+            quality_matches,
         )
     return PickerRow(
         model,
@@ -159,7 +166,7 @@ def picker_row(
         f"Fits on {plan.gpu_count} free {gpu.name} {noun}",
         True,
         quality,
-        passes_quality,
+        quality_matches,
     )
 
 

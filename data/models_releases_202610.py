@@ -42,8 +42,7 @@ def _register(
 ) -> None:
     note = (
         f"License: {license_name}. Captured {captured_at}. "
-        "Closed-form capacity estimate; throughput and quality are uncalibrated. "
-        + model.architecture_note
+        "Closed-form capacity estimate. Throughput is uncalibrated. " + model.architecture_note
     )
     label = model.native_precision_label
     if model.key == "minimax-m3.1-flash":
@@ -1138,7 +1137,7 @@ _register(
         cat="IBM Granite",
         color="#0F766E",
         total_params=8776400896,
-        active_params=8578482176,
+        active_params=8_380_551_168 + 3 * 4096,
         is_moe=False,
         layers=40,
         num_heads=32,
@@ -1151,15 +1150,22 @@ _register(
         max_context_tokens=131072,
         quality_confidence=0.0,
         native_precision_label="BF16 base+both padded adapters; FP32/I64 switch buffers",
-        architecture_note="Full composed text checkpoint resident including both adapter banks; only decision adapter active. Config num_hidden_layers includes2 analytic switch cache slots: actual learned decoder layers are40/64. Decision softmax reads first-position option-label logits, one request/question forward; no decode loop. Extra ASR is lazy external dependency, excluded from text-only decision residency. Shared chat/decision aliases do not imply independent model pools. Chat/decision assignments reserve independent copies; shared-pool multiplexing and external ASR are not simulated.",
+        architecture_note=(
+            "The pinned BUILD.md lists 8,380,551,168 base parameters. The composed model adds "
+            "three tied vocabulary rows. Both adapter banks remain resident. Ordinary chat "
+            "assumes no adapter control token and skips adapter work. Kernel overhead is "
+            "uncalibrated. The model has 40 learned layers and two extra switch cache slots. "
+            "Separate assignments reserve independent copies. External ASR is excluded."
+        ),
         capabilities_override=frozenset({"tools"}),
-        active_weight_params=8578482176,
+        active_weight_params=8_380_551_168 + 3 * 4096,
     ),
     "ibm-granite/granite-switch-4.1-8b",
     "83a46a256ecda57e9e89e0f688b7c4ed20f35713",
     "apache-2.0",
     17554128920,
     dtype_counts={"BF16": 8776400896, "I64": 100355, "F32": 131072},
+    active_bpp=2.0,  # Active chat matrices are BF16. Switch lookup buffers stay resident.
 )
 
 
@@ -1217,7 +1223,7 @@ _register(
         cat="IBM Granite",
         color="#0F766E",
         total_params=29989814272,
-        active_params=29427777536,
+        active_params=28_865_728_512 + 3 * 4096,
         is_moe=False,
         layers=64,
         num_heads=32,
@@ -1230,15 +1236,22 @@ _register(
         max_context_tokens=131072,
         quality_confidence=0.0,
         native_precision_label="BF16 base+both padded adapters; FP32/I64 switch buffers",
-        architecture_note="Full composed text checkpoint resident including both adapter banks; only decision adapter active. Config num_hidden_layers includes2 analytic switch cache slots: actual learned decoder layers are40/64. Decision softmax reads first-position option-label logits, one request/question forward; no decode loop. Extra ASR is lazy external dependency, excluded from text-only decision residency. Shared chat/decision aliases do not imply independent model pools. Chat/decision assignments reserve independent copies; shared-pool multiplexing and external ASR are not simulated.",
+        architecture_note=(
+            "The pinned BUILD.md lists 28,865,728,512 base parameters. The composed model adds "
+            "three tied vocabulary rows. Both adapter banks remain resident. Ordinary chat "
+            "assumes no adapter control token and skips adapter work. Kernel overhead is "
+            "uncalibrated. The model has 64 learned layers and two extra switch cache slots. "
+            "Separate assignments reserve independent copies. External ASR is excluded."
+        ),
         capabilities_override=frozenset({"tools"}),
-        active_weight_params=29427777536,
+        active_weight_params=28_865_728_512 + 3 * 4096,
     ),
     "ibm-granite/granite-switch-4.1-30b",
     "d0a8805f1c0348f17c0ccb8f7352f149b80103b4",
     "apache-2.0",
     59980955672,
     dtype_counts={"BF16": 29989814272, "I64": 100355, "F32": 131072},
+    active_bpp=2.0,  # Active chat matrices are BF16. Switch lookup buffers stay resident.
 )
 
 
@@ -2053,7 +2066,7 @@ _register(
         is_mla=False,
         hidden_dim=7168,
         max_context_tokens=524288,
-        architecture_note="Pinned release config and tensor inventory. No calibrated quality or speculative speedup is credited.",
+        architecture_note="Pinned release config and tensor inventory. Speculative speedup is uncalibrated.",
         capabilities_override=frozenset({"tools", "reasoning", "ctx_128k"}),
         active_weight_params=33118977024 - 166_911 * 7168,
     ),

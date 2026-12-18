@@ -56,6 +56,8 @@ This project is a closed-form capacity estimator, not a request-level simulator.
 
 Model-fit routing and same-hardware swap recommendations use weighted task-quality profiles across coding, reasoning, long-context, multilingual, vision, and general capability. Domain evidence is blended with a weighted geometric mean so one strong axis cannot fully hide a weak required axis. Every missing model/domain pair falls back to the confidence-adjusted global quality score; benchmark names, raw scores, crosswalks, and sources remain explicit because vendor harnesses are not interchangeable.
 
+The [18 December quality review](docs/quality-review-2026-12-18.md) links the 41 previously unscored language models to release evidence or explains why a result was excluded. It also compares seven single-GPU estimates with published measurements of Ternary Bonsai 2.5 27B. These comparisons leave the capacity forecast unchanged.
+
 Before using a result for procurement or financial planning:
 
 1. Review the pre-filled amortized GPU-hour TCO and replace it with your actual quote or internal chargeback rate when available.

@@ -34,8 +34,8 @@ def test_kimi_k31_is_a_distinct_visible_llm_with_release_geometry():
     assert model.attention_residual_block_count == 8
     assert model.max_context_tokens == 1_048_576
     assert model.capabilities == {"tools", "images", "reasoning", "ctx_128k"}
-    assert model.quality_confidence == 0
-    assert model.key in AA_QUALITY_PLACEHOLDER
+    assert model.quality_confidence == 0.65
+    assert model.key not in AA_QUALITY_PLACEHOLDER
     assert "not a benchmark" in model.architecture_note
     assert MODELS["kimi-k3"].sparse_attention_top_k == 0
 

@@ -19,7 +19,6 @@ EMBEDDING_QUALITY_SOURCES: dict[str, str] = {
     "pplx-embed-v1-0.6b": "Perplexity pplx-embed technical report, MTEB Multilingual v2 retrieval average nDCG@10, INT8.",
     "pplx-embed-v1-4b": "Perplexity pplx-embed technical report, MTEB Multilingual v2 retrieval average nDCG@10, INT8.",
     "pplx-embed-v1-late-0.6b": "Perplexity late-interaction HF model card, BEIR (15 tasks) average nDCG@10.",
-    "cohere-embed-v4-0": "Placeholder: Cohere Embed v4.0 docs publish multimodal and 128k-context product limits, but no comparable public retrieval aggregate was found.",
     "nvidia-nemotron-3-embed-8b": "NVIDIA Nemotron 3 Embed release card/blog, RTEB retrieval average; this is not cross-walked to decontaminated BEIR.",
     "nvidia-nemotron-3-embed-1b": "Placeholder: official 1B config and serving limit are published, but no catalog-comparable retrieval aggregate was isolated.",
 }
@@ -39,14 +38,12 @@ PUBLISHED_EMBEDDING_QUALITY: dict[str, float] = {
     "pplx-embed-v1-0.6b": 0.6541,
     "pplx-embed-v1-4b": 0.6966,
     "pplx-embed-v1-late-0.6b": 0.5661,
-    "cohere-embed-v4-0": 0.6000,
     "nvidia-nemotron-3-embed-8b": 0.7846,
     "nvidia-nemotron-3-embed-1b": 0.5000,
 }
 EMBEDDING_QUALITY_PLACEHOLDER: frozenset[str] = frozenset(
     {
         "meta-encoder-v1",
-        "cohere-embed-v4-0",
         "nvidia-nemotron-3-embed-1b",
     }
 )
@@ -165,6 +162,12 @@ def _cohere_embed_v4_model() -> Model:
         local_attention_window=4096,
         max_context_tokens=128000,
         attention_label="managed multimodal encoder proxy, ctx 128k",
+        architecture_note=(
+            f"Cohere reports {RELEASE_EMBEDDING_METRICS['cohere-embed-v4-0']['value'] * 100:.1f}/100 "
+            "on ViDoRe V3 for hosted Embed 4. This measures visual document retrieval. "
+            "Local text-only capacity is hypothetical and excludes image processing. "
+            f"{RELEASE_EMBEDDING_METRICS['cohere-embed-v4-0']['source']}"
+        ),
         capabilities_override=frozenset(),
         embedding_profile=EmbeddingProfile(
             label="Cohere Embed v4.0",
@@ -172,7 +175,7 @@ def _cohere_embed_v4_model() -> Model:
             output_dim=1536,
             max_sequence_length=128000,
             source="Cohere embed-v4.0 docs",
-            note="Managed/API multimodal embedder for text, images, and mixed document inputs; Cohere publishes 256/512/1024/1536 output dimensions and 128k context, but no local parameter/config card, so capacity uses a conservative 1B encoder proxy.",
+            note="Managed/API multimodal embedder for text, images, and mixed document inputs; Cohere publishes 256/512/1024/1536 output dimensions and 128k context, but no local parameter/config card, so capacity uses a hypothetical 1B encoder proxy.",
             pooling="API embedding",
         ),
     )

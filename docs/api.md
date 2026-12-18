@@ -110,6 +110,18 @@ all allowed fields and bounds.
   `recurrent_precision` (`legacy`, `auto`, `bf16`, `fp32`). Artifact IDs come from
   each model's `artifacts` catalog. Unknown or mismatched IDs are rejected.
   Calculation diagnostics include resolved execution and weight-storage quantities.
+- Catalog language models expose `quality_evidence`. Its `placeholder`,
+  `confidence` and `routing_quality` describe the general estimate. Optional
+  `release` records the raw index value, version and source before clipping.
+  `domains` contains separate benchmark measurements. A model can have both
+  a general placeholder and task evidence. Optional `unmatched` explains
+  excluded evidence. Selected embedding models include `embedding_metric`
+  with its original protocol and comparison group.
+- Calculation diagnostics can include `runtime_reference` for the
+  [supported single-GPU setups](quality-review-2026-12-18.md#single-gpu-runtime-checks).
+  `prefill_2048` and `decode_128` each report `published_tps` and `estimated_tps`
+  in tokens/s. These are separate probes. The forecast does not use either
+  published rate as a multiplier.
 - Assignments require `model_key`, `gpu_uid`, `gpu_count` and `prec`. The pool
   reference must exist in the same panel. `gpu_count: 0` keeps a parked model.
   Optional `tp`, `pp`, `dp` and `prefill_tp`, `prefill_pp`, `prefill_dp` request

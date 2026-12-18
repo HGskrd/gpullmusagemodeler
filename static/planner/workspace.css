@@ -179,7 +179,6 @@
 .model-picker-chip { font:500 10px var(--sans); padding:2px 7px; border-radius:4px; border:1px solid var(--b2); background:transparent; color:var(--fg1); }
 .model-picker-chip[aria-pressed="true"] { background:var(--fg0); color:var(--bg0); border-color:var(--fg0); }
 .model-picker-chip:disabled { opacity:.5; cursor:not-allowed; }
-.model-picker-floor { font-family:var(--mono); font-size:10px; opacity:.85; }
 .picker:has([data-model-picker]) .cat { top:var(--model-picker-head, 84px); }
 .picker .item.model-picker-row { display:grid; grid-template-columns:8px minmax(0,1fr) auto auto; gap:2px 8px; align-items:center; font-size:11px; padding:3px 8px; }
 .model-picker-name { display:flex; flex-direction:column; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

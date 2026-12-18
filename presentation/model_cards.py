@@ -11,6 +11,8 @@ from data import (
     PRECISIONS,
     artifact_options,
 )
+from data.groups import _model_kind
+from data.quality import quality_evidence
 from domain.assignments import GpuPool, ModelAssignment
 from domain.configuration import PlannerState
 from domain.distributions import avg_dist
@@ -39,6 +41,7 @@ from engine.placement.formats import (
 )
 from engine.placement.resolution import DeploymentEvaluation, assignment_issue, evaluate_deployment
 from engine.placement.strategies import preferred_strategy
+from presentation.benchmark_reference import runtime_reference
 from presentation.cards.labels import short_artifact_label as short_artifact_label
 from presentation.cards.labels import short_gpu_label as short_gpu_label
 from presentation.cards.labels import short_note as short_note
@@ -391,6 +394,8 @@ def _build_model_info(
     return {
         "am": am,
         "model": model,
+        "quality_evidence": quality_evidence(model) if _model_kind(model) == "llm" else None,
+        "runtime_reference": runtime_reference(state, am, gpu),
         "gpu_pool": gpu_pool,
         "gpu": gpu,
         "mem": mem,

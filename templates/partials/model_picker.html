@@ -29,8 +29,8 @@
     {% if active_kind == "llm" %}
     <button type="button" class="sm model-picker-chip" data-model-filter="quality"
             aria-pressed="false"
-            {% if quality_floor is none %}disabled title="Add a use case to set a quality floor"{% else %}title="Dim models whose general quality is below {{ '%.2f'|format(quality_floor) }}, the least demanding use case's required quality"{% endif %}>
-      Meets quality floor{% if quality_floor is not none %} <span class="model-picker-floor">≥ {{ '%.2f'|format(quality_floor) }}</span>{% endif %}
+            {% if quality_floor is none %}disabled title="Add a language model use case to set a quality floor"{% else %}title="Show models meeting the quality and capability requirements of at least one use case first. Each uses its own task mix. The lowest required score is {{ '%.2f'|format(quality_floor) }}."{% endif %}>
+      Meets a use case’s quality floor
     </button>
     {% endif %}
   </div>
@@ -56,7 +56,9 @@
         <span class="model-picker-sub">{% if m.local_capacity_proxy %}Hypothetical local estimate · {% endif %}{% if active_kind == "asr" %}{{ m.asr_mode_label }} · {% endif %}{{ m.size_label }}{% if row.weights_gb is not none %} · {{ '%.1f'|format(row.weights_gb) }} GB {{ row.precision_label }}{% endif %}</span>
       </span>
       <span class="model-picker-fit fit-{{ row.fit }}" title="{{ row.fit_title }}">{{ row.fit_label }}</span>
-      {% if row.quality is not none %}<span class="model-picker-q" title="General quality (effective)">q {{ '%.2f'|format(row.quality) }}</span>{% endif %}
+      {% if row.quality is not none %}
+      <span class="model-picker-q" title="General quality{% if m.quality_confidence == 0 %} (discounted placeholder){% endif %}.{% if row.quality_matches %} Meets quality and capability requirements for {{ row.quality_matches[:3]|join(', ') }}{% if row.quality_matches|length > 3 %} and {{ row.quality_matches|length - 3 }} more{% endif %}.{% elif row.quality_matches is not none %} No use case matches the task scores and capabilities.{% endif %}">q {{ '%.2f'|format(row.quality) }}</span>
+      {% endif %}
     </button>
     {% endfor %}
   </div>

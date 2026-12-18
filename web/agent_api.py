@@ -29,6 +29,8 @@ from data import (
 )
 from data.groups import _model_kind
 from data.model_sources import UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES
+from data.quality import quality_evidence
+from data.release_quality_202610 import RELEASE_EMBEDDING_METRICS
 from domain.configuration import PlannerState
 from engine.market.projection import compute_revenue_projection
 from planner_service import deserialize_scenario
@@ -105,6 +107,11 @@ def _panel_result(state: PlannerState) -> dict:
                 "kv_format": info["kv_format"],
                 "recurrent_format": info["recurrent_format"],
                 "weight_storage": info["weight_memory"],
+                **(
+                    {"runtime_reference": info["runtime_reference"]}
+                    if info["runtime_reference"]
+                    else {}
+                ),
                 **{key: info[key] for key in ("runnable", "prefill_fits", "decode_fits")},
                 "decode_max_slots": info["decode_max_slots"],
                 **({"decision": info["decision"]} if assignment.model.is_decision_model else {}),
@@ -162,11 +169,18 @@ def catalog():
     for key, model in MODELS.items():
         if model.hidden:
             continue
+        kind = _model_kind(model)
         models.append(
             {
                 "key": key,
                 "name": model.name,
-                "kind": _model_kind(model),
+                "kind": kind,
+                **({"quality_evidence": quality_evidence(model)} if kind == "llm" else {}),
+                **(
+                    {"embedding_metric": RELEASE_EMBEDDING_METRICS[key]}
+                    if key in RELEASE_EMBEDDING_METRICS
+                    else {}
+                ),
                 **({"decision_profile": model.decision_profile} if model.is_decision_model else {}),
                 **(
                     {"embedding_profile": model.embedding_profile}

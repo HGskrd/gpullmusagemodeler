@@ -1308,7 +1308,7 @@ class ModelCatalogTests(unittest.TestCase):
             "pplx-embed-v1-0.6b": 0.6541,
             "pplx-embed-v1-4b": 0.6966,
             "pplx-embed-v1-late-0.6b": 0.5661,
-            "cohere-embed-v4-0": 0.6000,
+            "cohere-embed-v4-0": 0.7700,
             "nvidia-nemotron-3-embed-8b": 0.7846,
             "nvidia-nemotron-3-embed-1b": 0.5000,
             "pplx-embed-v2-late-0.6b": 0.5,
@@ -1327,7 +1327,6 @@ class ModelCatalogTests(unittest.TestCase):
             frozenset(
                 {
                     "meta-encoder-v1",
-                    "cohere-embed-v4-0",
                     "nvidia-nemotron-3-embed-1b",
                     "pplx-embed-v2-late-0.6b",
                     "pplx-embed-v2-late-9b",

@@ -39,7 +39,7 @@ def _lfm3_model(
     caveat = (
         "Text-only throughput proxy; full checkpoint residency included. "
         "Vision/audio encoding, speech generation and codec latency are not simulated. "
-        "Quality and token efficiency are uncalibrated placeholders. "
+        "Token efficiency is uncalibrated. "
         "Throughput is a closed-form estimate, not a measured benchmark. "
         "Convolution cache reserves seven positions per channel; TP/PP placement is approximate. "
     ) + note

@@ -110,7 +110,7 @@ def _source(key, repo, rev, note, *, captured_at=CAPTURED_AT):
     OPEN_MODEL_ARCHITECTURE_SOURCES[key] = ModelArchitectureSource(
         "https://huggingface.co/" + repo,
         rev,
-        f"Captured {captured_at}. {note} Throughput and quality are uncalibrated.",
+        f"Captured {captured_at}. {note} Throughput is uncalibrated.",
     )
 
 
@@ -1193,7 +1193,7 @@ _ling_note = (
     "124B / 5.5B publisher counts. The FP8 target includes 0.832 GB of BF16 vision "
     "tensors and excludes the 3.087 GB next-token module. Conservative FP32 KDA "
     "state and BF16 convolution buffers. The publisher reports Intelligence Index "
-    "v5.0.1 of 23; routing quality and verbosity remain uncalibrated. SGLang's "
+    "v5.0.1 of 23. Verbosity remains uncalibrated. SGLang's "
     "published four-GPU recipe uses a development image; throughput and MTP acceptance "
     "are workload dependent."
 )
@@ -1581,7 +1581,7 @@ _bonsai25_note = (
     "the exact PTQ1_0 GGUF file (5.994 GB; PQ2_0 is 7.253 GB and Q2_0 is 7.673 GB, each +0.239 GB "
     "with optional MTP) with BF16 compute as a conservative proxy for custom ternary kernels; "
     "no hardware-native FP4 speedup is assumed. Separate MLX 2-bit pack (8.595 GB) includes "
-    "an FP16 vision tower and signed Hadamard transforms. Quality/verbosity are uncalibrated."
+    "an FP16 vision tower and signed Hadamard transforms. General quality and verbosity are uncalibrated."
 )
 NOVEMBER_MODELS[_bonsai25_key] = replace(
     TEXT_MODELS["ternary-bonsai-2-27b"],
@@ -1639,7 +1639,7 @@ _mcpm5_rev = "7fb38b9e63b56bf2bf9558a961bccca65fc2d2b6"
 _mcpm5_note = (
     "15.00B total / 2.5B active MoE (Apache 2.0): 28 layers (1 dense inter=8192 + 27 MoE with "
     "16/160 routed + 1 shared inter=512), hidden=2048, Q32/KV2/d=128, gated attention, 524,288 "
-    "context. Official GGUF/MLX/GPTQ siblings exist in openbmb. Quality/verbosity uncalibrated."
+    "context. Official GGUF/MLX/GPTQ siblings exist in openbmb. Verbosity uncalibrated."
 )
 NOVEMBER_MODELS[_mcpm5_key] = Model(
     key=_mcpm5_key,

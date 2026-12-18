@@ -2,6 +2,7 @@
 
 ## 2026-12-18
 
+- Added [14 general scores and 54 task scores](docs/quality-review-2026-12-18.md), published retrieval evidence for Cohere Embed 4 and seven single-GPU reference comparisons for Bonsai 2.5. Granite Switch chat keeps inactive adapters resident and excludes them from token processing.
 - Reconciled local text checkpoints with release inventories. Ministral 3, Devstral 2 and legacy MiMo V2.5 use mixed FP8 storage. Croissant separates the FP32 file from an estimated BF16 load. Text reads exclude identified inactive towers and untied input rows, and compressed weights keep their storage costs under BF16 compute estimates.
 - Pinned DeepSeek V4 Flash 0731 and Pro 0813. Flash uses the 43 target compression ratios. Both NVIDIA NVFP4 options include converted scale storage.
 - Corrected cache residency, sparse reads, recurrent state, pipeline placement and expert traffic. A reused prefix still contributes keys, and a full hit reserves room for the final logits pass.

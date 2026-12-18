@@ -41,7 +41,8 @@ def test_released_models_have_pinned_sources_native_storage_and_picker(key):
     )
     assert not model.hidden
     assert model in models_by_kind()[_model_kind(model)][model.cat]
-    assert model.quality_confidence == 0
+    reviewed = {"minimax-m3.1-flash", "nanbeige43-33b", "gpt-oss-120b"}
+    assert model.quality_confidence == (0.65 if key in reviewed else 0)
     assert "uncalibrated" in model.architecture_note
     if _model_kind(model) != "llm":
         assert model.available_spec_profiles == ()

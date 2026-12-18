@@ -36,7 +36,7 @@ OPEN_MODEL_ARCHITECTURE_SOURCES: dict[str, ModelArchitectureSource] = {
         "(1,561,217,377,280 bytes). 69 KDA + 24 Gated DSA, 32×128 indexer, top-k 2048; "
         "104B active is vendor-rounded. Cache layout/132-byte FP8 index keys and "
         "DSpark acceptance from https://vllm.ai/blog/2026-11-04-kimi-k31-pro. "
-        "Quality/verbosity uncalibrated; no fused-kernel or DCP speedup assumed.",
+        "Token efficiency remains uncalibrated. No fused-kernel or DCP speedup assumed.",
     ),
     "ms32": ModelArchitectureSource(
         "https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506",
@@ -900,14 +900,14 @@ OPEN_MODEL_ARCHITECTURE_SOURCES.update(
 # Hosted/proxy entries must explain why immutable open architecture is unavailable.
 UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES = {
     "cohere-embed-v4-0": {
-        "repository": "https://docs.cohere.com/v1/docs/cohere-embed",
+        "repository": "https://docs.cohere.com/docs/cohere-embed",
         "revision": None,
-        "note": "Captured 2026-11-10: hosted model; no public checkpoint/config is available. Catalog geometry and local capacity are proxies, not a deployable Cohere artifact.",
+        "note": "Reviewed 2026-12-18. Cohere lists 128k context and 1536 default output dimensions. No public checkpoint or local configuration was found. Local capacity uses a hypothetical proxy.",
     },
     "mm31": {
         "repository": "https://docs.mistral.ai/models/mistral-medium-3-1-25-08",
         "revision": None,
-        "note": "Captured 2026-11-10: legacy hosted model; no public checkpoint/config is available. Retained catalog geometry is a capacity proxy, not verified architecture.",
+        "note": "Reviewed 2026-12-18. Mistral lists mistral-medium-2508 with 128K context, deprecated on 2026-05-22 and retired on 2026-08-31. No public checkpoint was found. Local geometry uses a hypothetical proxy.",
     },
 }
 

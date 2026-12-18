@@ -6,6 +6,14 @@ from dataclasses import dataclass, replace
 from .model_archive import ARCHIVED_MODELS
 from .model_class import Model
 from .models import MODELS
+from .quality_review import (
+    CHAT_BACKBONE_SOURCES,
+    DOMAIN_RESULTS,
+    DOMAIN_SOURCES,
+    RELEASE_SCORES,
+    UNMATCHED_EVIDENCE,
+    pinned_card,
+)
 
 AA_INTELLIGENCE_INDEX_MIN = 7.0
 # 60 provides a dated headroom ceiling: AA's public leaderboard reports a 59.9
@@ -391,22 +399,18 @@ for _k, (_score, _verbosity_m) in AA_MODEL_METRICS.items():
 # The current pages give weighted output tokens per task, while the legacy
 # efficiency model consumes total output tokens across the evaluation suite.
 AA_LOCAL_RELEASE_SCORES = {
-    "amazon-ergo": (38, "Amazon Bedrock", "amazon-ergo"),
-    "hy4-flash": (24, "Tencent API", "tencent-hy4-flash"),
-    "ling32-flash": (33, "inclusionAI API", "ling-3-2-flash"),
-    "minicpm5-15b-a2.5b": (11, "OpenBMB endpoint", "minicpm5-15b-a2-5b"),
-    "qwen4-35b-a3b": (25, "Alibaba Cloud, xhigh effort", "qwen4-35b-a3b"),
+    key: (row.score, row.evaluation, row.slug) for key, row in RELEASE_SCORES.items()
 }
-for _k, (_release_score, _endpoint, _slug) in AA_LOCAL_RELEASE_SCORES.items():
+for _k, _release in RELEASE_SCORES.items():
     _model = MODELS[_k]
     MODELS[_k] = replace(
         _model,
-        quality=aa_intelligence_to_quality(_release_score),
+        quality=aa_intelligence_to_quality(_release.score),
         quality_confidence=0.65,
         architecture_note=(
-            f"{_model.architecture_note} Artificial Analysis v5.0.2 reports "
-            f"{_release_score} on {_endpoint}, checked 2026-12-09 "
-            f"(https://artificialanalysis.ai/models/{_slug}). "
+            f"{_model.architecture_note} Artificial Analysis v{_release.version} reports "
+            f"{_release.score:g} on {_release.evaluation}, checked {_release.checked} "
+            f"({_release.source}). "
             "The local quality estimate transfers endpoint evidence with reduced "
             "confidence. Local token efficiency remains uncalibrated."
         ),
@@ -416,6 +420,7 @@ for _k, (_release_score, _endpoint, _slug) in AA_LOCAL_RELEASE_SCORES.items():
 # are discounted by effective_quality(). This is intentionally conservative for models
 # whose public benchmark coverage is missing or weak.
 AA_MODEL_QUALITY_CONFIDENCE: dict[str, float] = {
+    "mm31": 0.50,  # Historical hosted score transferred to a hypothetical local model.
     "lfm2.5-350m": 0.45,
     "lfm2.5-2.6b": 0.55,
     "lfm2.5-8b-a1b": 0.55,
@@ -695,6 +700,23 @@ MODEL_DOMAIN_QUALITY_ANCHORS: dict[str, dict[str, DomainQualityAnchor]] = {
     },
 }
 
+# Retain the publisher's protocol. The signal is specific to one domain,
+# with a transfer penalty for local prompting, harness and precision differences.
+for _k, _measurements in DOMAIN_RESULTS.items():
+    _source = DOMAIN_SOURCES.get(_k) or pinned_card(_k)
+    for _domain, (_raw, _benchmark) in _measurements.items():
+        MODEL_DOMAIN_QUALITY_ANCHORS.setdefault(_k, {})[_domain] = _domain_anchor(
+            _raw,
+            _benchmark,
+            _source,
+            confidence=0.55 if _k in CHAT_BACKBONE_SOURCES else 0.75,
+            note=(
+                "Backbone proxy reviewed 2026-12-18. Applies to chat with both adapters inactive."
+                if _k in CHAT_BACKBONE_SOURCES
+                else "Publisher evaluation reviewed 2026-12-18. Local settings and precision may differ."
+            ),
+        )
+
 ARCHIVED_DOMAIN_QUALITY_ANCHORS = {
     key: anchors for key, anchors in MODEL_DOMAIN_QUALITY_ANCHORS.items() if key in ARCHIVED_MODELS
 }
@@ -704,32 +726,18 @@ MODEL_DOMAIN_QUALITY_ANCHORS = {
     if key not in ARCHIVED_MODELS
 }
 
-# Text models whose quality anchor is intentionally not AA-sourced. Membership must be
-# justified inline; tests assert every other text model carries an AA_MODEL_METRICS row so
-# a new catalog entry cannot silently inherit the quality=0.5 / full-confidence defaults.
-# October additions have pinned vendor evidence but no directly comparable AA
-# scores. Their model cards explicitly mark quality/efficiency uncalibrated and
-# set quality_confidence=0; do not invent independent benchmark anchors.
+# No comparable general score. Domain evidence can still inform a matching
+# task. Keep this explicit so an unreviewed new model fails coverage checks.
 AA_QUALITY_PLACEHOLDER: frozenset[str] = frozenset(
     {
         # Restored picker entry has no retained comparable AA anchor; confidence is zero.
         "ms32",
-        # K3.1 Pro launch has no retained comparable AA quality/verbosity anchor.
-        "kimi-k3.1-pro",
         # November/December open releases have no directly comparable independent quality anchors.
-        "mistral-large-4",
-        "inkling-2-small",
-        "inkling-2-mini",
-        "hy4",
-        "ling32-air",
         "ternary-bonsai-2.5-27b",
         "nemotron35-bolt-e2b",
         # Pinned October release batch; vendor protocols are not independent AA anchors.
-        "minimax-m3.1-flash",
-        "nanbeige43-33b",
         "nemotron35-bolt-e4b",
         "gpt-oss-20b",
-        "gpt-oss-120b",
         "recursive-flint-40b-a2.5b",
         "kolibri-1-78b-a3.46b",
         "apertus15-8b",
@@ -738,28 +746,51 @@ AA_QUALITY_PLACEHOLDER: frozenset[str] = frozenset(
         "dory1-4b-2loop",
         "granite-switch-4.1-8b",
         "granite-switch-4.1-30b",
-        # LFM3 launch cards have vendor benchmarks but no comparable AA anchor.
-        "lfm3-1.7b",
+        # Separate base, audio and omni checkpoints cannot inherit the text score.
         "lfm3-1.7b-base",
-        "lfm3-vl-2b",
         "lfm3-audio-2b",
         "lfm3-omni-2b",
         "mimo-v2.6-distill-qwen-9b",
         "mimo-v2.6-pro-rl",
         "mellum2.1-12b-a2.5b-thinking",
-        "beam-1.0-501b-a23b",
         "mimo-v2.6-flash-rl",
         "hy-memory-30b-a3b",
         "ternary-bonsai-2-27b",
         "ternary-bonsai-2-4b",
         "ternary-bonsai-2-9b",
-        "nemotron35-super-vl",
         "ternary-bonsai-2-2b",
-        "muse-spark-open-816b-a42b",
         "nemotron35-bolt-74b",
         "lfm2.5-24b-a2b",
     }
 )
+
+
+def quality_evidence(model: Model) -> dict:
+    """Expose the actual publication separately from clipped and discounted quality."""
+    key = model.key
+    result = {
+        "placeholder": key in AA_QUALITY_PLACEHOLDER,
+        "confidence": model.quality_confidence,
+        "routing_quality": effective_quality(model),
+        "domains": MODEL_DOMAIN_QUALITY_ANCHORS.get(key, {}),
+    }
+    if reason := UNMATCHED_EVIDENCE.get(key):
+        result["unmatched"] = {
+            "reason": reason,
+            "source": pinned_card(key),
+            "checked": "2026-12-18",
+        }
+    if release := RELEASE_SCORES.get(key):
+        result["release"] = {
+            "score": release.score,
+            "version": release.version,
+            "evaluation": release.evaluation,
+            "source": release.source,
+            "checked": release.checked,
+            "local_transfer": True,
+            "token_efficiency_calibrated": False,
+        }
+    return result
 
 
 def text_models_missing_quality_anchors() -> list[str]:

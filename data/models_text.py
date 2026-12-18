@@ -1487,8 +1487,7 @@ TEXT_MODELS: dict[str, Model] = {
             "with NoPE. 104B active parameters is the rounded vendor count. "
             "Expert compute/traffic shares are geometry-derived estimates. "
             "Optional MXFP4 index keys, DCP, fused kernels, cache-page padding "
-            "and vision latency are not simulated. Quality and token efficiency "
-            "are uncalibrated placeholders; throughput is an estimate, not a benchmark."
+            "and vision latency are not simulated. Throughput is an estimate, not a benchmark."
         ),
     ),
     "kimi-linear-48b": Model(
@@ -2112,6 +2111,12 @@ TEXT_MODELS: dict[str, Model] = {
         8,
         128,
         False,
+        architecture_note=(
+            "Legacy hosted mistral-medium-2508. Mistral lists a 128K window and deprecated "
+            "the endpoint on 2026-05-22. It retired on 2026-08-31. "
+            "Local size, execution and transfer of the historical "
+            "quality and verbosity scores are hypothetical."
+        ),
     ),
     "mistral-medium-3.5-preview": Model(
         "mistral-medium-3.5-preview",
@@ -2612,7 +2617,7 @@ TEXT_MODELS.update(
             extra_capabilities=frozenset({"reasoning"}),
             quality_confidence=0.0,
             attention_label="43 SWA 512 + 9 global GQA · 3 dense + 49 MoE",
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. 52-layer pinned config; BF16/FP8/NVFP4 artifact sizes include retained tensors. DFlash2 acceptance is not calibrated; no attached drafter enabled.",
+            architecture_note="Token efficiency remains uncalibrated. 52-layer pinned config; BF16/FP8/NVFP4 artifact sizes include retained tensors. DFlash2 acceptance is not calibrated; no attached drafter enabled.",
         ),
         "mimo-v2.6-flash-rl": replace(
             TEXT_MODELS["mimo-v2.5"],
@@ -2633,7 +2638,7 @@ TEXT_MODELS.update(
             speculative_profiles=(),
             quality_confidence=0.0,
             extra_capabilities=frozenset({"images", "audio", "reasoning"}),
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Pinned config resolves global/local KV heads. Vision/audio encoder latency and bundled speculative decoder are not simulated.",
+            architecture_note="Token efficiency remains uncalibrated. Pinned config resolves global/local KV heads. Vision/audio encoder latency and bundled speculative decoder are not simulated.",
         ),
         "mimo-v2.6-pro-rl": replace(
             TEXT_MODELS["mimo-v2.5-pro"],
@@ -2654,7 +2659,7 @@ TEXT_MODELS.update(
             speculative_profiles=(),
             quality_confidence=0.0,
             extra_capabilities=frozenset({"images", "audio", "reasoning"}),
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Pinned config resolves global/local KV heads. Vision/audio encoder latency and bundled speculative decoder are not simulated.",
+            architecture_note="Token efficiency remains uncalibrated. Pinned config resolves global/local KV heads. Vision/audio encoder latency and bundled speculative decoder are not simulated.",
         ),
         "mimo-v2.6-distill-qwen-9b": replace(
             TEXT_MODELS["q9"],
@@ -2670,7 +2675,7 @@ TEXT_MODELS.update(
             speculative_profiles=(),
             extra_capabilities=frozenset({"images", "reasoning"}),
             quality_confidence=0.0,
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Qwen3.5 hybrid config and complete BF16 weight inventory; no measured MTP acceptance. Vision encoder latency is not simulated.",
+            architecture_note="Token efficiency remains uncalibrated. Qwen3.5 hybrid config and complete BF16 weight inventory; no measured MTP acceptance. Vision encoder latency is not simulated.",
         ),
         "ternary-bonsai-2-2b": replace(
             TEXT_MODELS["q2"],
@@ -2686,7 +2691,7 @@ TEXT_MODELS.update(
             native_precision_note="Exact packed GGUF plus recommended Q8 vision projector. BF16 compute is a conservative proxy for custom ternary kernels; no hardware-native FP4 speedup is assumed.",
             extra_capabilities=frozenset({"images", "reasoning"}),
             quality_confidence=0.0,
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Inherited Qwen hybrid geometry. Weight footprint includes the separate recommended vision projector; runtime memory and KV are additional. Custom PrismML runtime required. Optional MTP/DFlash files are excluded; no speculative speedup assumed.",
+            architecture_note="Token efficiency remains uncalibrated. Inherited Qwen hybrid geometry. Weight footprint includes the separate recommended vision projector; runtime memory and KV are additional. Custom PrismML runtime required. Optional MTP/DFlash files are excluded; no speculative speedup assumed.",
         ),
         "ternary-bonsai-2-4b": replace(
             TEXT_MODELS["q4"],
@@ -2702,7 +2707,7 @@ TEXT_MODELS.update(
             native_precision_note="Exact packed GGUF plus recommended Q8 vision projector. BF16 compute is a conservative proxy for custom ternary kernels; no hardware-native FP4 speedup is assumed.",
             extra_capabilities=frozenset({"images", "reasoning"}),
             quality_confidence=0.0,
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Inherited Qwen hybrid geometry. Weight footprint includes the separate recommended vision projector; runtime memory and KV are additional. Custom PrismML runtime required. Optional MTP/DFlash files are excluded; no speculative speedup assumed.",
+            architecture_note="Token efficiency remains uncalibrated. Inherited Qwen hybrid geometry. Weight footprint includes the separate recommended vision projector; runtime memory and KV are additional. Custom PrismML runtime required. Optional MTP/DFlash files are excluded; no speculative speedup assumed.",
         ),
         "ternary-bonsai-2-9b": replace(
             TEXT_MODELS["q9"],
@@ -2718,7 +2723,7 @@ TEXT_MODELS.update(
             native_precision_note="Exact packed GGUF plus recommended Q8 vision projector. BF16 compute is a conservative proxy for custom ternary kernels; no hardware-native FP4 speedup is assumed.",
             extra_capabilities=frozenset({"images", "reasoning"}),
             quality_confidence=0.0,
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Inherited Qwen hybrid geometry. Weight footprint includes the separate recommended vision projector; runtime memory and KV are additional. Custom PrismML runtime required. Optional MTP/DFlash files are excluded; no speculative speedup assumed.",
+            architecture_note="Token efficiency remains uncalibrated. Inherited Qwen hybrid geometry. Weight footprint includes the separate recommended vision projector; runtime memory and KV are additional. Custom PrismML runtime required. Optional MTP/DFlash files are excluded; no speculative speedup assumed.",
         ),
         "ternary-bonsai-2-27b": replace(
             TEXT_MODELS["qwen38-27b"],
@@ -2734,7 +2739,7 @@ TEXT_MODELS.update(
             native_precision_note="Exact packed GGUF plus recommended Q8 vision projector. BF16 compute is a conservative proxy for custom ternary kernels; no hardware-native FP4 speedup is assumed.",
             extra_capabilities=frozenset({"images", "reasoning"}),
             quality_confidence=0.0,
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Inherited Qwen hybrid geometry. Weight footprint includes the separate recommended vision projector; runtime memory and KV are additional. Custom PrismML runtime required. Optional MTP/DFlash files are excluded; no speculative speedup assumed.",
+            architecture_note="Token efficiency remains uncalibrated. Inherited Qwen hybrid geometry. Weight footprint includes the separate recommended vision projector; runtime memory and KV are additional. Custom PrismML runtime required. Optional MTP/DFlash files are excluded; no speculative speedup assumed.",
         ),
         "lfm2.5-24b-a2b": replace(
             TEXT_MODELS["lfm2-24b-a2b"],
@@ -2747,7 +2752,7 @@ TEXT_MODELS.update(
             speculative_profiles=(),
             extra_capabilities=frozenset({"reasoning"}),
             quality_confidence=0.0,
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. 40 blocks: 30 LIV short convolutions + 10 GQA layers. 2.45B active from detailed model card; convolution runtime remains an approximation.",
+            architecture_note="Token efficiency remains uncalibrated. 40 blocks: 30 LIV short convolutions + 10 GQA layers. 2.45B active from detailed model card; convolution runtime remains an approximation.",
         ),
         "mellum2.1-12b-a2.5b-thinking": Model(
             key="mellum2.1-12b-a2.5b-thinking",
@@ -2773,7 +2778,7 @@ TEXT_MODELS.update(
             extra_capabilities=frozenset({"reasoning"}),
             quality_confidence=0.0,
             attention_label="21 SWA 1024 + 7 global · sparse MoE",
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Official Thinking checkpoint, 128k YaRN config. No speculative drafter assumed.",
+            architecture_note="Token efficiency remains uncalibrated. Official Thinking checkpoint, 128k YaRN config. No speculative drafter assumed.",
         ),
         "hy-memory-30b-a3b": Model(
             key="hy-memory-30b-a3b",
@@ -2798,7 +2803,7 @@ TEXT_MODELS.update(
             capabilities_override=frozenset({"tools"}),
             quality_confidence=0.0,
             attention_label="GQA · 1 dense + 47 MoE · specialized memory writer",
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Specialized memory-writing model, not a general reasoning quality equivalent. Shared expert shape and heterogeneous active traffic use nominal 3B active approximation.",
+            architecture_note="Token efficiency remains uncalibrated. Specialized memory-writing model, not a general reasoning quality equivalent. Shared expert shape and heterogeneous active traffic use nominal 3B active approximation.",
         ),
         "nemotron35-super-vl": replace(
             TEXT_MODELS["nem3s"],
@@ -2821,7 +2826,7 @@ TEXT_MODELS.update(
             native_precision_label="BF16 release",
             native_precision_note="Exact complete checkpoint residency. Hybrid Mamba-2 state and custom low-bit kernels use conservative planning proxies.",
             attention_label="40 Mamba-2 + 40 LatentMoE + 8 GQA · vision",
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Vision weights included; encoder latency is not simulated. LatentMoE compute and Mamba state are conservative proxies. Expert traffic assumes uniform routing.",
+            architecture_note="Token efficiency remains uncalibrated. Vision weights included; encoder latency is not simulated. LatentMoE compute and Mamba state are conservative proxies. Expert traffic assumes uniform routing.",
         ),
         "nemotron35-bolt-74b": replace(
             TEXT_MODELS["nem3s"],
@@ -2848,7 +2853,7 @@ TEXT_MODELS.update(
             native_precision_label="IQ2 packed + BF16 vision",
             native_precision_note="Exact complete checkpoint residency. Hybrid Mamba-2 state and custom low-bit kernels use conservative planning proxies.",
             attention_label="40 Mamba-2 + 40 LatentMoE + 8 GQA · vision",
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Vision weights included; encoder latency is not simulated. LatentMoE compute and Mamba state are conservative proxies. Top-9 routing with layer-specific expert counts. The bandwidth estimate assumes disjoint expert reads until the resident budget is exhausted.",
+            architecture_note="Token efficiency remains uncalibrated. Vision weights included; encoder latency is not simulated. LatentMoE compute and Mamba state are conservative proxies. Top-9 routing with layer-specific expert counts. The bandwidth estimate assumes disjoint expert reads until the resident budget is exhausted.",
         ),
         "muse-spark-open-816b-a42b": Model(
             key="muse-spark-open-816b-a42b",
@@ -2872,7 +2877,7 @@ TEXT_MODELS.update(
             extra_capabilities=frozenset({"images", "audio", "reasoning"}),
             quality_confidence=0.0,
             attention_label="Gated GQA + MoE · conservative all-global KV proxy",
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Gated checkpoint config could not be read. Public official card supports core geometry; all 62 layers retain full-context KV conservatively rather than assuming a local/global split. Complete checkpoint includes modality/auxiliary weights; encoder latency and speculative speedup are not simulated.",
+            architecture_note="Token efficiency remains uncalibrated. Gated checkpoint config could not be read. Public official card supports core geometry; all 62 layers retain full-context KV conservatively rather than assuming a local/global split. Complete checkpoint includes modality/auxiliary weights; encoder latency and speculative speedup are not simulated.",
         ),
     }
 )

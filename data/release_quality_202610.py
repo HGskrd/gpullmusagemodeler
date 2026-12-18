@@ -1,6 +1,19 @@
 """Published release scores; protocols are deliberately not cross-walked."""
 
 RELEASE_EMBEDDING_METRICS: dict[str, dict] = {
+    "cohere-embed-v4-0": {
+        "value": 0.77,
+        "metric": "ViDoRe V3 average, Cohere Embed 4",
+        "source": "https://cohere.com/blog/embed-5",
+        "protocol": (
+            "Reviewed 2026-12-18. Cohere reports a hosted average across eight visual "
+            "document retrieval domains. Local text-only capacity is hypothetical. "
+            "Visual throughput is unmeasured."
+        ),
+        "available": True,
+        "comparable_to_other_catalog_metrics": False,
+        "comparison_group": "cohere_vidore_v3",
+    },
     "qwen3-embedding-0.6b": {
         "value": 0.6464,
         "metric": "MTEB Multilingual Retrieval aggregate (Retri. column)",

@@ -48,7 +48,7 @@ def test_pinned_family_geometry_storage_context_and_picker(
     assert m.short_conv_state_elements == 186368
     assert m.weight_bytes("bf16") == weight_bytes
     assert m.max_context_tokens == context
-    assert m.quality_confidence == 0
+    assert m.quality_confidence == (0.65 if key in {"lfm3-1.7b", "lfm3-vl-2b"} else 0)
     assert _model_kind(m) == kind
     assert (m in models_by_kind()[kind][m.cat]) == (not m.hidden)
     source = OPEN_MODEL_ARCHITECTURE_SOURCES[key]
