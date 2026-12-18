@@ -133,6 +133,16 @@ def resolve_execution(g: GPU, m: Model, prec: str) -> ExecutionResolution:
             "Published weight format; kernel and throughput require runtime calibration.",
         )
     native = gpu_supports_nvfp4(g) if prec == "nvfp4" else gpu_supports_mxfp4(g)
+    if m.hybrid_moe and g.key == "DGX_SPARK" and prec == "mxfp4":
+        # The reference fork targets SM90/100/103. The GB10 community port
+        # uses Humming with BF16 activations and fallback GDP/sparse kernels.
+        return result(
+            "unsupported" if backend == "native" else "w4a16",
+            "unsupported" if backend == "native" else "estimated",
+            "GB10 requires a patched runtime. The Nano community port uses Humming "
+            "with BF16 activations. Native FP4 and Flash throughput are unverified.",
+            "https://github.com/benjaminpetit/nemochonk-gb10",
+        )
     # NVIDIA's published Lightning recipe uses Marlin W4A16 on GB10, even though
     # the hardware has FP4 capability. Storage and the selected kernel are separate.
     spark_recipe = (

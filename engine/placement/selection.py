@@ -18,7 +18,7 @@ from domain.configuration import PlannerState
 from domain.identity import _next_uid
 from domain.project import Project
 from domain.settings import DEFAULT_AUTO_MODEL_STRATEGY, normalize_auto_strategy
-from engine.inference.speculation import resolve_spec_runtime
+from engine.inference.runtime import required_spec_runtime
 from engine.inference.strategies import valid_strategies
 from engine.placement.addition import plan_model_add
 from engine.placement.eligibility import _active_project_demand, model_serves_project
@@ -266,15 +266,15 @@ def _grow_auto_assignments(state: PlannerState, strategy: str):
             for am in candidates:
                 next_count = am.gpu_count + 1
                 model = am.model
-                spec = resolve_spec_runtime(
-                    model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec
-                )
+                spec = required_spec_runtime(state, am, model, am.prec)
                 layouts = valid_strategies(
                     model, next_count, gp.gpu, state.mu, state.profiled_non_kv_gb, am.prec, spec
                 )
                 if not layouts:
                     continue
-                layout = _choose_strategy(state, model, gp.gpu, am.prec, layouts, spec)
+                layout = _choose_strategy(
+                    state, model, gp.gpu, am.prec, layouts, spec, assignment=am
+                )
                 if workload_issue(state, model, gp.gpu, am.prec, layout, spec):
                     continue
                 am.gpu_count = next_count

@@ -76,20 +76,33 @@ def test_mistral5_mtp_shares_weights_but_reads_active_experts_and_logits(key, re
     assert (spec.k, spec.passes, spec.profile.verify_anchor_positions) == (3, 3, 1)
     assert spec.tau == pytest.approx(2.3, abs=0.01)
     assert spec.draft_weight_bytes == reads
-    assert spec.additional_weight_bytes == 0
+    assert spec.additional_weight_bytes == (
+        1_799_335_936 if key.endswith("nano") else 6_521_661_952
+    )
     assert (
-        resident_weights_per_gpu(model, 2, 1, "mxfp4", spec) == model.gpu_weight_bytes("mxfp4") / 2
+        resident_weights_per_gpu(model, 1, 1, "mxfp4", spec)
+        == model.gpu_weight_bytes("mxfp4") + spec.additional_weight_bytes
+    )
+    assert (
+        resident_weights_per_gpu(model, 2, 1, "mxfp4", spec)
+        > resident_weights_per_gpu(model, 1, 1, "mxfp4", spec) / 2
     )
     expanded = resolve_spec_runtime(
         replace(model, execution_backend="expanded"), "mtp", 3, 0, "mxfp4"
     )
-    assert expanded.draft_weight_bytes == spec.draft_active_params * 2
-    # One replicated BF16 KV head and an FP8 index. Only KV reads are capped.
-    for length in (128, 8192):
-        assert draft_cache_bytes(spec, length, 1, 2, 0) == length * (1024 + 128)
-        assert draft_cache_bytes(spec, length, 1, 2, 0, read=True) == (
-            min(2048, length) * 1024 + length * 128
-        )
+    assert expanded.additional_weight_bytes == spec.profile.draft_params * 2
+    assert expanded.draft_weight_bytes == (
+        model.hybrid_moe.draft.bytes(1, 2, 10 / 512) + (262_144 + 1) * model.hidden_size * 2
+    )
+    # The draft inherits target KV precision. Its index keeps one FP32
+    # scale per 128 FP8 entries. Only reads of the main KV are capped.
+    for kv, row in (("fp8", 528), ("bf16", 1024)):
+        runtime = resolve_spec_runtime(replace(model, cache_precision=kv), "mtp", 3, 0, "mxfp4")
+        for length in (128, 8192):
+            assert draft_cache_bytes(runtime, length, 1, 2, 0) == length * (row + 132)
+            assert draft_cache_bytes(runtime, length, 1, 2, 0, read=True) == (
+                min(2048, length) * row + length * 132
+            )
 
 
 def test_mistral5_nano_spark_auto_and_manual_mtp():
@@ -111,17 +124,22 @@ def test_mistral5_nano_spark_auto_and_manual_mtp():
 
     baseline = point()
     assert baseline["spec_method"] == "off"
-    assert baseline["lat"] == pytest.approx(53.63, abs=0.01)
+    assert baseline["lat"] == pytest.approx(53.65, abs=0.01)
+    before = get_model_info(state, am)
+    assert before["decode_mem"].weights == 60_056_650_174
+    assert before["decode_max_slots"] == 636
     for k in (0, 3):
         set_model_spec(state, am.uid, "mtp", k)
         draft = point()
         assert (draft["spec_method"], draft["spec_k"], draft["spec_auto"]) == ("mtp", 3, k == 0)
-        assert draft["lat"] == pytest.approx(38.31, abs=0.01)
+        assert draft["lat"] == pytest.approx(46.55, abs=0.01)
         info = get_model_info(state, am)
         assert info["spec"]["unmeasured_prior"]
-        assert info["decode_mem"].weights == 61_855_986_110
-        assert "1.73 GB read per draft pass (weights included)" in format_projection_report(
-            state, None
+        assert info["decode_mem"].weights == info["weight_memory"].gpu_bytes == 61_855_986_110
+        assert info["decode_max_slots"] == 263
+        assert (
+            "1.73 GB read for one draft token, 1.80 GB optional MTP weights (allocated)"
+            in format_projection_report(state, None)
         )
 
     # A workload with low acceptance can lose the entire speedup.
@@ -129,6 +147,7 @@ def test_mistral5_nano_spark_auto_and_manual_mtp():
     assert point()["lat"] > baseline["lat"]
     set_model_spec(state, am.uid, "mtp", 0)
     assert point()["lat"] == baseline["lat"]
+    assert get_model_info(state, am)["decode_mem"] == before["decode_mem"]
     set_model_spec(state, am.uid, "off", 0)
     assert point() == baseline
 

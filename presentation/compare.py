@@ -28,6 +28,7 @@ _SETTING_LABELS: tuple[tuple[str, str], ...] = (
     ("decode_sched_budget", "Scheduler budget"),
     ("kv_slack", "KV slack reserve"),
     ("moe_imbalance", "MoE imbalance"),
+    ("shortcut_overlap", "Shortcut MoE overlap"),
     ("pd_interference", "Prefill/decode interference"),
     ("spec_acceptance", "Speculative acceptance"),
     ("corpo_cloud", "Cloud gateway"),

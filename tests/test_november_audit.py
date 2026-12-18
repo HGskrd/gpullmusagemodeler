@@ -511,23 +511,29 @@ def test_mistral5_mixed_checkpoint_and_hybrid_state(
     draft_scaled = 72_351_744 if nano else 0
     reads = unscaled_bytes + scaled * 33 / 32 + routed * 17 / 32
     shares = model.compute_shares("mxfp4")
-    assert shares["mxfp4"] == pytest.approx(routed / model.active_weight_params)
-    assert shares.get("fp8", 0) == pytest.approx(scaled / model.active_weight_params)
+    assert model.prefill_active_params == (5_146_509_312 if nano else 21_329_231_872)
+    decode_params = model.prefill_active_params + 262_144 * hidden
+    assert shares["mxfp4"] == pytest.approx(routed / decode_params)
+    assert shares.get("fp8", 0) == pytest.approx(scaled / decode_params)
+    assert model.compute_shares("mxfp4", "prefill")["mxfp4"] == pytest.approx(
+        routed / model.prefill_active_params
+    )
     assert model.conditional_memory_lookup_bytes_per_token == hidden * 2
     for phase in ("prefill", "decode"):
         assert model.active_weight_bytes("mxfp4", phase) == pytest.approx(reads)
     # A packed group replaces 64 bytes of BF16 + 4 bytes of scales with 33 bytes.
-    assert model.gpu_weight_bytes("mxfp4") == size - (scaled + draft_scaled) / 32 * 35
+    optional = 1_799_335_936 if nano else 6_521_661_952
+    assert model.gpu_weight_bytes("mxfp4") == size - (scaled + draft_scaled) / 32 * 35 - optional
 
     # FP8 MQA and index keys are replicated. A decode reads only the selected
     # KV positions but scans every index key, even past the 2,048-token cap.
     seq = 8192
-    resident = sparse * seq * (2 * 256 + 128)
-    reads = sparse * (2048 * 2 * 256 + seq * 128)
+    resident = sparse * seq * (528 + 132)
+    reads = sparse * (2048 * 528 + seq * 132)
     assert per_replica_token_kv_cache_bytes(model, seq, "mxfp4", 1, 2) == resident
     assert per_replica_token_kv_read_bytes(model, seq, "mxfp4", 1, 2) == reads
     bf16 = configured(key, "mxfp4", kv="bf16")
-    assert per_replica_token_kv_cache_bytes(bf16, seq, "mxfp4", 1, 2) == 2 * resident
+    assert per_replica_token_kv_cache_bytes(bf16, seq, "mxfp4", 1, 2) == sparse * seq * (1024 + 132)
 
     # One FP32 matrix plus BF16 convolution history for Q and three K/V pairs.
     state = gdp * gdp_heads * (128 * 64 * 4 + 3 * (128 + 3 * (128 + 64)) * 2)

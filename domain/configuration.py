@@ -86,6 +86,7 @@ class PlannerState:
 
     kv_slack: float = 0.02
     moe_imbalance: float = 1.15
+    shortcut_overlap: float = 0.0
     pd_interference: float = 0.0
 
     prefill_bw_eff: float = 0.80
@@ -174,6 +175,7 @@ class PlannerState:
             paged_oh=self.prefill_paged_oh,
             ar_overlap=self.prefill_ar_overlap,
             moe_imbalance=self.moe_imbalance,
+            shortcut_overlap=self.shortcut_overlap,
             pd_interference=self.pd_interference,
         )
 
@@ -187,6 +189,7 @@ class PlannerState:
             paged_oh=self.decode_paged_oh,
             ar_overlap=self.decode_ar_overlap,
             moe_imbalance=self.moe_imbalance,
+            shortcut_overlap=self.shortcut_overlap,
             sched_budget=self.decode_sched_budget,
             pd_interference=self.pd_interference,
         )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from data import (
     GPU,
     Model,
@@ -9,7 +11,8 @@ from data import (
 from domain.assignments import ModelAssignment
 from domain.configuration import PlannerState
 from engine.inference.memory import compute_memory
-from engine.inference.speculation import SpecRuntime, resolve_spec_runtime
+from engine.inference.runtime import required_spec_runtime, spec_runtime_for
+from engine.inference.speculation import SpecRuntime
 from engine.inference.strategies import default_strategy, valid_strategies
 from engine.placement.feasibility import (
     Layout,
@@ -27,17 +30,30 @@ def _choose_strategy(
     candidates: list[Layout],
     spec: SpecRuntime | None = None,
     phase: str = "decode",
+    assignment: ModelAssignment | None = None,
 ) -> Layout:
     if len(candidates) == 1:
         return candidates[0]
 
     def score(layout: Layout) -> tuple:
         tp, pp, dp = layout
+        runtime = spec
+        if (
+            assignment
+            and model.hybrid_moe
+            and assignment.spec_method == "mtp"
+            and assignment.spec_k == 0
+        ):
+            runtime = spec_runtime_for(state, replace(assignment, tp=tp, pp=pp, dp=dp), model)
         peak = max(
             (
                 metric
                 for bs in probe_batch_sizes(dp)
-                if (metric := _sample_performance(state, model, gpu, prec, layout, bs, spec, phase))
+                if (
+                    metric := _sample_performance(
+                        state, model, gpu, prec, layout, bs, runtime, phase
+                    )
+                )
                 is not None
             ),
             default=None,
@@ -51,10 +67,10 @@ def _choose_strategy(
             state.profiled_non_kv_gb,
             prec,
             state.prefill_efficiency if phase == "prefill" else state.decode_efficiency,
-            spec,
+            runtime,
         )
         return (
-            workload_issue(state, model, gpu, prec, layout, spec) is None,
+            workload_issue(state, model, gpu, prec, layout, runtime) is None,
             peak is not None,
             peak,
             tp <= gpu.node_size,
@@ -69,7 +85,7 @@ def _choose_strategy(
 
 def preferred_strategy(state: PlannerState, am: ModelAssignment, gpu: GPU, phase: str) -> Layout:
     model = am.model
-    spec = resolve_spec_runtime(model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec)
+    spec = required_spec_runtime(state, am, model, am.prec)
     candidates = valid_strategies(
         model, am.gpu_count, gpu, state.mu, state.profiled_non_kv_gb, am.prec, spec
     )
@@ -77,7 +93,7 @@ def preferred_strategy(state: PlannerState, am: ModelAssignment, gpu: GPU, phase
         return default_strategy(
             model, am.gpu_count, gpu, state.mu, state.profiled_non_kv_gb, am.prec, spec
         )
-    return _choose_strategy(state, model, gpu, am.prec, candidates, spec, phase)
+    return _choose_strategy(state, model, gpu, am.prec, candidates, spec, phase, am)
 
 
 def retune_model(state: PlannerState, am: ModelAssignment, preserve_existing: bool = False):
@@ -95,7 +111,7 @@ def retune_model(state: PlannerState, am: ModelAssignment, preserve_existing: bo
         return
 
     model = am.model
-    spec = resolve_spec_runtime(model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec)
+    spec = required_spec_runtime(state, am, model, am.prec)
     if model.is_decision_model or getattr(model, "embedding_profile", None) is not None:
         embedding_default = preferred_strategy(state, am, gp.gpu, "prefill")
         if not preserve_existing:

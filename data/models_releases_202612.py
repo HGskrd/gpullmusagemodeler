@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from .hardware import PREVIEW_ASSUMPTIONS
+from .hybrid_moe import mistral5_topology
 from .model_class import (
     EmbeddingProfile,
     Model,
@@ -12,7 +13,7 @@ from .model_class import (
 )
 from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES, ModelArchitectureSource
 from .models_releases_202610 import RELEASE_MODELS
-from .specs import MXFP4_WEIGHT_BPP, QuantizationProfile
+from .specs import QuantizationProfile
 
 CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
 ARTIFACTS: dict[tuple[str, str], QuantizationProfile] = {}
@@ -83,49 +84,54 @@ def _register_mistral5(
     text_scales: int,
     mtp_bf16: int,
     mtp_scales: int,
+    pattern: str,
+    draft_shortcut: bool,
 ) -> None:
     captured = "2026-12-17"
     key = f"mistral-5-{variant.lower()}"
-    # Header counts are split by tensor name. Text includes the untied output
-    # head and excludes tok_embeddings, vision and mtp_* tensors. Each MoE
-    # block also has 512 FP32 router biases and two matrices per routed expert.
-    expert = 2 * latent * intermediate
-    routed = moe * 10 * expert
+    # Pinned shard headers separate the text path (including logits), input
+    # embeddings, vision, and optional mtp_* tensors. The reference loader drops
+    # mtp_* from the target and instantiates them only when MTP is enabled.
+    topology = mistral5_topology(
+        pattern,
+        hidden,
+        heads,
+        index_heads,
+        gdp_heads,
+        latent,
+        intermediate,
+        vision_params=counts["BF16"] - text_bf16 - hidden * 262_144 - mtp_bf16,
+        scaled=bool(text_scales),
+        draft_shortcut=draft_shortcut,
+    )
+    trunk = topology.stages(1)[0]
+    fraction = 10 / 512
+    bf, fp, routed = trunk.matrices(1, fraction)
+    prefill_params = bf + fp + routed
+    head = hidden * topology.vocab_size
+    decode_params = prefill_params + head
+    shares = {"mxfp4": routed / decode_params, "bf16": (bf + head) / decode_params}
+    if fp:
+        shares["fp8"] = fp / decode_params
     text_params = text_bf16 + moe * 512 + routed
-    shares = {"mxfp4": routed / text_params}
-    if text_scales:
-        shares["fp8"] = text_scales * 32 / text_params
-    shares["bf16"] = 1 - sum(shares.values())
-
-    # Reference loader replaces each scaled group of 32 BF16 weights + one
-    # FP32 qscale_weight with 32 MXFP8 values + one E8M0 scale. GDP and other
-    # unpaired tensors stay BF16. Flash has no such pairs.
-    saved_per_group = (32 * 2 + 4) - (32 + 1)
-    resident = size - (text_scales + mtp_scales) * saved_per_group
-
-    def pass_bytes(bf16: int, scales: int, blocks: int) -> float:
-        linears = (bf16 - scales * 32) * 2 + scales * 33
-        return linears + blocks * (512 * 4 + 10 * expert * MXFP4_WEIGHT_BPP)
-
-    active_bytes = pass_bytes(text_bf16, text_scales, moe)
-    # One shared MTP block per serial pass. It reuses the target's embedding
-    # and output weights, reading one input row and the entire logits matrix.
-    shared = hidden * (1 + 262_144)
-    draft_reads = pass_bytes(mtp_bf16, mtp_scales, 1) + shared * 2
+    active_bytes = trunk.bytes(1, expert_fraction=fraction) + (head + hidden + 3) * 2
+    # 32 BF16 elements and a FP32 scale become 32 MXFP8 values + one E8M0.
+    resident = size - (text_scales + mtp_scales) * 35 - topology.draft.bytes(1)
+    draft_reads = topology.draft.bytes(1, expert_fraction=fraction) + (head + hidden) * 2
     draft = SpeculativeProfile(
         label="Native MTP",
         method="mtp",
-        draft_params=mtp_bf16 + 512 + 512 * expert,
-        active_params=mtp_bf16 + 512 + 10 * expert + shared,
+        draft_params=mtp_bf16 + 512 + topology.draft.experts,
+        active_params=sum(topology.draft.matrices(1, fraction)) + head,
         weights_in_target=True,
         exact_weight_bytes_by_precision=(("mxfp4", draft_reads),),
         draft_compute_precision="bf16",
         draft_layers=1,
         draft_kv_heads=1,
         draft_head_dim=256,
-        draft_kv_bytes=2,
+        draft_kv_bytes=1,
         draft_sparse_top_k=2048,
-        draft_index_bytes_per_token=128,
+        draft_index_bytes_per_token=132,
         kv_overhead=0,
         parallel_draft=False,
         default_k=3,
@@ -134,9 +140,10 @@ def _register_mistral5(
         acceptance_alpha=0.637,
         source=_MISTRAL5_RUNTIME,
         note=(
-            "One bundled MoE block runs three times with the shared BF16 output head. "
-            "Draft compute uses a BF16 proxy. Each pass reads up to 2,048 BF16 KV pairs "
-            "and all FP8 index keys. Acceptance is a planning assumption for both models "
+            "The optional MoE block shares the embedding and output head. Draft prefill, "
+            "three passes and four GDP verification slots are budgeted. Draft attention "
+            "inherits the selected KV format and keeps FP8 index keys. Draft compute uses "
+            "a BF16 proxy. Acceptance is a planning assumption for both models "
             "based on an early Nano GB10 result of about 2.3 tokens per cycle including "
             "the target token (https://github.com/benjaminpetit/nemochonk-gb10, "
             "checked 2026-12-18). Flash uses the same unmeasured family proxy."
@@ -153,7 +160,10 @@ def _register_mistral5(
         "vision and the optional three-token MTP drafter. Text estimates omit image "
         "processing and read one input embedding row per token plus the full output head. "
         f"{runtime_note}"
-        "FP8 KV and index keys exclude runtime padding and scale overhead. "
+        "FP8 KV and index keys include scales. Page padding is estimated by KV slack. "
+        "Three residual streams and replicated projections are modeled. Expert reads "
+        "assume independent uniform routing across positions. Side-stream overlap "
+        "defaults to zero. Pipeline placement assumes contiguous decoder blocks. "
         "Throughput and token efficiency are uncalibrated. Quality uses the model "
         "card's Artificial Analysis v5.0.2 score at maximum reasoning effort."
     )
@@ -164,7 +174,8 @@ def _register_mistral5(
         color="#C2410C" if variant == "Flash" else "#EA7809",
         total_params=total,
         active_params=active,
-        prefill_active_params=active,
+        prefill_active_params=prefill_params,
+        hybrid_moe=topology,
         active_weight_params=text_params,
         conditional_memory_lookup_bytes_per_token=hidden * 2,
         native_runtime_weight_bytes=resident,
@@ -183,7 +194,7 @@ def _register_mistral5(
         sparse_indexer_heads=index_heads,
         sparse_indexer_head_dim=128,
         sparse_indexer_compression_ratio=1,
-        sparse_indexer_cache_elements_per_compressed_token=128,
+        sparse_indexer_cache_bytes_per_token=132,
         linear_attention_layers=gdp,
         linear_attention_heads=gdp_heads,
         linear_attention_head_dim=64,
@@ -274,6 +285,8 @@ _register_mistral5(
     text_scales=0,
     mtp_bf16=266_096_896,
     mtp_scales=0,
+    pattern="M-M-M*EMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEM-M-",
+    draft_shortcut=False,
 )
 _register_mistral5(
     "Nano",
@@ -296,6 +309,8 @@ _register_mistral5(
     text_scales=38_535_168,
     mtp_bf16=79_074_304,
     mtp_scales=2_260_992,
+    pattern="M-M-M*EMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEM*EMEM-M-",
+    draft_shortcut=True,
 )
 
 

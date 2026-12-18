@@ -32,7 +32,7 @@ def valid_strategies(
 
     result = []
     for tp, pp, dp in factor_triples(gpu_count):
-        if pp > m.layers or not tp_supported(m, tp):
+        if pp > m.pipeline_blocks or not tp_supported(m, tp):
             continue
         budget = per_gpu_weight_budget(g, mu, profiled_non_kv_gb, tp)
         if budget <= 0:

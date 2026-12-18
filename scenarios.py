@@ -567,6 +567,7 @@ def _restore_settings(state: PlannerState, payload: dict) -> None:
         ("profiled_non_kv_gb", 4.0, 0.0, 4096.0),
         ("kv_slack", 0.02, 0.0, 1.0),
         ("moe_imbalance", 1.15, 0.1, 10.0),
+        ("shortcut_overlap", 0.0, 0.0, 1.0),
         ("pd_interference", 0.0, 0.0, 1.0),
         ("spec_acceptance", 0.0, 0.0, 0.99),
         ("prefill_bw_eff", 0.80, 0.01, 1.0),

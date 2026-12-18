@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 from data import (
@@ -29,10 +29,17 @@ class SpecRuntime:
     proposed_tokens: int = 0
     prefix_survival: tuple[float, ...] = ()
 
+    # Optional checkpoint modules have separate residency and per-pass reads.
+    resident_draft_bytes: float | None = None
+
     @property
     def additional_weight_bytes(self) -> float:
-        """Only separate drafters require another allocation for their weights."""
-        return 0.0 if getattr(self.profile, "weights_in_target", False) else self.draft_weight_bytes
+        """Exclude shared embeddings and logits when loading a bundled module."""
+        return (
+            self.draft_weight_bytes
+            if self.resident_draft_bytes is None
+            else self.resident_draft_bytes
+        )
 
 
 @dataclass(frozen=True)
@@ -142,14 +149,16 @@ def resolve_spec_runtime(
     exact_weight_bytes = exact_by_precision.get(normalize_precision(prec), 0.0)
     legacy_exact_weight_bytes = getattr(profile, "exact_weight_bytes", 0.0)
     active_params = getattr(profile, "active_params", 0.0) or profile.draft_params
-    if getattr(profile, "weights_in_target", False):
-        # A converted target also converts its bundled drafter. Read the
-        # active path (including any shared head), not all resident experts.
-        draft_weight_bytes = (
-            active_params * 2.0
-            if m.execution_backend == "expanded"
-            else exact_weight_bytes or active_params * avg_bpp
-        )
+    resident = None
+    if m.hybrid_moe and profile.weights_in_target:
+        # The checkpoint contains the optional MTP module. Its unique tensors
+        # are loaded only for MTP. Embeddings and the output head are shared.
+        bpp = m.conversion_bpp(prec)
+        resident = m.hybrid_moe.draft.bytes(1, bpp)
+        draft_weight_bytes = m.hybrid_moe.draft.bytes(
+            1, bpp, m.moe_active_experts / m.moe_routed_experts
+        ) + (m.hybrid_moe.vocab_size + 1) * m.hidden_size * (bpp or 2)
+        profile = replace(profile, draft_kv_bytes=m.kv_cache_bytes_per_elem(prec))
     else:
         draft_weight_bytes = (
             exact_weight_bytes or legacy_exact_weight_bytes or profile.draft_params * avg_bpp
@@ -164,4 +173,5 @@ def resolve_spec_runtime(
         passes=passes,
         draft_weight_bytes=draft_weight_bytes,
         draft_active_params=active_params,
+        resident_draft_bytes=resident,
     )

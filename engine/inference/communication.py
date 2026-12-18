@@ -57,13 +57,55 @@ def pp_boundary_counts(tp: int, pp: int, g: GPU) -> tuple[int, int]:
     return intra, pp - 1 - intra
 
 
+def hybrid_tp_seconds(
+    m: Model,
+    g: GPU,
+    tp: int,
+    tokens: float,
+    bw_eff: float,
+    ar_overlap: float,
+    *,
+    draft: bool = False,
+    shortcut_overlap: float = 0.0,
+) -> float:
+    if tp <= 1:
+        return 0.0
+    assert m.hybrid_moe
+
+    def reduction(width: int) -> float:
+        payload = tokens * width * 2
+        return 3e-6 + payload * 2 * (tp - 1) / (tp * _eff_collective_bw(tp, g) * bw_eff)
+
+    dense = 2 if draft else m.layers
+    routed = 1 if draft else m.hybrid_moe.routed_layers * (1 - shortcut_overlap)
+    return (dense * reduction(m.hidden_size) + routed * reduction(m.moe_latent_dim)) * (
+        1 - ar_overlap
+    )
+
+
 def _dense_tp_oh(
-    tp: int, pp: int, batch_tokens: float, m: Model, g: GPU, bw_eff: float, overlap: float
+    tp: int,
+    pp: int,
+    batch_tokens: float,
+    m: Model,
+    g: GPU,
+    bw_eff: float,
+    overlap: float,
+    shortcut_overlap: float = 0.0,
 ) -> float:
     if tp <= 1:
         return 0.0
     collective_bw = _eff_collective_bw(tp, g) * bw_eff
     msg = batch_tokens * m.hidden_size * 2
+    if m.hybrid_moe:
+        # One reduction per mixer and dense/shared FFN. Every routed path
+        # also reduces its latent result before the replicated up projection.
+        return (
+            hybrid_tp_seconds(
+                m, g, tp, batch_tokens, bw_eff, overlap, shortcut_overlap=shortcut_overlap
+            )
+            / pp
+        )
     stage_layers = m.layers / pp
     # A standard tensor-parallel transformer block has one row-parallel reduction
     # after attention and one after the MLP. The ring factor below is per collective.
@@ -80,6 +122,8 @@ def _pp_boundary_oh(
     if intra + cross <= 0:
         return 0.0, 0
     msg = batch_tokens * m.hidden_size * 2
+    if m.hybrid_moe:
+        msg *= m.hybrid_moe.residual_streams
     intra_time = intra * (msg / (g.scale_up_collective_bw * bw_eff)) if intra else 0.0
     cross_time = cross * (msg / (g.inter_node_bw * bw_eff)) if cross else 0.0
     latency = (intra + cross) * 3e-6
@@ -97,7 +141,9 @@ def communication_breakdown(
 ) -> CommBreakdown:
     pp_boundary, pp_cross = _pp_boundary_oh(tp, pp, batch_tokens, m, g, eff.bw_eff)
     return CommBreakdown(
-        dense_tp=_dense_tp_oh(tp, pp, batch_tokens, m, g, eff.bw_eff, eff.ar_overlap),
+        dense_tp=_dense_tp_oh(
+            tp, pp, batch_tokens, m, g, eff.bw_eff, eff.ar_overlap, eff.shortcut_overlap
+        ),
         pp_boundary=pp_boundary,
         tp_cross_node=tp > g.node_size,
         pp_cross_node_boundaries=pp_cross,

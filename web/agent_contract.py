@@ -162,6 +162,7 @@ for _key, _lo, _hi in (
     ("profiled_non_kv_gb", 0, 4096),
     ("kv_slack", 0, 1),
     ("moe_imbalance", 0.1, 10),
+    ("shortcut_overlap", 0, 1),
     ("pd_interference", 0, 1),
     ("prefix_hit_rate", 0, 1),
     ("spec_acceptance", 0, 0.99),

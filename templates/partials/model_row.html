@@ -178,7 +178,7 @@
   <div class="T" style="margin-bottom:3px;" title="{{ info.spec.profile.note }} Source: {{ info.spec.profile.source }}.">
     {{ info.spec.profile.label }} · {% if am.spec_k == 0 %}Auto {{ 'chose' if info.spec.active else ('tested' if info.spec.candidate_feasible else 'cannot fit; profile') }} {% endif %}k={{ info.spec.k }} · α={{ "%.0f"|format(info.spec.alpha * 100) }}% ({{ info.spec.alpha_source }}) · τ≈{{ "%.2f"|format(info.spec.tau) }} tok/cycle
     {% if info.spec.profile.weights_in_target %}
-    · {{ "%.2f"|format(info.spec.draft_gb) }} GB read per draft pass (weights included)
+    · {{ "%.2f"|format(info.spec.draft_gb) }} GB read for one draft token · {{ "%.2f"|format(info.spec.draft_resident_gb) }} GB optional MTP weights{{ " (candidate only)" if not info.spec.active else "" }}
     {% elif info.spec.draft_gb > 0 %}
     · {{ "%.2f"|format(info.spec.draft_gb) }} GB draft weights/copy{{ " (candidate only; not allocated)" if not info.spec.active else "" }}
     {% endif %}
@@ -189,7 +189,7 @@
     <div style="margin-top:4px;">
       <p>Draft: {{ info.spec.proposed_tokens }} proposed tokens in {{ info.spec.draft_passes }} pass{{ 'es' if info.spec.draft_passes != 1 else '' }} per cycle.
         {% if info.spec.profile.weights_in_target %}
-        The checkpoint already includes the draft weights. Drafting adds weight reads, compute and a separate cache.
+        The checkpoint includes the draft weights. Only active MTP loads them. The first pass processes the prompt or verification window, then each remaining pass advances one position.
         {% else %}
         Draft weight reads, compute, and cache consume resources; weights above are per model copy, before placement across GPUs.
         {% endif %}
@@ -207,7 +207,7 @@
   <div class="warn">⚠ Acceptance is an unmeasured profile prior, not a benchmark for this exact deployment. Speculative decoding is not free: draft, verification, KV, and scheduler costs are included where modeled.</div>
   {% endif %}
   {% if info.spec.speedup > 0 and info.spec.speedup < 1 %}
-  <div class="warn">⚠ Spec decode is modeled slower than baseline at {{ info.spec.probe_bs }} users — verification is compute-bound at this batch.</div>
+  <div class="warn">⚠ Spec decode is modeled slower than baseline at {{ info.spec.probe_bs }} users because draft and verification costs exceed the time saved.</div>
   {% elif am.spec_k == 0 and not info.spec.active %}
   <div class="warn">⚠ Auto kept the baseline because no speculative k cleared the benefit threshold at {{ info.spec.probe_bs }} users ({{ info.spec.reason }}).</div>
   {% endif %}
@@ -261,6 +261,11 @@
       {% endif %}
     </div>
     <p>Checkpoint {{ "%.3f"|format(info.weight_memory.checkpoint_bytes / 1e9) }} GB · GPU weights {{ "%.3f"|format(info.weight_memory.gpu_bytes / 1e9) }} GB · host weights {{ "%.3f"|format(info.weight_memory.host_bytes / 1e9) }} GB per copy.</p>
+    {% if m.hybrid_moe %}
+    {% if info.replica_weight_gb is not none %}<p>Decode replica {{ "%.3f"|format(info.replica_weight_gb) }} GB including replicated tensors across {{ am.tp * am.pp }} GPU{{ "s" if am.tp * am.pp != 1 else "" }}. The per-copy figure above is before sharding.</p>{% endif %}
+    {% if info.execution %}<p>{{ info.execution.note }}</p>{% endif %}
+    <p>Each position routes to {{ m.moe_active_experts }} of {{ m.moe_routed_experts }} experts. A batch reads the expected distinct experts across all positions. Three residual streams use the profiled activation budget. Shortcut overlap {{ "%.0f"|format(state.shortcut_overlap * 100) }}%.</p>
+    {% endif %}
     <p>Repacking/expansion {{ "%.3f"|format(info.weight_memory.repacking_bytes / 1e9) }} GB. Loading footprint ≥{{ "%.3f"|format(info.weight_memory.loading_peak_lower_bound_bytes / 1e9) }} GB across host/GPU; loader workspace is unmeasured. Runtime non-KV memory remains separately reserved.</p>
     <details>
     <summary>Format, source and estimate assumptions</summary>
@@ -279,7 +284,7 @@
     </div>
     <div class="mr-detail-col">
   <div class="T" style="margin-bottom:3px;">
-    {{ "%.1f"|format(m.gpu_weight_bytes(am.prec) / 1e9) }} GB{% if m.system_ram_weight_bytes %} GPU{% endif %} weights{% if info.mixed_weight_precision %} · ~{{ "%.2f"|format(info.weight_bpp) }} B/param{% if m.system_ram_weight_bytes %} checkpoint{% endif %} avg{% endif %}{{ ' · MLA KV' if m.is_mla else '' }}{% if m.attention_label %} · {{ m.attention_label }}{% endif %}
+    {{ "%.1f"|format(info.weight_memory.gpu_bytes / 1e9) }} GB{% if m.system_ram_weight_bytes %} GPU{% endif %} weights{% if info.mixed_weight_precision %} · ~{{ "%.2f"|format(info.weight_bpp) }} B/param{% if m.system_ram_weight_bytes %} checkpoint{% endif %} avg{% endif %}{{ ' · MLA KV' if m.is_mla else '' }}{% if m.attention_label %} · {{ m.attention_label }}{% endif %}
   </div>
   {% if m.system_ram_weight_bytes %}
   <div class="T" style="margin-bottom:3px;">Engram: {{ "%.3f"|format(m.system_ram_weight_bytes / 1e9) }} GB system RAM per model copy, outside VRAM. Provision host RAM separately; capacity and transfer latency are not validated.</div>
@@ -290,7 +295,12 @@
   </div>
   {% if m.architecture_note %}
   <details class="T" style="margin-bottom:3px;">
+    {% if m.hybrid_moe %}
+    <summary>{{ "%.2f"|format(m.prefill_active_params / 1e9) }}B text trunk + {{ "%.2f"|format(m.hidden_size * m.hybrid_moe.vocab_size / 1e9) }}B output head · architecture assumptions</summary>
+    <p>Prefill projects one output per prompt. Decode projects one output per verified position. The published {{ "%.1f"|format(m.active_params / 1e9) }}B active count includes parameters outside these matrix multiplies.</p>
+    {% else %}
     <summary>{{ "%.0f"|format(m.prefill_active_params / 1e9) }}B prefill / {{ "%.0f"|format(m.active_params / 1e9) }}B decode · architecture assumptions</summary>
+    {% endif %}
     <p>{{ m.architecture_note }}</p>
   </details>
   {% endif %}

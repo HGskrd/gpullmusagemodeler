@@ -64,6 +64,9 @@ def _sparse_indexer_work(m: Model, pr: int, seq_len: float, *, prefill: bool) ->
         return 0.0
     seq = max(seq_len, 0.0)
     query_positions = seq if prefill else 1.0
+    if m.hybrid_moe and prefill:
+        # Sparse MQA indexes causal keys, including the current position.
+        query_positions = (seq + 1) / 2
     ratios = _attention_compression_ratios(m)
     indexer_ratio = max(int(m.compressed_attention_indexer_ratio), 0)
     if ratios and indexer_ratio > 0:

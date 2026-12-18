@@ -51,7 +51,7 @@ def _replica_counts(model: Model, gpu: GPU, mu: float, runtime_gb: float, maximu
             tp * pp
             for tp in range(1, min(maximum, model.num_heads) + 1)
             if tp_supported(model, tp) and per_gpu_weight_budget(gpu, mu, runtime_gb, tp) > 0
-            for pp in range(1, min(maximum // tp, model.layers) + 1)
+            for pp in range(1, min(maximum // tp, model.pipeline_blocks) + 1)
             if tp * pp > 1
         }
     )

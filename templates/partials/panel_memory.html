@@ -97,8 +97,9 @@
       {% for label2, key, val, min_v, max_v, tip, kind in [
         ('KV slack reserve', 'kv_slack', state.kv_slack, 0, 10, 'Residual KV loss after allocation', 'pct'),
         ('MoE imbalance', 'moe_imbalance', state.moe_imbalance, 100, 200, 'Penalty for expert skew and routing tails', 'x'),
+        ('Shortcut MoE', 'shortcut_overlap', state.shortcut_overlap, 0, 100, 'Fraction of eligible routed work overlapped with the mixer on Mistral 5. Leave at zero unless the runtime enables side streams.', 'pct'),
         ('P/D interference', 'pd_interference', state.pd_interference, 0, 100, 'Blend between bottlenecked overlap and fully serialized prefill/decode', 'pct'),
-      ] %}
+      ] if key != 'shortcut_overlap' or state.models|selectattr('model.hybrid_moe')|list %}
       <div style="display:flex;align-items:center;gap:4px;">
         <label class="T tip" for="eff-{{ key }}-{{ panel }}" title="{{ tip }}" style="min-width:90px;">{{ label2 }}</label>
         <input id="eff-{{ key }}-{{ panel }}" type="range" min="{{ min_v }}" max="{{ max_v }}" value="{{ (val * 100)|int }}"

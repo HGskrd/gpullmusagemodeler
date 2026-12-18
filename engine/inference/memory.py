@@ -14,6 +14,7 @@ from engine.inference.execution import gpu_flops, model_gpu_flops, resolve_execu
 from engine.inference.geometry import (
     _peak_layer_work,
     _pp_peak_fraction,
+    per_replica_kv_cache_bytes,
     per_replica_token_kv_cache_bytes,
 )
 from engine.inference.parallelism import kv_shards_for_heads, tp_supported
@@ -35,6 +36,8 @@ def per_gpu_weight_budget(g: GPU, mu: float, profiled_non_kv_gb: float, tp: int 
 
 def peak_stage_weight_bytes(m: Model, prec: str, pp: int) -> float:
     """GPU weights on the busiest stage; host tables consume no VRAM."""
+    if m.hybrid_moe:
+        return max(m.hybrid_moe.stage_bytes(m.hidden_size, 1, pp, m.conversion_bpp(prec)))
     tables = m.conditional_memory_layers
     if not tables or m.conditional_memory_on_host:
         return m.gpu_weight_bytes(prec) * _pp_peak_fraction(m, pp)
@@ -67,7 +70,10 @@ def draft_cache_bytes(
     length = max(min(seq, window) if window else seq, 0)
     top_k = p.draft_sparse_top_k
     kv_length = min(length, top_k) if read and top_k else length
-    kv = 2 * heads * p.draft_head_dim * p.draft_kv_bytes * kv_length
+    row = 2 * heads * p.draft_head_dim * p.draft_kv_bytes
+    if p.weights_in_target and p.draft_kv_bytes == 1:
+        row += 4 * (row // 128)
+    kv = row * kv_length
     # Each rank scans all index keys, even when the main cache is sharded.
     index = p.draft_index_bytes_per_token * length
     return math.ceil(p.draft_layers / pp) * (kv / kv_shards_for_heads(heads, tp) + index)
@@ -78,10 +84,95 @@ def draft_flops(g: GPU, m: Model, prec: str, spec: SpecRuntime) -> float:
     return gpu_flops(g, draft_precision) if draft_precision else model_gpu_flops(g, m, prec)
 
 
+def hybrid_stage_weights(
+    m: Model, tp: int, pp: int, prec: str, spec: Optional[SpecRuntime]
+) -> tuple[float, ...]:
+    """Resident bytes per tensor rank. The MTP block shares the final logits stage."""
+    assert m.hybrid_moe
+    bpp = m.conversion_bpp(prec)
+    parts = list(m.hybrid_moe.stage_bytes(m.hidden_size, tp, pp, bpp))
+    if spec and spec.profile.weights_in_target:
+        parts[-1] += m.hybrid_moe.draft.bytes(tp, bpp)
+    return tuple(parts)
+
+
+def gdp_state_bytes(m: Model, prec: str, tp: int, k: int) -> tuple[float, float]:
+    """Full traversal of the GDP matrices and rollback-capable histories on one rank."""
+    heads = m.linear_attention_head_count / tp
+    qk, value = m.linear_attention_k_head_size, m.linear_attention_head_size
+    layers = m.linear_attention_layer_count
+    matrix = heads * value * qk * m.recurrent_bytes_per_elem(prec)
+    width = heads * (qk + m.linear_attention_delta_steps * (qk + value))
+    conv = width * (m.linear_attention_kernel_size - 1 + k) * m.convolution_bytes_per_elem(prec)
+    return layers * matrix, layers * conv
+
+
+def hybrid_stage_cache_bytes(
+    m: Model,
+    seq: float,
+    prec: str,
+    pp: int,
+    tp: int,
+    spec: Optional[SpecRuntime],
+    *,
+    tokens_only: bool = False,
+) -> tuple[float, ...]:
+    """Per-sequence cache on each stage, including the draft on the final stage."""
+    assert m.hybrid_moe
+    sparse = per_replica_token_kv_cache_bytes(m, seq, prec, 1, tp) / m.kv_layer_count
+    state = 0.0
+    if not tokens_only:
+        k = spec.k if spec else 0
+        matrix, conv = gdp_state_bytes(m, prec, tp, k)
+        # Each reserved slot has the extended convolution shape, even though
+        # only the first slot's history is updated by the verification kernel.
+        state = (1 + k) * (matrix + conv) / m.linear_attention_layer_count
+    parts = [
+        stage.count("M") * state + stage.count("*") * sparse
+        for stage in m.hybrid_moe.stage_patterns(pp)
+    ]
+    if spec:
+        parts[-1] += draft_cache_bytes(spec, seq, 1, tp, 0)
+    return tuple(parts)
+
+
+def sequence_capacity(
+    m: Model,
+    seq: float,
+    prec: str,
+    pp: int,
+    tp: int,
+    spec: Optional[SpecRuntime],
+    mem: MemoryResult,
+    eff: EfficiencyParams,
+    scratch: float = 0,
+    empty_capacity: int = 0,
+) -> int:
+    """Concurrent sequences per replica, limited by the first stage to fill."""
+    if m.hybrid_moe:
+        caches = hybrid_stage_cache_bytes(m, seq, prec, pp, tp, spec)
+        weights = hybrid_stage_weights(m, tp, pp, prec, spec)
+        return min(
+            int(
+                (mem.requested - mem.profiled_non_kv - weight)
+                * (1 - eff.kv_slack)
+                / (cache + scratch)
+            )
+            for weight, cache in zip(weights, caches)
+            if cache + scratch > 0
+        )
+    cache = per_replica_kv_cache_bytes(m, seq, prec, pp, tp)
+    if spec:
+        cache += draft_cache_bytes(spec, seq, pp, tp, cache)
+    return int(mem.kv_budget / (cache + scratch)) if cache + scratch > 0 else empty_capacity
+
+
 def resident_weights_per_gpu(
     m: Model, tp: int, pp: int, prec: str, spec: Optional[SpecRuntime] = None
 ) -> float:
     """Target and any active drafter on the busiest stage, per tensor rank."""
+    if m.hybrid_moe:
+        return max(hybrid_stage_weights(m, tp, pp, prec, spec))
     resident = peak_stage_weight_bytes(m, prec, pp)
     if spec is not None:
         resident += spec.additional_weight_bytes * _pp_peak_fraction(m, pp)
@@ -99,7 +190,7 @@ def compute_memory(
     eff: EfficiencyParams,
     spec: Optional[SpecRuntime] = None,
 ) -> Optional[MemoryResult]:
-    if not 1 <= pp <= m.layers or not tp_supported(m, tp):
+    if not 1 <= pp <= m.pipeline_blocks or not tp_supported(m, tp):
         return None
     if resolve_execution(g, m, prec).status == "unsupported":
         return None
@@ -117,5 +208,7 @@ def compute_memory(
         profiled_non_kv=profiled_non_kv,
         kv_reserved=kv_reserved,
         kv_budget=kv_budget,
-        kv_per_token=per_replica_token_kv_cache_bytes(m, 1.0, prec, pp, tp),
+        kv_per_token=max(hybrid_stage_cache_bytes(m, 1, prec, pp, tp, spec, tokens_only=True))
+        if m.hybrid_moe
+        else per_replica_token_kv_cache_bytes(m, 1.0, prec, pp, tp),
     )

@@ -13,6 +13,7 @@ EFFICIENCY_SETTING_BOUNDS = {
     "decode_ar_overlap": (0.00, 0.80),
     "kv_slack": (0.00, 0.10),
     "moe_imbalance": (1.00, 2.00),
+    "shortcut_overlap": (0.0, 1.0),
     "pd_interference": (0.00, 1.00),
     "spec_acceptance": (0.00, 0.99),
 }

@@ -16,3 +16,4 @@ class EfficiencyParams:
     moe_imbalance: float = 1.15
     sched_budget: int = 16384
     pd_interference: float = 0.0  # Added for UI
+    shortcut_overlap: float = 0.0

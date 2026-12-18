@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from data import PRECISIONS
 from domain.assignments import GpuPool, ModelAssignment
 from domain.configuration import PlannerState
-from engine.inference.speculation import SpecRuntime, resolve_spec_runtime
+from engine.inference.runtime import required_spec_runtime
+from engine.inference.speculation import SpecRuntime
 from engine.inference.strategies import valid_strategies
 from engine.placement.formats import best_precision_need, min_gpu_count_for_pool
 
@@ -44,9 +45,7 @@ def pool_alternatives(
     # pool; name the dependency rather than leaving it to inference.
     if gpu and gpu_pool:
         specs = {
-            prec: active_spec
-            if prec == am.prec
-            else resolve_spec_runtime(model, am.spec_method, am.spec_k, state.spec_acceptance, prec)
+            prec: active_spec if prec == am.prec else required_spec_runtime(state, am, model, prec)
             for prec in PRECISIONS
         }
         needs_pool = {

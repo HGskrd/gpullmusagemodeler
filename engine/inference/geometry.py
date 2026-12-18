@@ -87,6 +87,9 @@ def _kv_bytes_per_layer(m: Model, prec: str, global_layer: bool = False) -> floa
     if cached is not None:
         return cached
     value = _kv_elems_per_layer(m, global_layer=global_layer) * m.kv_cache_bytes_per_elem(prec)
+    if m.hybrid_moe and m.kv_cache_bytes_per_elem(prec) == 1:
+        # Mistral sparse_mqa_fp8_cache.py stores one FP32 scale / 128 values.
+        value += 4 * (value // 128)
     _KV_BYTES_CACHE[cache_key] = value
     return value
 
@@ -244,6 +247,11 @@ def prefill_parameter_tokens(m: Model, seq_len: float, pp: int = 1) -> float:
     """Parameter-token work, including a bounded decoder replay for CED."""
     seq = max(seq_len, 0.0)
     layout = m.shared_sparse_attention
+    if m.hybrid_moe:
+        # Only the last prompt position needs a vocabulary projection.
+        return (
+            m.prefill_active_params * seq + m.hidden_size * m.hybrid_moe.vocab_size * min(seq, 1)
+        ) * _pp_peak_fraction(m, pp)
     if layout is None:
         return (
             (m.prefill_active_params or m.active_params)
@@ -497,7 +505,7 @@ def _pp_peak_fraction(m: Model, pp: int) -> float:
     cached = _PP_PEAK_CACHE.get(cache_key)
     if cached is not None:
         return cached
-    layers = max(int(m.layers), 1)
+    layers = max(int(m.pipeline_blocks), 1)
     stages = min(max(int(pp), 1), layers)
     _PP_PEAK_CACHE[cache_key] = value = math.ceil(layers / stages) / layers
     return value

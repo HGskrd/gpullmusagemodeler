@@ -21,6 +21,7 @@ from engine.inference.embedding import (
     embedding_doc_stats,
     embedding_sequence_length,
 )
+from engine.inference.memory import hybrid_stage_weights
 from engine.inference.parallelism import strategy_label
 from engine.inference.runtime import spec_optimization_for, spec_runtime_for
 from engine.inference.speculation import resolve_spec_runtime
@@ -116,6 +117,7 @@ def _speculation_details(state, am, model, gpu, spec_runtime, decode_max_slots):
             "unmeasured_prior": unmeasured_prior,
             "tau": spec_runtime.tau,
             "draft_gb": spec_runtime.draft_weight_bytes / 1e9,
+            "draft_resident_gb": spec_runtime.additional_weight_bytes / 1e9,
             "proposed_tokens": spec_runtime.proposed_tokens,
             "draft_passes": spec_runtime.passes,
             "anchor_positions": getattr(spec_runtime.profile, "verify_anchor_positions", 0),
@@ -283,6 +285,16 @@ def _build_model_info(
         model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec
     )
     active_spec = spec_runtime_for(state, am, model)
+    weight_memory = model.weight_memory(am.prec)
+    replica_weight_gb = None
+    if model.hybrid_moe:
+        if active_spec and active_spec.profile.weights_in_target:
+            weight_memory = model.weight_memory(
+                am.prec, gpu_bytes=weight_memory.gpu_bytes + active_spec.additional_weight_bytes
+            )
+        if gpu and am.gpu_count > 0 and am.tp and am.pp:
+            stages = hybrid_stage_weights(model, am.tp, am.pp, am.prec, active_spec)
+            replica_weight_gb = sum(stages) * am.tp / 1e9
     if gpu and am.gpu_count > 0:
         strats = valid_strategies(
             model, am.gpu_count, gpu, state.mu, state.profiled_non_kv_gb, am.prec, active_spec
@@ -378,7 +390,8 @@ def _build_model_info(
         "quant_profile": quant_profile,
         "precision_options": precision_options,
         "artifact_options": artifact_options(model),
-        "weight_memory": model.weight_memory(am.prec),
+        "weight_memory": weight_memory,
+        "replica_weight_gb": replica_weight_gb,
         "weight_components": model.weight_components(am.prec),
         "execution": evaluation.execution,
         "kv_format": (

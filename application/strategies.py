@@ -7,7 +7,7 @@ from data import (
 )
 from domain.configuration import PlannerState
 from domain.revisions import bumps_revision
-from engine.inference.speculation import resolve_spec_runtime
+from engine.inference.runtime import required_spec_runtime
 from engine.inference.strategies import valid_strategies
 
 
@@ -55,12 +55,10 @@ def set_model_spec(state: PlannerState, model_uid: int, method: str, spec_k: int
         # Account for the selected checkpoint, including BF16 expansion and
         # execution support, before reserving any additional drafter weights.
         model = am.model
-        candidate = resolve_spec_runtime(
-            model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec
-        )
+        candidate = required_spec_runtime(state, am, model, am.prec)
         if (
             gp is None
-            or candidate is None
+            or (candidate is None and am.spec_k > 0)
             or not valid_strategies(
                 model,
                 am.gpu_count,
@@ -95,7 +93,7 @@ def set_model_strat(
         return
 
     model = am.model
-    spec = resolve_spec_runtime(model, am.spec_method, am.spec_k, state.spec_acceptance, am.prec)
+    spec = required_spec_runtime(state, am, model, am.prec)
     valid = valid_strategies(
         model,
         am.gpu_count,

@@ -27,6 +27,11 @@ def strategy_label(tp: int, pp: int, dp: int) -> str:
 def tp_supported(m: Model, tp: int) -> bool:
     if tp < 1 or m.num_heads % tp != 0:
         return False
+    if m.hybrid_moe and (
+        m.linear_attention_head_count % tp or m.linear_attention_k_head_count % tp
+    ):
+        # GDP decay and beta projections partition whole heads.
+        return False
     # MLA sharding constraints are model/runtime-specific. Be conservative until
     # we model them explicitly instead of allowing any TP because kv_heads == 1.
     if m.is_mla and not m.mla_tp_supported:

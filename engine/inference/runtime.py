@@ -12,6 +12,17 @@ from engine.inference.decode import optimize_spec_k
 from engine.inference.speculation import SpecOptimization, SpecRuntime, resolve_spec_runtime
 
 
+def required_spec_runtime(state, am, m: Model, prec: str) -> Optional[SpecRuntime]:
+    """Minimum drafter allocation when enumerating candidate layouts.
+
+    Native MTP Auto can always fall back to the base checkpoint. Its allocation
+    is decided after the layout is known, by the probe in spec_runtime_for.
+    """
+    if m.hybrid_moe and am.spec_method == "mtp" and am.spec_k == 0:
+        return None
+    return resolve_spec_runtime(m, am.spec_method, am.spec_k, state.spec_acceptance, prec)
+
+
 def spec_runtime_for(state, am, m: Model) -> Optional[SpecRuntime]:
     """Resolve an assignment's speculative-decoding config against global state."""
     method = getattr(am, "spec_method", "off")

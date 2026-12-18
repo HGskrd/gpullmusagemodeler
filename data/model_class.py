@@ -10,6 +10,7 @@ from data.checkpoints import QUANTIZATION_CAPTURED_AT as QUANTIZATION_CAPTURED_A
 from data.checkpoints import _artifact_profile as _artifact_profile
 from data.checkpoints import _nvfp4_profile as _nvfp4_profile
 
+from .hybrid_moe import HybridMoE
 from .specs import (
     PRECISION_SPECS,
     QuantizationProfile,
@@ -465,6 +466,12 @@ class Model:
     # Gated Delta Product (GDP) projects one K/V pair per update, sharing
     # one rectangular recurrent matrix across all updates for a token.
     linear_attention_delta_steps: int = 0
+    hybrid_moe: HybridMoE | None = None
+
+    @property
+    def pipeline_blocks(self) -> int:
+        """Indivisible pipeline units, grouping a mixer with its feed-forward sublayer."""
+        return self.hybrid_moe.blocks if self.hybrid_moe else self.layers
 
     @property
     def cache_key(self) -> str:
@@ -676,8 +683,18 @@ class Model:
             return profile.host_weight_bytes_override
         return self.system_ram_weight_bytes
 
+    def conversion_bpp(self, prec: str) -> float | None:
+        """None keeps native mixed storage. Explicit expansion overrides it."""
+        if self.execution_backend == "expanded":
+            return 2.0
+        if normalize_precision(prec) == self.native_precision_key:
+            return None
+        return self.weight_bytes_per_param(prec)
+
     def gpu_weight_bytes(self, prec: str) -> float:
         """Resident GPU weights, excluding separately provisioned host tables."""
+        if self.hybrid_moe:
+            return self.hybrid_moe.stage_bytes(self.hidden_size, 1, 1, self.conversion_bpp(prec))[0]
         resident = self.weight_bytes(prec) - self.host_weight_bytes(prec)
         if (
             normalize_precision(prec) == self.native_precision_key
@@ -695,9 +712,9 @@ class Model:
             )
         return resident
 
-    def weight_memory(self, prec: str) -> WeightMemory:
+    def weight_memory(self, prec: str, *, gpu_bytes: float | None = None) -> WeightMemory:
         checkpoint = self.weight_bytes(prec)
-        gpu = self.gpu_weight_bytes(prec)
+        gpu = self.gpu_weight_bytes(prec) if gpu_bytes is None else gpu_bytes
         host = self.host_weight_bytes(prec)
         repacking = max(0.0, gpu + host - checkpoint)
         return WeightMemory(
@@ -710,6 +727,19 @@ class Model:
 
     def compute_shares(self, prec: str, phase: str = "decode") -> dict[str, float]:
         profile = self.quantization_profile(prec)
+        if self.hybrid_moe:
+            if self.conversion_bpp(prec) is not None:
+                fmt = "bf16" if self.execution_backend == "expanded" else normalize_precision(prec)
+                return {fmt: 1.0}
+            bf, fp, routed = self.hybrid_moe.stages(1)[0].matrices(
+                1, self.moe_active_experts / self.moe_routed_experts
+            )
+            if phase != "prefill":
+                bf += self.hidden_size * self.hybrid_moe.vocab_size
+            total = bf + fp + routed
+            return {
+                key: n / total for key, n in (("bf16", bf), ("fp8", fp), ("mxfp4", routed)) if n
+            }
         if (
             self.execution_backend != "legacy"
             and phase == "prefill"
@@ -726,6 +756,8 @@ class Model:
             if phase == "prefill"
             else self.active_params
         )
+        if self.hybrid_moe and phase != "prefill":
+            params = self.prefill_active_params + self.hidden_size * self.hybrid_moe.vocab_size
         if not self.is_moe:
             params = self.active_weight_params or (
                 self.total_params - self.conditional_memory_params

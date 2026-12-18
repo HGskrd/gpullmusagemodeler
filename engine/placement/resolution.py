@@ -47,7 +47,7 @@ def evaluate_deployment(
         layout.gpu_count != am.gpu_count
         or layout != ParallelLayout.for_assignment(am, "prefill")
         or not tp_supported(model, layout.tp)
-        or not 1 <= layout.pp <= model.layers
+        or not 1 <= layout.pp <= model.pipeline_blocks
     ):
         return blocked(
             "no layout",

@@ -153,9 +153,18 @@ def _append_deployments(lines, state):
             )
             if model.architecture_note:
                 lines.append(f"  Architecture assumptions: {model.architecture_note}")
-                lines.append(
-                    f"  GPU-resident checkpoint: {model.gpu_weight_bytes(am.prec) / 1e9:.3f} GB"
-                )
+                if model.hybrid_moe:
+                    if info["replica_weight_gb"] is not None:
+                        lines.append(
+                            f"  Decode replica {info['replica_weight_gb']:.3f} GB including TP replication. "
+                            f"Shortcut overlap {state.shortcut_overlap:.0%}."
+                        )
+                    if info["execution"]:
+                        lines.append(f"  {info['execution'].note}")
+                else:
+                    lines.append(
+                        f"  GPU-resident checkpoint: {model.gpu_weight_bytes(am.prec) / 1e9:.3f} GB"
+                    )
             host_bytes = model.host_weight_bytes(am.prec)
             if host_bytes:
                 table_name = "N-gram table" if "N-gram" in model.attention_label else "Engram"
@@ -186,7 +195,8 @@ def _append_deployments(lines, state):
                 )
                 residency = "allocated" if spec["active"] else "candidate only; not allocated"
                 draft_weights = (
-                    f"{spec['draft_gb']:.2f} GB read per draft pass (weights included)"
+                    f"{spec['draft_gb']:.2f} GB read for one draft token, "
+                    f"{spec['draft_resident_gb']:.2f} GB optional MTP weights ({residency})"
                     if getattr(spec["profile"], "weights_in_target", False)
                     else f"{spec['draft_gb']:.2f} GB draft weights/copy ({residency})"
                 )
