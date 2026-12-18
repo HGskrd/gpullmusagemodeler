@@ -49,7 +49,7 @@ class PickerRow:
     @property
     def search_text(self) -> str:
         m = self.model
-        return f"{m.name} {m.cat} {m.size_label} {m.key}".lower()
+        return f"{m.name} {m.cat} {m.size_label} {m.key} {self.precision_label}".lower()
 
 
 def panel_quality_floor(state: PlannerState) -> Optional[float]:
@@ -102,6 +102,8 @@ def picker_row(
     gpu = plan.pool.gpu
     configured = plan.model
     precision_label = configured.weight_precision_display(plan.precision)
+    if configured.tensorfold:
+        precision_label += " · NVMe"
     weights_gb = configured.gpu_weight_bytes(plan.precision) / 1e9
     if plan.issue:
         return PickerRow(
@@ -146,6 +148,19 @@ def picker_row(
     noun = "GPU" if plan.gpu_count == 1 else "GPUs"
     if headroom < TIGHT_KV_HEADROOM_FRACTION * cap:
         left_gb = headroom / 1e9
+        if recipe := configured.tensorfold:
+            return PickerRow(
+                model,
+                precision_label,
+                weights_gb,
+                FIT_TIGHT,
+                f"fits on {plan.gpu_count} · tight",
+                f"TensorFold TP2 · {memory.weights / 1e9:.1f} GB weights + {left_gb:.1f} GB KV per Spark. "
+                f"Engram requires NVMe. Up to {recipe.streams} streams per pair.",
+                True,
+                quality,
+                quality_matches,
+            )
         return PickerRow(
             model,
             precision_label,

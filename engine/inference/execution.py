@@ -55,6 +55,31 @@ def resolve_execution(g: GPU, m: Model, prec: str) -> ExecutionResolution:
     def result(path: str, status: str, note: str, source: str = "") -> ExecutionResolution:
         return ExecutionResolution(path, status, note, m.serving_runtime, m.runtime_version, source)
 
+    if recipe := m.tensorfold:
+        if (
+            g.key != "DGX_SPARK"
+            or g.node_size != 1
+            or backend not in {"auto", "legacy"}
+            or m.serving_runtime != "generic"
+            or prec != recipe.profile.precision_key
+            or m.cache_precision not in {"auto", "legacy", recipe.cache_precision}
+        ):
+            return result(
+                "unsupported",
+                "unsupported",
+                "This EXL3 recipe requires paired DGX Sparks, one GPU per machine, "
+                "the default TensorFold runtime, Auto execution and the artifact cache.",
+                recipe.source,
+            )
+        return ExecutionResolution(
+            "EXL3",
+            "recipe",
+            "TensorFold TP2 with NVMe-backed Engram. Compute uses a conservative BF16 proxy.",
+            "TensorFold",
+            m.runtime_version,
+            recipe.source,
+        )
+
     if backend == "legacy":
         return result(
             "legacy", "legacy", "Imported precision and calculation assumptions preserved."

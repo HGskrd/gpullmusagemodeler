@@ -410,7 +410,9 @@ def _build_model_info(
         "weight_components": model.weight_components(am.prec),
         "execution": evaluation.execution,
         "kv_format": (
-            "fixed mixed runtime layout"
+            model.tensorfold.profile.kv_cache_format
+            if model.tensorfold
+            else "fixed mixed runtime layout"
             if model.shared_sparse_attention
             else f"{model.kv_cache_bytes_per_elem(am.prec) * 8:.0f}-bit"
         ),

@@ -395,6 +395,10 @@ def _compressed_stage_bytes(m: Model, seq: float, prec: str, pp: int, *, read: b
     """Peak compressed cache or gather bytes. Joint latents replicate over TP."""
     layout = m.shared_sparse_attention
     if layout is not None:
+        if not read and (recipe := m.tensorfold):
+            # One replicated, preallocated pool. Fixed local buffers are
+            # included in the non-KV runtime allowance, outside this pool.
+            return seq * recipe.bytes_per_token
         local = _shared_sparse_local_cache_bytes(m, seq)
         if not read:
             # Shared global stores can feed consumers across stage boundaries.

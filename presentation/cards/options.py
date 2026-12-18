@@ -41,7 +41,7 @@ def _comm_alerts(
     batch_tokens = max(1, min(32, math.ceil(32 / max(dp, 1))))
     comm = communication_breakdown(model, tp, pp, batch_tokens, avg_seq, gpu, eff)
     alerts: list[str] = []
-    if comm.tp_cross_node:
+    if comm.tp_cross_node and not model.tensorfold:
         alerts.append(
             f"{strategy_label(tp, pp, dp)} uses cross-node TP (node size {gpu.node_size}). Prefer TP within a node and scale with PP/DP."
         )

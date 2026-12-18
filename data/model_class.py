@@ -10,6 +10,7 @@ from data.checkpoints import QUANTIZATION_CAPTURED_AT as QUANTIZATION_CAPTURED_A
 from data.checkpoints import _artifact_profile as _artifact_profile
 from data.checkpoints import _nvfp4_profile as _nvfp4_profile
 
+from .deepseek_spark import TENSORFOLD_RECIPES, TensorFoldRecipe
 from .hybrid_moe import HybridMoE
 from .model_sources import UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES
 from .specs import (
@@ -794,8 +795,14 @@ class Model:
         return self.total_params * self.weight_bytes_per_param(prec)
 
     @property
+    def tensorfold(self) -> TensorFoldRecipe | None:
+        return TENSORFOLD_RECIPES.get((self.key, self.selected_artifact_id))
+
+    @property
     def system_ram_weight_bytes(self) -> float:
         """Host table storage per model copy, excluding runtime/loader overhead."""
+        if self.tensorfold:
+            return 0.0
         return self.conditional_memory_weight_bytes if self.conditional_memory_on_host else 0.0
 
     def host_weight_bytes(self, prec: str) -> float:
@@ -997,6 +1004,8 @@ class Model:
                 return "FP32"
             if set(profile.storage_format_counts) == {"F16"}:
                 return "FP16"
+        if profile and profile.format_scheme.encoding == "EXL3":
+            return profile.label
         if profile and "INT" in profile.format_scheme.encoding:
             return profile.format_scheme.encoding
         return fallback or PRECISION_SPECS[normalize_precision(prec)].label

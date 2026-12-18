@@ -47,19 +47,22 @@ function userAxisTooltip(theme, fmtBatch, fmtUserTok) {
 
 function userPoints(ds) { return (ds.data || []).filter(p => p.y != null); }
 
-// Most users the line reaches and whether it stopped because the KV cache filled.
+// The runtime can run out of stream slots before its KV pool fills.
 function userEnd(ds, xMax) {
   const pts = userPoints(ds);
   if (!pts.length) return null;
   const last = pts[pts.length - 1];
-  return { x: Number(last.x), y: Number(last.y), raw: last, kvLimited: xMax && Number(last.x) < Number(xMax) };
+  const x = Number(last.x);
+  const limit = x === ds.stream_limit ? 'stream limit'
+    : xMax && x < Number(xMax) ? 'KV cache full' : null;
+  return { x, y: Number(last.y), raw: last, limit };
 }
 
-// Line with a bar at its end when the KV cache is full there.
+// A bar marks the deployment's concurrency limit.
 function userSeries(ds, xMax, opts = {}) {
   const s = makeSeries(ds, true);
   const end = userEnd(ds, xMax);
-  if (end?.kvLimited) {
+  if (end?.limit) {
     s.data = s.data.map(d => d.raw === end.raw
       ? { ...d, symbol: 'rect', symbolSize: [3, 14], itemStyle: { color: ds.borderColor, borderWidth: 0 } }
       : d);
@@ -77,7 +80,7 @@ function userYRange(datasets) {
 }
 
 function userEndText(ds, end, fmtBatch, fmtUserTok) {
-  return end.kvLimited
+  return end.limit
     ? `full load: ${fmtBatch(end.x)} users × ${fmtUserTok(end.y)} tok/s`
     : `${fmtBatch(end.x)} users: ${fmtUserTok(end.y)} tok/s`;
 }
@@ -131,7 +134,7 @@ function userAtTarget(ds, target, xMax) {
     }
   }
   const end = userEnd(ds, xMax);
-  return { users: end.x, y: end.y, limit: end.kvLimited ? 'memory full' : 'end of axis' };
+  return { users: end.x, y: end.y, limit: end.limit || 'end of axis' };
 }
 
 function renderUserControls(data) {
@@ -251,7 +254,7 @@ function renderUserChart(data, el, theme, datasets, f) {
     series: [...datasets.map(ds => userSeries(ds, xMax)), ...targetSeries],
   });
   if (sideLabels) chart.setOption({ graphic: userLabelColumn(theme, datasets, xMax, 0, f) });
-  setChartCaption('Bar at a line end: the KV cache is full, so that is the most users the deployment holds at once.');
+  setChartCaption('A bar marks the most simultaneous users allowed by the KV cache or runtime stream limit.');
 
   if (labels === 'table') {
     const byIndex = new Map(hits.map(h => [h.i, h]));
@@ -267,7 +270,7 @@ function renderUserChart(data, el, theme, datasets, f) {
         `<td>${fmtUserTok(Number(alone.y))}</td>` +
         `<td>${fmtBatch(end.x)}</td><td>${fmtUserTok(end.y)}</td>` +
         `<td>${Number(end.raw.total_tps).toLocaleString()}</td>` +
-        `<td>${end.kvLimited ? 'KV cache full' : 'end of axis'}</td>${targetCells}</tr>`;
+        `<td>${end.limit || 'end of axis'}</td>${targetCells}</tr>`;
     }).join('');
     renderUserReadout(`<table class="dc-read"><thead><tr><th>Model</th><th>Hardware</th><th>Alone tok/s</th><th>Most users</th><th>tok/s each there</th><th>Total tok/s there</th><th>Stops because</th>${targetHead}</tr></thead><tbody>${rows}</tbody></table>`);
     bindUserReadoutHover(datasets);
@@ -337,7 +340,7 @@ function renderUserCapacityChart(data, theme, datasets, f) {
           const first = userPoints(ds)[0];
           return [
             {
-              value: [end.x, c], symbol: end.kvLimited ? 'rect' : 'none', symbolSize: [3, 26],
+              value: [end.x, c], symbol: end.limit ? 'rect' : 'none', symbolSize: [3, 26],
               itemStyle: { color: theme.text },
               label: {
                 show: !narrowChart, position: 'right', distance: 8,
@@ -355,5 +358,5 @@ function renderUserCapacityChart(data, theme, datasets, f) {
       },
     ],
   });
-  setChartCaption('Each strip runs from 1 user to the most the KV cache holds (bar). Darker means faster per user. Hover a stretch for its numbers.');
+  setChartCaption('Each strip runs from 1 user to the cache or stream limit (bar). Darker means faster per user. Hover a stretch for its numbers.');
 }

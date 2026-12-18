@@ -27,7 +27,7 @@
       <div class="tsc-c tsc-r M" title="Prefill of a {{ r.probe_len|fmt_int }}-token prompt for one user">{% if r.ttft is not none %}{% if r.ttft < 1 %}{{ (r.ttft * 1000)|round|int }} ms{% else %}{{ "%.2f"|format(r.ttft) }} s{% endif %}{% else %}—{% endif %}</div>
       <div class="tsc-c">
         {% if r.speed_alone and r.speed_full %}
-        <span class="tsc-rng" title="Decode tok/s each user sees: {{ r.speed_alone|round|int }} alone, {{ r.speed_full|round|int }} with all {{ r.slots }} KV slots busy">
+        <span class="tsc-rng" title="Decode tok/s each user sees: {{ r.speed_alone|round|int }} alone, {{ r.speed_full|round|int }} with all {{ r.slots }} slots busy">
           <span class="ln" style="left:{{ speed_pos(r.speed_full) }}%;width:{{ (speed_pos(r.speed_alone)|float - speed_pos(r.speed_full)|float)|round(1) }}%;"></span>
           <span class="d full" style="left:{{ speed_pos(r.speed_full) }}%;background:{{ m.color }};"></span>
           <span class="d alone" style="left:{{ speed_pos(r.speed_alone) }}%;border-color:{{ m.color }};"></span>
@@ -50,5 +50,5 @@
       {% endfor %}
     {% endfor %}
   </div>
-  <div class="T tsc-foot">● full load = every KV slot busy · first token = prefill of one typical prompt · dashed lines in the chart = Config B</div>
+  <div class="T tsc-foot">● full load = every serving slot busy · first token = prefill of one typical prompt · dashed lines in the chart = Config B</div>
 </div>

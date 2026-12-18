@@ -31,13 +31,14 @@ def valid_strategies(
         return []
 
     result = []
+    fixed_kv = recipe.pool_bytes if (recipe := m.tensorfold) else 0
     for tp, pp, dp in factor_triples(gpu_count):
         if not pp_supported(m, pp) or not tp_supported(m, tp):
             continue
         budget = per_gpu_weight_budget(g, mu, profiled_non_kv_gb, tp)
         if budget <= 0:
             continue
-        if resident_weights_per_gpu(m, tp, pp, prec, spec) <= budget:
+        if resident_weights_per_gpu(m, tp, pp, prec, spec) + fixed_kv <= budget:
             result.append((tp, pp, dp))
 
     return sorted(

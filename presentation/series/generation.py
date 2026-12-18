@@ -382,7 +382,17 @@ def chart_user_pareto(
                 {
                     "label": _label(am, model, panel_suffix, spec_meta=spec_meta),
                     # Short name for the label drawn at the line's end.
-                    "short_label": model.name + (" (B)" if is_b else ""),
+                    "short_label": (
+                        model.name.removesuffix(" 552B + 196B Engram") + " · EXL3"
+                        if model.tensorfold
+                        else model.name
+                    )
+                    + (" (B)" if is_b else ""),
+                    **(
+                        {"stream_limit": model.tensorfold.streams * am.dp}
+                        if model.tensorfold
+                        else {}
+                    ),
                     "hardware": _hardware_label(am, gpu),
                     "data": pts,
                     **spec_meta,

@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+from .checkpoints import MODEL_QUANTIZATION_PROFILES
+from .deepseek_spark import TENSORFOLD_RECIPES
 from .hardware import PREVIEW_ASSUMPTIONS
 from .hybrid_moe import mistral5_topology
 from .model_class import (
@@ -13,6 +15,7 @@ from .model_class import (
 )
 from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES, ModelArchitectureSource
 from .models_releases_202610 import LING_TEXT_READ_BYTES, RELEASE_MODELS
+from .models_text import TEXT_MODELS
 from .specs import QuantizationProfile
 
 CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
@@ -62,6 +65,33 @@ def _register(
         )
     CHECKPOINTS[pair] = profile
     ARTIFACTS[(model.key, profile.artifact_id)] = profile
+
+
+# The 1214 text configuration matches 1017, including the two Engram shapes.
+# Keep separate identities even though both native indices have the same size.
+_flash_key = "deepseek-v4.1-flash-1214"
+_flash_repo = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+_flash_revision = "1589ebaad349c28fa53ee02584ff0b48c1728522"
+DECEMBER_MODELS[_flash_key] = replace(
+    TEXT_MODELS["deepseek-v4.1-flash"],
+    key=_flash_key,
+    name="DeepSeek V4.1 Flash 1214 552B + 196B Engram",
+    speculative_profiles=(),
+)
+OPEN_MODEL_ARCHITECTURE_SOURCES[_flash_key] = ModelArchitectureSource(
+    f"https://huggingface.co/{_flash_repo}",
+    _flash_revision,
+    "Reviewed 2026-12-18. Official card, config and indexed tensor sizes. "
+    "Flash family quality and active traffic proxies. EXL3 uses separate TensorFold recipes.",
+)
+CHECKPOINTS[_flash_key, "mxfp4"] = replace(
+    MODEL_QUANTIZATION_PROFILES["deepseek-v4.1-flash", "mxfp4"],
+    source_repo=_flash_repo,
+    source_revision=_flash_revision,
+    captured_at="2026-12-18",
+    total_weight_bytes_override=510_286_023_000,
+)
+ARTIFACTS.update({key: recipe.profile for key, recipe in TENSORFOLD_RECIPES.items()})
 
 
 _MISTRAL5_RUNTIME = (

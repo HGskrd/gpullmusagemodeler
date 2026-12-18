@@ -26,6 +26,8 @@ def strategy_label(tp: int, pp: int, dp: int) -> str:
 
 
 def pp_supported(m: Model, pp: int) -> bool:
+    if m.tensorfold:
+        return pp == 1
     # vLLM 5d3e67d5 mistral_large4/nvidia/model.py:261-275 requires
     # every KV source on its consumer stage. Layer 71 reuses layer 35.
     if m.key == "mistral-large-4" and m.serving_runtime == "vllm" and pp > 1:
@@ -34,6 +36,8 @@ def pp_supported(m: Model, pp: int) -> bool:
 
 
 def tp_supported(m: Model, tp: int) -> bool:
+    if m.tensorfold and tp != 2:
+        return False
     if tp < 1 or m.num_heads % tp != 0:
         return False
     # The hidden-width quotient need not equal the query projection. Both

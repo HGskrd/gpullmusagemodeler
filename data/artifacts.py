@@ -4,6 +4,7 @@ from dataclasses import replace
 from functools import lru_cache
 
 from .catalog import index_checkpoints
+from .deepseek_spark import TENSORFOLD_RECIPES
 from .model_class import MODEL_ARTIFACT_PROFILES, MODEL_QUANTIZATION_PROFILES, Model
 from .models import LEGACY_TEXT_NATIVE_PRECISIONS, MODELS
 from .specs import (
@@ -119,6 +120,21 @@ def _configured_model(
     # Catalog identity also prevents stale configured copies when tests or a
     # future catalog reload replace an immutable Model at the same key.
     model = MODELS[model_key]
+    if recipe := TENSORFOLD_RECIPES.get((model_key, artifact_id)):
+        layout = model.shared_sparse_attention
+        assert layout is not None
+        if recipe.cache_precision == "fp8":
+            # Read proxy for FP8 MLA: 448 FP8 + 64 BF16 RoPE + 8 scale bytes,
+            # and 128 FP8 + 4 scale bytes for index keys. The replicated pool
+            # is budgeted separately from per-query gathers and local scratch.
+            layout = replace(layout, main_bytes_per_row=584, index_bytes_per_row=132)
+        model = replace(
+            model,
+            attention_label="CED / CSA2 · " + recipe.profile.kv_cache_format,
+            architecture_note=recipe.description,
+            shared_sparse_attention=layout,
+            speculative_profiles=(),
+        )
     return replace(
         model,
         selected_artifact_id=artifact_id,

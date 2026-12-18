@@ -3,6 +3,7 @@
    remove. Capacity outputs (users, KV) live in the technical result step.
    ▸ opens a full-width row with every remaining setting and engine detail. #}
 {% set is_llm = not m.is_embedding_model and not m.is_asr_model and not m.is_decision_model %}
+{% set draft_note = 'DSpark is bundled. TensorFold draft acceptance and speedup need calibration.' if m.tensorfold else draft_exclusion(m.key) if is_llm and not m.available_spec_profiles else '' %}
 {% set release = info.quality_evidence.get("release") if is_llm else none %}
 {% if is_llm %}{% set aa_score = release.score if release else quality_to_aa_intelligence(m.quality) %}{% endif %}
 {% set notes = namespace(items=[]) %}
@@ -10,7 +11,7 @@
 {% for alert in info.precision_alerts + info.prefill_alerts + info.decode_alerts %}
   {% if alert not in notes.items %}{% set notes.items = notes.items + [alert] %}{% endif %}
 {% endfor %}
-{% if info.decode_exceeds_node or info.prefill_exceeds_node %}{% set notes.items = notes.items + ['Tensor parallelism spans nodes; cross-node all-reduce dominates.'] %}{% endif %}
+{% if not m.tensorfold and (info.decode_exceeds_node or info.prefill_exceeds_node) %}{% set notes.items = notes.items + ['Tensor parallelism spans nodes; cross-node all-reduce dominates.'] %}{% endif %}
 {% if info.spec and info.spec.unmeasured_prior %}{% set notes.items = notes.items + ['Speculative acceptance uses an unmeasured prior. Calibrate on this deployment.'] %}{% endif %}
 {% if info.spec and info.spec.speedup > 0 and info.spec.speedup < 1 %}{% set notes.items = notes.items + ['Speculative decoding is modeled slower than baseline at ' ~ info.spec.probe_bs ~ ' users.'] %}{% endif %}
 {% if m.speculative_profiles and not m.available_spec_profiles %}{% set notes.items = notes.items + [m.speculative_profiles[0].method|upper ~ ' speculative decoding is unavailable for this workload. Estimates exclude the companion draft.'] %}{% endif %}
@@ -40,7 +41,7 @@
 <div class="mr-c">
   {% set cur = info.artifact_options|selectattr('key', 'equalto', am.artifact_id)|first %}
   <label class="pick" title="{{ cur.label if cur else '' }}">
-    <span class="lbl">{{ short_artifact_label(m, cur) if cur else '—' }}</span><span class="car">▾</span>
+    <span class="lbl">{{ 'EXL3' if m.tensorfold else short_artifact_label(m, cur) if cur else '—' }}</span><span class="car">▾</span>
     <select name="artifact_id" aria-label="Artifact for {{ m.name }}"
             hx-post="/model/artifact" hx-target="#main-content" hx-trigger="change" hx-include="this"
             hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}"}'>
@@ -130,7 +131,7 @@
       {% endfor %}
     </select>
   </label>
-  {% elif is_llm %}<span class="T" title="{{ draft_exclusion(m.key) }}">Off only</span>
+  {% elif is_llm %}<span class="T" title="{{ draft_note }}">Off only</span>
   {% elif m.speculative_profiles %}<span class="T" title="{{ m.speculative_profiles[0].label }} is unavailable for this workload">Unavailable</span>
   {% else %}<span class="T">—</span>{% endif %}
 </div>
@@ -186,7 +187,7 @@
     </div>
     <p>Hugging Face counts cover the previous 30 days as of {{ comparison.date }}. They measure downloads of separate repositories. Bundled heads have no independent count. Published fits can vary with workload and runtime. Priors need calibration.</p>
   </details>
-  {% else %}<div class="T">Speculative decoding off · {{ draft_exclusion(m.key) }}</div>{% endif %}
+  {% else %}<div class="T">Speculative decoding off · {{ draft_note }}</div>{% endif %}
   {% endif %}
   <div class="mr-detail-grid">
     <div class="mr-detail-col">
@@ -197,7 +198,7 @@
            hx-post="/model/count" hx-target="#main-content" hx-trigger="change"
            hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}"}' name="count" />
       </div>
-  {% if not m.is_embedding_model and not m.is_asr_model and not m.is_decision_model %}
+  {% if is_llm and not m.tensorfold %}
   <div class="flex" style="margin-bottom:3px;gap:3px;"{% if am.spec_method == 'off' %} hidden{% endif %}>
     <span class="T" style="min-width:28px;" title="Draft-token depth">k</span>
     <input type="hidden" name="method" value="{{ am.spec_method }}">
@@ -271,7 +272,7 @@
         <select class="prec-select" name="serving_runtime" aria-label="Serving runtime for {{ m.name }}"
                 hx-post="/model/artifact" hx-target="#main-content" hx-trigger="change" hx-include="closest .artifact-runtime"
                 hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}","artifact_id":"{{ am.artifact_id }}"}'>
-          {% for key, label in [('generic','Unspecified / estimate'),('vllm','vLLM'),('sglang','SGLang'),('trtllm','TensorRT-LLM'),('mlx','MLX / MLX-VLM')] %}
+          {% for key, label in [('generic','TensorFold (artifact default)' if m.tensorfold else 'Unspecified / estimate'),('vllm','vLLM'),('sglang','SGLang'),('trtllm','TensorRT-LLM'),('mlx','MLX / MLX-VLM')] %}
           <option value="{{ key }}" {{ 'selected' if am.serving_runtime == key else '' }}>{{ label }}</option>
           {% endfor %}
         </select>
@@ -337,8 +338,11 @@
     </div>
     <div class="mr-detail-col">
   <div class="T" style="margin-bottom:3px;">
-    {{ "%.1f"|format(info.weight_memory.gpu_bytes / 1e9) }} GB{% if info.weight_memory.host_bytes %} GPU{% endif %} weights{% if info.mixed_weight_precision %} · ~{{ "%.2f"|format(info.weight_bpp) }} B/param{% if info.weight_memory.host_bytes %} checkpoint{% endif %} avg{% endif %}{{ ' · MLA KV' if m.is_mla else '' }}{% if m.attention_label %} · {{ m.attention_label }}{% endif %}
+    {{ "%.1f"|format(info.weight_memory.gpu_bytes / 1e9) }} GB{% if info.weight_memory.host_bytes %} GPU{% endif %} weights{% if info.mixed_weight_precision and not m.tensorfold %} · ~{{ "%.2f"|format(info.weight_bpp) }} B/param{% if info.weight_memory.host_bytes %} checkpoint{% endif %} avg{% endif %}{{ ' · MLA KV' if m.is_mla else '' }}{% if m.attention_label %} · {{ m.attention_label }}{% endif %}
   </div>
+  {% if m.tensorfold %}
+  <div class="T" style="margin-bottom:3px;">{{ m.architecture_note }} <a href="{{ m.tensorfold.source }}" target="_blank" rel="noopener noreferrer">TensorFold recipe</a></div>
+  {% endif %}
   {% if info.weight_memory.host_bytes %}
   <div class="T" style="margin-bottom:3px;">{{ "N-gram table" if "N-gram" in m.attention_label else "Engram" }}: {{ "%.3f"|format(info.weight_memory.host_bytes / 1e9) }} GB system RAM per model copy, outside VRAM. Provision host RAM separately; capacity and transfer latency are not validated.</div>
   {% endif %}
@@ -355,7 +359,7 @@
     {% if m.is_moe and not m.hybrid_moe %}<p>Expert reads depend on the batch and verification width. {% if m.moe_routed_experts %}The estimate assumes independent routing to {{ m.moe_active_experts }} of {{ m.moe_routed_experts }} experts per position.{% else %}Expert counts vary by layer. The estimate uses a disjoint read bound.{% endif %} Calibrate with observed routing overlap.</p>{% endif %}
   </details>
   {% endif %}
-  {% if m.architecture_note %}
+  {% if m.architecture_note and not m.tensorfold %}
   <details class="T" style="margin-bottom:3px;">
     {% if m.hybrid_moe %}
     <summary>{{ "%.2f"|format(m.prefill_active_params / 1e9) }}B text trunk + {{ "%.2f"|format(m.hidden_size * m.hybrid_moe.vocab_size / 1e9) }}B output head · architecture assumptions</summary>

@@ -85,11 +85,14 @@ def _append_deployments(lines, state):
                 execution = info["execution"]
                 profile = info["quant_profile"]
                 lines.append(f"  Artifact for {model.name}: {am.artifact_id}")
+                runtime = execution.runtime if execution else am.serving_runtime
                 lines.append(
-                    f"  Execution: {execution.path if execution else 'unassigned'} ({am.serving_runtime} {am.runtime_version or 'version unspecified'}); "
+                    f"  Execution: {execution.path if execution else 'unassigned'} ({runtime} {am.runtime_version or 'version unspecified'}); "
                     + (
                         "no KV cache or generated tokens."
                         if model.is_decision_model or model.is_embedding_model
+                        else f"KV {info['kv_format']}."
+                        if model.tensorfold
                         else f"KV {info['kv_format']}; recurrent {info['recurrent_format']}."
                     )
                 )
@@ -217,6 +220,8 @@ def _append_deployments(lines, state):
                     lines.append(
                         f"  GPU-resident checkpoint: {model.gpu_weight_bytes(am.prec) / 1e9:.3f} GB"
                     )
+            if model.tensorfold:
+                lines.append(f"  TensorFold recipe: {model.tensorfold.source}")
             host_bytes = model.host_weight_bytes(am.prec)
             if host_bytes:
                 table_name = "N-gram table" if "N-gram" in model.attention_label else "Engram"

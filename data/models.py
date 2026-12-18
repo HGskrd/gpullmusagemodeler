@@ -183,6 +183,7 @@ MODEL_ORDER: tuple[str, ...] = (
     "nem3s",
     "nemotron35-lightning",
     "nem3no",
+    "deepseek-v4.1-flash-1214",
     "deepseek-v4.1-flash",
     "deepseek-v4-pro",
     "deepseek-v4-flash",

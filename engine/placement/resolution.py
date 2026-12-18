@@ -77,6 +77,12 @@ def evaluate_deployment(
         spec,
     )
     if decode_mem is None:
+        if recipe := model.tensorfold:
+            return blocked(
+                "doesn't fit",
+                f"Each Spark must fit the weights, runtime and a fixed "
+                f"{recipe.pool_bytes / 1e9:.2f} GB TensorFold KV pool under the memory cap.",
+            )
         return blocked(
             "doesn't fit",
             "Resident weights and runtime memory exceed the per-GPU budget. Change the weights, GPU count or memory cap.",

@@ -189,7 +189,8 @@ def sequence_capacity(
     cache = per_replica_kv_cache_bytes(m, seq, prec, pp, tp, spec_tokens=spec.k if spec else 0)
     if spec:
         cache += draft_cache_bytes(spec, seq, pp, tp, cache)
-    return int(mem.kv_budget / (cache + scratch)) if cache + scratch > 0 else empty_capacity
+    capacity = int(mem.kv_budget / (cache + scratch)) if cache + scratch > 0 else empty_capacity
+    return min(capacity, recipe.streams) if (recipe := m.tensorfold) else capacity
 
 
 def resident_weights_per_gpu(
@@ -231,6 +232,13 @@ def compute_memory(
         return None
     kv_reserved = available - weights
     kv_budget = kv_reserved * (1 - eff.kv_slack)
+    if recipe := m.tensorfold:
+        # The full pool must load even for one short request. Apply the
+        # scenario's safety margin to available space before capping capacity.
+        if kv_reserved < recipe.pool_bytes:
+            return None
+        kv_reserved = recipe.pool_bytes
+        kv_budget = min(kv_budget, kv_reserved)
     if m.hybrid_moe:
         kv_per_token = max(hybrid_stage_cache_bytes(m, 1, prec, pp, tp, spec, tokens_only=True))
     else:
