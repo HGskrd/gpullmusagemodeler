@@ -9,15 +9,15 @@ forces that setting when feasible. No method is turned on by this review.
 
 ## Scope and evidence
 
-The [December catalog](catalog-audit-2026-12-18.md) contains 127 local text
-targets. There are 129 reviewed target–draft pairs for 75 targets. Of these
-targets, 35 have multiple choices. The picker shows 113 text targets, 71 with
+With Flash 1214 added to the [December catalog](catalog-audit-2026-12-18.md),
+there are 128 local text targets and 130 reviewed target–draft pairs for 76 targets. Of these
+targets, 35 have multiple choices. The picker shows 114 text targets, 72 with
 at least one choice. Fourteen other text targets remain for saved scenarios.
 The planner models 41 speech, 41 embedding and 40 decision workloads without
 a text generation loop. The serving provider controls speculation on hosted
 APIs. Archived keys outside the active catalog are excluded.
 
-The review checked the Hub API for 126 public target repositories. The
+The review checked the Hub API for 127 public target repositories. The
 remaining target, [Mistral Medium 3.1](https://docs.mistral.ai/models/mistral-medium-3-1-25-08),
 is a hypothetical local entry. A bounded search of Hub metadata across 19
 terms returned 6,768 distinct repositories before filtering. The review
@@ -204,6 +204,7 @@ A dagger marks a hidden target. Within this table, method order has no rank.
 | [Nemotron 3 Super 120B-A12B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/tree/2dc98e2afe4face0e4ce40972a915c45368bd34a) `nem3s` | 747,249 | [DFlash · RedHatAI](https://huggingface.co/RedHatAI/NVIDIA-Nemotron-3-Super-120B-A12B-speculator.dflash/tree/a680fc57221a4e9e357a7461af2f3959dd24dad4) · 111 downloads · 2.19 GB · fit k=7<br>[Native MTP](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/tree/2dc98e2afe4face0e4ce40972a915c45368bd34a) · 5.88 GB · fit k=1,2,3,4,5,6,7 · [evidence](https://arxiv.org/pdf/2611.34092#page=36)<br>[MTP v2 · NVIDIA](https://huggingface.co/nvidia/Nemotron-3-Super-120B-A12B-BF16-MTPv2/tree/c929f8a55d0527fea9f58b4cedc9e0c855cfc421) · 1,066 downloads · 5.88 GB · fit k=1,2,3,4,5,6,7 · [evidence](https://arxiv.org/pdf/2611.34092#page=36) |
 | [Nemotron 3.5 Lightning 30B-A3B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/tree/a9904d24bcc1d289a1950fa9d2b978c47cf903b9) `nemotron35-lightning` | 155,587 | [DSpark parallel speculator](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4-DSpark/tree/6d127b50ecd98562cea85d0087680b7d86091fb0) · 7,792 downloads · 1.35 GB · fit k=7<br>[DFlash · nvidia](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4-DFlash/tree/8abcc4db8f34a5080c31eef05d4467afc06c6b9e) · 879 downloads · 1.18 GB · fit k=7<br>[Native MTP](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/tree/a9904d24bcc1d289a1950fa9d2b978c47cf903b9) · 2.67 GB · fit k=1,2,3,4,5,6,7 · [evidence](https://arxiv.org/pdf/2611.34092#page=36) |
 | [Nemotron 3 Nano Omni 30B-A3B](https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/tree/e5e9932441de940c9a62185c870ea5bcd4cd24e2) `nem3no` | 105,032 | Off only. Published family drafters are not interchangeable with this checkpoint. |
+| [DeepSeek V4.1 Flash 1214 552B + 196B Engram](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/tree/1589ebaad349c28fa53ee02584ff0b48c1728522) `deepseek-v4.1-flash-1214` | 66,827 | Native DSpark · 0.00 GB extra · [vLLM k=5](https://github.com/vllm-project/vllm/blob/main/recipes/models/deepseek-ai/DeepSeek-V4.1-Flash.yaml) · prior. Shards 44–46 contain 2,401 draft tensors (7,932,874,632 bytes). The TensorFold EXL3 recipe excludes draft speedup. |
 | [DeepSeek V4.1 Flash 1017 552B + 196B Engram](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/tree/08c8657f02291e11b6f6b63e0e16014f8e748518) `deepseek-v4.1-flash` | 478,738 | [DSpark · deepseek-ai](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/tree/1bae0e1088993b9b82de08f59de5be5a34e42170) · 0.00 GB · prior · [evidence](https://github.com/vllm-project/vllm/blob/main/recipes/models/deepseek-ai/DeepSeek-V4.1-Flash.yaml) |
 | [DeepSeek V4 Pro 0813 1.6T-A49B](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813/tree/72e1d3230f6c080a530b0a1d46f8eb4602340597) `deepseek-v4-pro` | 41,640 | [DSpark · deepseek-ai](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813/tree/72e1d3230f6c080a530b0a1d46f8eb4602340597) · 0.00 GB · prior · [evidence](https://recipes.vllm.ai/deepseek-ai/DeepSeek-V4-Pro) |
 | [DeepSeek V4 Flash 0731 284B-A13B](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731/tree/7872f01b1d1fe23eabc4c98b48bffcef5a386062) `deepseek-v4-flash` | 886,891 | [DSpark parallel speculator](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731/tree/7872f01b1d1fe23eabc4c98b48bffcef5a386062) · 0.00 GB · prior |

@@ -136,11 +136,20 @@ def test_qwen_selector_and_scenario_replay_distinguish_all_standalone_drafts():
 
 
 @pytest.mark.parametrize("mode", ["userpareto", "usercapacity"])
-def test_dspark_auto_matches_the_best_feasible_choice_at_each_user_count(mode):
+@pytest.mark.parametrize("key", ["deepseek-v4.1-flash", "deepseek-v4.1-flash-1214"])
+def test_dspark_auto_matches_the_best_feasible_choice_at_each_user_count(mode, key):
     from presentation.chart_payload import _build_chart_payload
     from presentation.model_cards import get_model_info
 
-    am = ModelAssignment(2, "deepseek-v4.1-flash", 1, 8, 8, 1, "mxfp4", spec_method="dspark")
+    am = ModelAssignment(2, key, 1, 8, 8, 1, "mxfp4", spec_method="dspark")
+    (draft_profile,) = am.model.available_spec_profiles
+    native = am.model.quantization_profile(am.prec)
+    assert (
+        draft_profile.source
+        == f"https://huggingface.co/{native.source_repo}/tree/{native.source_revision}"
+    )
+    assert draft_profile.weights_in_target and draft_profile.exact_weight_bytes == 7_932_874_632
+    assert draft_profile.supported_ks == (5,)
     state = PlannerState(
         mode=mode,
         gpus=[GpuPool(1, "H100", 16)],

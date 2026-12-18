@@ -90,18 +90,18 @@ def _qwen_mtp(
     )
 
 
-def _deepseek(pro: bool) -> SpeculativeProfile:
-    # Indexed mtp.0–2 tensors. Main projection and three window KV projections
-    # run on the prompt. The 1017 module has its own 3-of-128 expert topology.
+def _deepseek(key: str) -> SpeculativeProfile:
+    # Native Flash 1017 and 1214 share the 3-of-128 topology and 2,401 mtp.*
+    # tensors. Resolve each release's own pin after catalog assembly.
+    source = OPEN_MODEL_ARCHITECTURE_SOURCES[key]
+    pro = key == "deepseek-v4-pro"
     w, rank = (7168, 512) if pro else (5120, 256)
     stage = 3 * w * w + 3 * 512 * w
     return replace(
         companion(
             "dspark",
-            "deepseek-ai/DeepSeek-V4-Pro-0813" if pro else "deepseek-ai/DeepSeek-V4.1-Flash-1017",
-            "72e1d3230f6c080a530b0a1d46f8eb4602340597"
-            if pro
-            else "1bae0e1088993b9b82de08f59de5be5a34e42170",
+            source.repository.removeprefix("https://huggingface.co/"),
+            source.revision,
             None,
             77_498_408_103 if pro else 14_225_362_530,
             k=7 if pro else 5,
@@ -215,8 +215,6 @@ def _mimo(flash: bool) -> SpeculativeProfile:
 
 _PROSE = "https://gurubase.io/blog/2026/qwen4-35b-a3b-vs-qwen3-8-27b-h200-vllm-sglang-benchmark/"
 _NATIVE = {
-    "deepseek-v4-pro": _deepseek(True),
-    "deepseek-v4.1-flash": _deepseek(False),
     "hy4": _dfly(False),
     "hy4-flash": _dfly(True),
     "ling32-air": _ling(
@@ -430,6 +428,8 @@ def reviewed_profiles(model: Model) -> tuple[SpeculativeProfile, ...]:
                     _QWEN35_MTP[key],
                 )
         result.append(p)
+    if key in {"deepseek-v4-pro", "deepseek-v4.1-flash", "deepseek-v4.1-flash-1214"}:
+        result.append(_deepseek(key))
     if key in _NATIVE:
         result.append(_NATIVE[key])
     result.extend(COMPANIONS.get(key, ()))

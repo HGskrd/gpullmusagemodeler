@@ -59,6 +59,8 @@ def test_picker_assignment_report_and_round_trip(key, revision, weights, pool, b
     add_model(state, key)
     am = state.models[0]
     assert am.artifact_id.endswith(revision)
+    assert base.spec_profile("dspark") is not None
+    assert not am.model.available_spec_profiles and am.model.spec_profile("dspark") is None
     assert (am.gpu_count, am.tp, am.pp, am.dp) == (2, 2, 1, 1)
     assert am.model.weight_bytes(am.prec) == am.model.gpu_weight_bytes(am.prec) == weights
     assert am.model.system_ram_weight_bytes == am.model.host_weight_bytes(am.prec) == 0
