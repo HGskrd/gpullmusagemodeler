@@ -16,19 +16,26 @@ def run_js(source):
 
 def test_latest_chart_request_owns_rendering_and_mutations_invalidate_pending_requests():
     refresh = (ROOT / "static/planner/chart-controller.js").read_text()
+    users = (ROOT / "static/planner/users.js").read_text()
     run_js(
         """
 const assert = require('node:assert/strict');
 const pending = [], rendered = [], handlers = {};
 const document = {getElementById: () => ({}), addEventListener: (n,f) => handlers[n] = f};
 const withTabUrl = x => x, requestHeaders = () => ({}), renderChart = x => rendered.push(x);
-const fetch = () => new Promise(resolve => pending.push(resolve));
+const urls = [];
+const fetch = url => { urls.push(url); return new Promise(resolve => pending.push(resolve)); };
 const flush = () => new Promise(resolve => setImmediate(resolve));
 """
         + refresh
+        + users
         + """
 (async () => {
-  refreshChart(); refreshChart();
+  refreshChart();
+  userView.targetOn = true;
+  refreshUserTarget();
+  assert.deepEqual(urls, ['/api/chart-data', '/api/chart-data?user_target=50']);
+  assert.equal(chartRequestUrl('/mode'), '/mode?user_target=50');
   pending[1]({ok:true, json:async () => 'new'}); await flush();
   pending[0]({ok:true, json:async () => 'old'}); await flush();
   assert.deepEqual(rendered, ['new']);

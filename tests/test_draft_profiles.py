@@ -149,22 +149,32 @@ def test_dspark_auto_matches_the_best_feasible_choice_at_each_user_count(mode, k
         == f"https://huggingface.co/{native.source_repo}/tree/{native.source_revision}"
     )
     assert draft_profile.weights_in_target and draft_profile.exact_weight_bytes == 7_932_874_632
-    assert draft_profile.supported_ks == (5,)
+    calibrated = key.endswith("-1214")
+    depths = (3, 4, 5) if calibrated else (5,)
+    assert draft_profile.supported_ks == depths
     state = PlannerState(
         mode=mode,
         gpus=[GpuPool(1, "H100", 16)],
         models=[am, replace(am, uid=3, spec_method="off")],
     )
-    fixed = replace(state, models=[replace(am, spec_k=5)])
-    auto, off, forced = _build_chart_payload(state, fixed)["datasets"]
+    fixed = replace(
+        state,
+        gpus=[GpuPool(1, "H100", 8 * len(depths))],
+        models=[replace(am, uid=k, spec_k=k) for k in depths],
+    )
+    auto, off, *forced = _build_chart_payload(state, fixed)["datasets"]
     assert auto["draft_label"] == "DSpark Auto"
-    assert forced["draft_label"] == "DSpark k=5"
+    assert [ds["draft_label"] for ds in forced] == [f"DSpark k={k}" for k in depths]
     assert "spec_disclosure" not in off
-    assert not get_model_info(state, am)["spec"]["active"]
+    assert get_model_info(state, am)["spec"]["active"] == calibrated
     assert (am.spec_method, am.spec_k) == ("dspark", 0)
 
-    drafts = {p["users"]: p for p in forced["data"]}
-    assert all(p["spec_k"] == 5 and not p["spec_auto"] for p in drafts.values())
+    drafts = {}
+    for k, ds in zip(depths, forced):
+        for p in ds["data"]:
+            assert p["spec_k"] == k and not p["spec_auto"]
+            if p["users"] not in drafts or p["total_tps"] > drafts[p["users"]]["total_tps"]:
+                drafts[p["users"]] = p
     assert len(auto["data"]) == len(off["data"])
     for point, base in zip(auto["data"], off["data"]):
         users = point["users"]
@@ -172,18 +182,35 @@ def test_dspark_auto_matches_the_best_feasible_choice_at_each_user_count(mode, k
         draft = drafts.get(users)
         use_draft = draft is not None and draft["total_tps"] >= 1.01 * base["total_tps"]
         expected = draft if use_draft else base
-        assert point["spec_k"] == (5 if use_draft else 0)
+        assert point["spec_k"] == expected["spec_k"]
         assert point["spec_beneficial"] == use_draft
         for key in ("total_tps", "y", "lat"):
             assert point[key] == expected[key]
     by_users = {p["users"]: p for p in auto["data"]}
-    assert by_users[1]["spec_k"] == by_users[128]["spec_k"] == 5
-    assert by_users[128]["spec_alpha_source"] == "unmeasured profile prior"
-    assert by_users[32]["spec_k"] == 0
-    assert by_users[32]["spec_candidate_k"] == 5
-    assert by_users[32]["spec_candidate_speedup"] < 1
+    if calibrated:
+        assert [by_users[n]["spec_k"] for n in (1, 8, 32, 128, 512)] == [3, 0, 4, 4, 3]
+        assert by_users[128]["spec_alpha_source"] == "measured prefix survival"
+    else:
+        assert by_users[1]["spec_k"] == by_users[128]["spec_k"] == 5
+        assert by_users[128]["spec_alpha_source"] == "unmeasured profile prior"
+        assert by_users[32]["spec_k"] == 0
+        assert by_users[32]["spec_candidate_k"] == 5
+        assert by_users[32]["spec_candidate_speedup"] < 1
     assert max(by_users) > max(drafts)
     assert by_users[max(by_users)]["spec_candidate_k"] == 0
+
+
+@pytest.mark.parametrize("k,tau", [(3, 2.283), (4, 2.4565), (5, 2.536)])
+def test_1214_uses_depth_specific_prefix_measurements_unless_overridden(k, tau):
+    model = MODELS["deepseek-v4.1-flash-1214"]
+    measured = resolve_spec_runtime(model, "dspark", k, 0, "mxfp4")
+    assert measured.profile.measured_at(k)
+    assert measured.profile.evidence_url.endswith("deepseek-v4-1-flash-1214-a100/")
+    assert measured.proposed_tokens == measured.k == k
+    assert measured.tau == pytest.approx(tau)
+    assert sum(measured.alpha**j for j in range(k + 1)) == pytest.approx(tau)
+    override = resolve_spec_runtime(model, "dspark", k, 0.5, "mxfp4")
+    assert override.prefix_survival == tuple(0.5**j for j in range(1, k + 1))
 
 
 def test_asr_dflash_is_unavailable_in_card_imports_and_api():

@@ -6,7 +6,8 @@ const userView = { labels: 'chart', targetOn: false, target: 50 };
 try {
   userView.labels = localStorage.getItem('userChartLabels') === 'table' ? 'table' : 'chart';
   userView.targetOn = localStorage.getItem('userChartTargetOn') === '1';
-  userView.target = Number(localStorage.getItem('userChartTarget')) || 50;
+  const saved = Number(localStorage.getItem('userChartTarget'));
+  if (Number.isFinite(saved) && saved >= 1) userView.target = saved;
 } catch (e) { /* storage unavailable */ }
 // Label columns and the compact legend must be laid out again on resize.
 let chartRerenderOnResize = false;
@@ -31,13 +32,13 @@ function userTooltipRow(p, theme, fmtUserTok) {
     `</div>` + hardwareDisclosureHtml(p, theme) + specDisclosureHtml(p, theme);
 }
 
-function userAxisTooltip(theme, fmtBatch, fmtUserTok) {
+function userAxisTooltip(theme, fmtUserTok) {
   return paramsArr => {
     if (!Array.isArray(paramsArr) || !paramsArr.length) return '';
     const rows = paramsArr.filter(p => p.data?.raw);
     if (!rows.length) return '';
     const xVal = Number(rows[0].axisValue ?? rows[0].data?.value?.[0]);
-    let html = axisHeader(theme, 'Concurrent users', fmtBatch(xVal));
+    let html = axisHeader(theme, 'Concurrent users', xVal.toLocaleString());
     [...rows]
       .sort((a, b) => (b.data?.raw?.y ?? -Infinity) - (a.data?.raw?.y ?? -Infinity))
       .forEach(p => { html += userTooltipRow(p, theme, fmtUserTok); });
@@ -121,20 +122,22 @@ function userLabelColumn(theme, datasets, xMax, gridIndex, f) {
   ]);
 }
 
-// Users a line holds before per-user speed drops below `target`
-// (log-log interpolation between sampled points).
+// The server includes the last passing integer and its neighbour. Read the
+// actual evaluated point, including its speed and aggregate throughput.
 function userAtTarget(ds, target, xMax) {
-  const pts = userPoints(ds).map(p => [Number(p.x), Number(p.y)]);
-  if (!pts.length || pts[0][1] < target) return { users: 0, limit: 'too slow with one user' };
-  for (let i = 1; i < pts.length; i++) {
-    if (pts[i][1] < target) {
-      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
-      const t = (Math.log(y0) - Math.log(target)) / (Math.log(y0) - Math.log(y1));
-      return { users: Math.exp(Math.log(x0) + t * (Math.log(x1) - Math.log(x0))), y: target, limit: 'speed' };
-    }
-  }
   const end = userEnd(ds, xMax);
-  return { users: end.x, y: end.y, limit: end.limit || 'end of axis' };
+  const hit = userPoints(ds).reverse().find(p => p.y >= target);
+  if (!hit) return { users: 0, limit: 'too slow with one user' };
+  return {
+    users: hit.x, y: hit.y, total: hit.total_tps,
+    limit: hit === end.raw ? end.limit || 'end of axis' : 'speed',
+  };
+}
+
+function refreshUserTarget() {
+  saveUserView();
+  invalidateChartModeCache();
+  refreshChart();
 }
 
 function renderUserControls(data) {
@@ -151,7 +154,10 @@ function renderUserControls(data) {
   root.onclick = e => {
     const labels = e.target.closest('[data-uv-labels]');
     if (labels) userView.labels = labels.dataset.uvLabels;
-    else if (e.target.closest('[data-uv-target-on]')) userView.targetOn = !userView.targetOn;
+    else if (e.target.closest('[data-uv-target-on]')) {
+      userView.targetOn = !userView.targetOn;
+      return refreshUserTarget();
+    }
     else return;
     saveUserView();
     renderChart(data);
@@ -159,10 +165,12 @@ function renderUserControls(data) {
   root.onchange = e => {
     if (!e.target.matches('[data-uv-target]')) return;
     const v = Number(e.target.value);
-    if (!(v > 0)) return;
+    if (!Number.isFinite(v) || v < 1) {
+      e.target.value = userView.target;
+      return;
+    }
     userView.target = v;
-    saveUserView();
-    renderChart(data);
+    refreshUserTarget();
   };
 }
 
@@ -209,9 +217,11 @@ function userDraftSeries(datasets, theme) {
 }
 
 function userDraftCaption(datasets) {
-  return datasets.some(ds => ds.spec_auto)
+  const auto = datasets.some(ds => ds.spec_auto)
     ? ' Auto chooses a depth or Off at each sampled load. Hover to see which.'
     : '';
+  const notes = [...new Set(datasets.map(ds => ds.acceptance_note).filter(Boolean))];
+  return auto + notes.map(note => ' ' + note).join('');
 }
 
 function renderUserChart(data, el, theme, datasets, f) {
@@ -221,9 +231,16 @@ function renderUserChart(data, el, theme, datasets, f) {
     renderUserCapacityChart(data, theme, datasets, f);
     return;
   }
-  const { fmtBatch, fmtUserTok, narrowChart } = f;
+  const { fmtBatch, narrowChart } = f;
   const xMax = data.x_max;
-  const { labels, targetOn, target } = userView;
+  const { labels, target } = userView;
+  const targetOn = userView.targetOn && data.user_target === target;
+  // Keep the last passing rate distinguishable from its failing neighbour.
+  const fmtUserTok = v => {
+    if (!targetOn) return f.fmtUserTok(v);
+    if (v === target) return v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 6 });
+    return Math.abs(v - target) < 0.1 ? v.toFixed(3) : f.fmtUserTok(v);
+  };
   const sideLabels = labels === 'chart' && !narrowChart;
   renderUserControls(data);
   renderUserReadout('');
@@ -234,6 +251,9 @@ function renderUserChart(data, el, theme, datasets, f) {
   const yMin = Math.min(yRange.min ?? Infinity, targetOn ? 2 ** Math.floor(Math.log2(target)) : Infinity);
   const yMax = Math.max(yRange.max ?? 0, targetOn ? 2 ** Math.ceil(Math.log2(target)) : 0);
   const hits = targetOn ? datasets.map((ds, i) => ({ ds, i, ...userAtTarget(ds, target, xMax) })) : [];
+  // On a narrow log axis the final quarter can be just one label wide.
+  const labelAtStart = narrowChart && hits.some(h => h.users > xMax ** 0.75)
+    && !hits.some(h => h.users >= 1 && h.users < xMax ** 0.25);
 
   const targetSeries = targetOn ? [
     {
@@ -247,7 +267,7 @@ function renderUserChart(data, el, theme, datasets, f) {
       markLine: {
         silent: true, symbol: 'none',
         lineStyle: { color: theme.tc, type: 'solid', width: 1 },
-        label: { position: 'insideEndTop', color: theme.text, fontFamily: theme.fontFamily, fontSize: 11, fontWeight: 600, formatter: `${fmtUserTok(target)} tok/s` },
+        label: { position: labelAtStart ? 'insideStartTop' : 'insideEndTop', color: theme.text, fontFamily: theme.fontFamily, fontSize: 11, fontWeight: 600, formatter: `${fmtUserTok(target)} tok/s` },
         data: [{ yAxis: target }],
       },
     },
@@ -257,13 +277,13 @@ function renderUserChart(data, el, theme, datasets, f) {
       data: hits.filter(h => h.users >= 1).map(h => ({
         value: [h.users, h.y],
         itemStyle: { color: h.ds.borderColor, borderColor: theme.bg, borderWidth: 2 },
-        label: { show: true, position: 'bottom', distance: 4, color: h.ds.borderColor, fontFamily: theme.fontFamily, fontSize: 10.5, fontWeight: 600, formatter: String(fmtBatch(h.users)) },
+        label: { show: true, position: hits.some(other => other.users > 0 && other.users < h.users) ? 'top' : 'bottom', distance: 4, color: h.ds.borderColor, fontFamily: theme.fontFamily, fontSize: 10.5, fontWeight: 600, formatter: h.users.toLocaleString() },
       })),
     },
   ] : [];
 
   chart.setOption({
-    ...baseOption(theme, userAxisTooltip(theme, fmtBatch, fmtUserTok), 'axis'),
+    ...baseOption(theme, userAxisTooltip(theme, fmtUserTok), 'axis'),
     // Labels: a column right of the plot, a table below it, or (narrow
     // screens, where the column would squeeze the plot) a legend.
     grid: { top: narrowChart ? 58 : 34, right: sideLabels ? 236 : 18, bottom: 48, left: 22, containLabel: true },
@@ -296,7 +316,7 @@ function renderUserChart(data, el, theme, datasets, f) {
     const rows = order.map(({ ds, i, end }) => {
       const alone = userPoints(ds)[0];
       const h = byIndex.get(i);
-      const targetCells = h ? `<td>${h.users >= 1 ? fmtBatch(h.users) : '0'}</td><td>${userLimitText(h, target, fmtUserTok)}</td>` : '';
+      const targetCells = h ? `<td>${h.users.toLocaleString()}</td><td>${userLimitText(h, target, fmtUserTok)}</td>` : '';
       return `<tr data-ux="${i}"><td><i style="background:${ds.borderColor}"></i>${escapeTooltipHtml(ds.short_label || ds.label)}</td>` +
         `<td>${escapeTooltipHtml(ds.hardware || '')}</td>` +
         `<td>${fmtUserTok(Number(alone.y))}</td>` +
@@ -309,9 +329,9 @@ function renderUserChart(data, el, theme, datasets, f) {
   } else if (targetOn) {
     const rows = [...hits].sort((a, b) => b.users - a.users).map(h =>
       `<tr data-ux="${h.i}"><td><i style="background:${h.ds.borderColor}"></i>${escapeTooltipHtml(h.ds.short_label || h.ds.label)}</td>` +
-      `<td>${h.users >= 1 ? fmtBatch(h.users) : '0'}</td>` +
+      `<td>${h.users.toLocaleString()}</td>` +
       `<td>${h.users >= 1 ? fmtUserTok(h.y) : '—'}</td>` +
-      `<td>${h.users >= 1 ? Math.round(h.users * h.y).toLocaleString() : '—'}</td>` +
+      `<td>${h.users >= 1 ? h.total.toLocaleString() : '—'}</td>` +
       `<td>${userLimitText(h, target, fmtUserTok)}</td></tr>`).join('');
     renderUserReadout(`<table class="dc-read"><thead><tr><th>Model</th><th>Users at ≥ ${fmtUserTok(target)} tok/s</th><th>tok/s each</th><th>Total tok/s</th><th>Limited by</th></tr></thead><tbody>${rows}</tbody></table>`);
     bindUserReadoutHover(datasets);

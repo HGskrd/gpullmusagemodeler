@@ -9,6 +9,14 @@ from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES
 
 DRAFT_REVIEW_DATE = "2026-12-18"
 
+_FLASH_1214_SWEEP = "https://gpustack.ai/blog/deepseek-v4-1-flash-1214-a100/"
+ACCEPTANCE_NOTES = {
+    _FLASH_1214_SWEEP: (
+        "Flash 1214 uses DSpark acceptance measured on 8× A100 at 1–64 users. "
+        "Speeds and user limits are estimates."
+    ),
+}
+
 # Companion repositories only. A download of a target that includes MTP
 # cannot establish that the user loaded or ran the optional module.
 _EXISTING_DOWNLOADS = {
@@ -97,7 +105,7 @@ def _deepseek(key: str) -> SpeculativeProfile:
     pro = key == "deepseek-v4-pro"
     w, rank = (7168, 512) if pro else (5120, 256)
     stage = 3 * w * w + 3 * 512 * w
-    return replace(
+    profile = replace(
         companion(
             "dspark",
             source.repository.removeprefix("https://huggingface.co/"),
@@ -125,6 +133,34 @@ def _deepseek(key: str) -> SpeculativeProfile:
             routed_bytes=40_428_896_256 if pro else 7_219_445_760,
             prefill_params=stage + w + 3 * 512,
             prefill_bytes=stage + stage // (128**2 if pro else 32**2) + 2 * (w + 3 * 512),
+        ),
+    )
+    if key != "deepseek-v4.1-flash-1214":
+        return profile
+
+    # GPUStack §5, checked 2026-12-18. Each row is P(accepted prefix >= j)
+    # in a separate fixed-depth run. Do not mix in the H100 PCIe light-load
+    # snapshot, or treat the aggregate fraction of proposals accepted as alpha.
+    survival = (
+        (3, (0.681, 0.387, 0.215)),
+        (4, (0.6913, 0.4025, 0.2387, 0.1240)),
+        (5, (0.699, 0.409, 0.239, 0.135, 0.054)),
+    )
+    # Geometric equivalents are for the existing alpha readout. The decoder
+    # consumes the individual survival probabilities unless the user overrides.
+    fitted = fit_lengths(profile, {k: 1 + sum(row) for k, row in survival})
+    return replace(
+        fitted,
+        prefix_survival_by_k=survival,
+        evidence_url=_FLASH_1214_SWEEP,
+        note=(
+            "Bundled DSpark. GPUStack measured prefix acceptance at k=3, 4 and 5 on "
+            "8× A100 SXM4, vLLM 0.35.0, fixed verification, one prompt, temperature 0 "
+            "and 256 output tokens. The fastest tested setting was k=4 for one user "
+            "and k=3 for 64 users, the highest load tested. No matched Off baseline "
+            "was published. α is the equivalent constant acceptance. "
+            "Speed and the best depth are estimates. Check runtime support, output "
+            "quality and acceptance on your workload. BF16 window and compute proxies."
         ),
     )
 

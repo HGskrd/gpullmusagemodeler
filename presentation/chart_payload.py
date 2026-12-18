@@ -14,7 +14,7 @@ from presentation.series.decision import (
     decision_use_cases,
 )
 from presentation.series.embedding import chart_embedding_quality, embedding_quality_axis_range
-from presentation.series.generation import chart_user_pareto
+from presentation.series.generation import chart_user_pareto, user_target_batches
 from presentation.series.processing import chart_processing_pareto
 from presentation.series.speech import chart_asr_quality, chart_realtime_capacity
 
@@ -59,7 +59,9 @@ def _annotate_chart_spec(state: PlannerState, datasets: list[dict]) -> list[dict
     return datasets
 
 
-def _chart_data(sa: PlannerState, sb: PlannerState | None) -> dict:
+def _chart_data(
+    sa: PlannerState, sb: PlannerState | None, user_target: float | None = None
+) -> dict:
     mode = sa.mode
     states = [sa] + ([sb] if sb else [])
     deployments = [resolve_deployment(state) for state in states]
@@ -121,6 +123,13 @@ def _chart_data(sa: PlannerState, sb: PlannerState | None) -> dict:
         }
 
     batch_sizes = get_decode_bs(states, deployments=deployments)
+    if user_target is not None:
+        # Sample each boundary on every line (including B) so the straight
+        # segments and axis hover always compare the same concurrency.
+        loads = set(batch_sizes)
+        for state, deployment in zip(states, deployments):
+            loads.update(user_target_batches(state, deployment, user_target))
+        batch_sizes = sorted(loads)
     # Decode points already carry the choice at their own load. A fleet-wide
     # disclosure from the deployment probe would mislabel Off and Auto rows.
     datasets = chart_user_pareto(sa, batch_sizes, deployment=deployments[0])
@@ -129,8 +138,12 @@ def _chart_data(sa: PlannerState, sb: PlannerState | None) -> dict:
     return {"type": "line", "datasets": datasets, "mode": mode, "x_max": batch_sizes[-1]}
 
 
-def _build_chart_payload(sa: PlannerState, sb: PlannerState | None) -> dict:
-    payload = _chart_data(sa, sb)
+def _build_chart_payload(
+    sa: PlannerState, sb: PlannerState | None, *, user_target: float | None = None
+) -> dict:
+    payload = _chart_data(sa, sb, user_target)
+    if user_target is not None and sa.mode in ("userpareto", "usercapacity"):
+        payload["user_target"] = user_target
     kind = (
         CHART_MODES[sa.mode].workload
         if sa.mode in CHART_MODES

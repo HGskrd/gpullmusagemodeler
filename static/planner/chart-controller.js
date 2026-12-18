@@ -36,6 +36,11 @@ function invalidateChartModeCache() {
   pendingModeSwitch = null;
 }
 
+function chartRequestUrl(path) {
+  const query = userView.targetOn ? '?user_target=' + encodeURIComponent(userView.target) : '';
+  return withTabUrl(path + query);
+}
+
 function cacheChartPayload(data, version) {
   if (!data || !data.mode || version !== chartScenarioVersion) return;
   chartModeCache.set(data.mode, data);
@@ -73,7 +78,7 @@ function sendModeSwitch(req) {
     need_chart: needChart ? '1' : '0',
     need_slots: needSlots ? '1' : '0',
   });
-  fetch(withTabUrl('/mode'), {
+  fetch(chartRequestUrl('/mode'), {
     method: 'POST',
     headers: requestHeaders({
       'X-Mode-Switch': 'json',
@@ -170,7 +175,7 @@ function refreshChart() {
   const requestEpoch = ++chartRequestEpoch;
   const scenarioVersion = chartScenarioVersion;
   if (!document.getElementById('mc')) return;
-  fetch(withTabUrl('/api/chart-data'), { headers: requestHeaders() })
+  fetch(chartRequestUrl('/api/chart-data'), { headers: requestHeaders() })
     .then(r => { if (!r.ok) throw new Error(`Chart request failed (${r.status})`); return r.json(); })
     .then(data => {
       cacheChartPayload(data, scenarioVersion);

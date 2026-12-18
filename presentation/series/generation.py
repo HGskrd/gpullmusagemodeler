@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Optional
 
 from data import (
@@ -9,6 +10,7 @@ from data import (
     GPU,
     Model,
 )
+from data.draft_catalog import ACCEPTANCE_NOTES
 from deployment import Deployment, ResolvedAssignment
 from domain.efficiency import EfficiencyParams
 from engine.inference.constants import USER_EXP_SWEEP
@@ -23,16 +25,17 @@ from presentation.cards.drafts import acceptance_source
 from presentation.cards.labels import short_spec_label
 from presentation.series.shared import _hardware_label, _label, _spec_chart_selection, _style
 
+_DecodeAt = Callable[[int], tuple[DecodeResult | None, dict, float]]
 
-def _decode_curve(
+
+def _decode_evaluator(
     state,
     am: ResolvedAssignment,
     model: Model,
-    batch_sizes: list[int],
     *,
-    check_workload: bool = False,
-) -> tuple[dict, list[tuple[int, DecodeResult | None, dict]]]:
-    """Evaluate every load independently without changing the saved deployment."""
+    check_workload: bool,
+) -> tuple[dict, _DecodeAt | None]:
+    """Share the exact same workload checks and Auto choices with the target search."""
     fixed, meta = _spec_chart_selection(state, am, model)
     gpu = am.gpu_spec
     eff = state.decode_efficiency
@@ -55,7 +58,7 @@ def _decode_curve(
         )
 
     if check_workload and workload_issue(state, model, gpu, am.prec, am.layout, fixed):
-        return meta, []
+        return meta, None
     candidates: tuple[SpecRuntime, ...] = ()
     reason = ""
     if meta["spec_auto"]:
@@ -69,15 +72,17 @@ def _decode_curve(
                 if not workload_issue(state, model, gpu, am.prec, am.layout, spec)
             )
 
-    points = []
-    for users in batch_sizes:
+    def evaluate(users: int) -> tuple[DecodeResult | None, dict, float]:
         result = decode(users, fixed)
+        ceiling = result.per_user_tps if result else 0.0
         point = dict(meta)
         active = fixed
         if meta["spec_auto"] and result is not None:
-            result, selection = choose_spec_decode(
-                users, result, ((spec, decode(users, spec)) for spec in candidates)
-            )
+            drafts = [(spec, decode(users, spec)) for spec in candidates]
+            for _, draft in drafts:
+                if draft:
+                    ceiling = max(ceiling, draft.per_user_tps)
+            result, selection = choose_spec_decode(users, result, drafts)
             active = selection.runtime if selection.beneficial else None
             point.update(
                 spec_k=active.k if active else 0,
@@ -93,8 +98,71 @@ def _decode_curve(
             point["spec_speedup"] = result.spec_speedup
         if active is not None:
             point["spec_alpha_source"] = acceptance_source(active, state.spec_acceptance)[0]
+        return result, point, ceiling
+
+    return meta, evaluate
+
+
+def _decode_curve(
+    state,
+    am: ResolvedAssignment,
+    model: Model,
+    batch_sizes: list[int],
+    *,
+    check_workload: bool = False,
+) -> tuple[dict, list[tuple[int, DecodeResult | None, dict]]]:
+    meta, evaluate = _decode_evaluator(state, am, model, check_workload=check_workload)
+    if evaluate is None:
+        return meta, []
+    points = []
+    for users in batch_sizes:
+        result, point, _ = evaluate(users)
         points.append((users, result, point))
     return meta, points
+
+
+def _target_capacity(evaluate: _DecodeAt, target: float) -> int:
+    """Largest integer load at which every replica meets the per-user floor."""
+    first, _, ceiling = evaluate(1)
+    if not first or ceiling < target:
+        return 0
+    # Each fixed depth (including Off) slows or runs out of slots as the
+    # load grows. Their maximum is monotone. Auto itself can jump *up* at
+    # its 1% switch, so binary searching Auto could miss a later passing load.
+    low, high = 1, first.max_slots
+    selected = first
+    while low < high:
+        mid = (low + high + 1) // 2
+        result, _, ceiling = evaluate(mid)
+        if result and ceiling >= target:
+            low, selected = mid, result
+        else:
+            high = mid - 1
+    # Only the small gap where the fastest eligible option loses the Auto
+    # selection needs individual checks. Manual and Off finish immediately.
+    while selected.per_user_tps < target:
+        low -= 1
+        if not low:
+            return 0
+        result, _, _ = evaluate(low)
+        if not result:
+            return 0
+        selected = result
+    return low
+
+
+def user_target_batches(state, deployment: Deployment, target: float) -> set[int]:
+    """Add passing and failing neighbours to the common grid for all lines."""
+    loads: set[int] = set()
+    for am in deployment.decode:
+        if not is_decode_pareto_model(am.model) or am.gpu_spec is None:
+            continue
+        _, evaluate = _decode_evaluator(state, am, am.model, check_workload=True)
+        if evaluate:
+            users = _target_capacity(evaluate, target)
+            if users:
+                loads.update((users, users + 1))
+    return loads
 
 
 def chart_aggregate(
@@ -336,7 +404,7 @@ def chart_user_pareto(
         pts = [
             {
                 "x": users,
-                "y": round((result.tps / users) * 100) / 100,
+                "y": result.per_user_tps,
                 "users": users,
                 "total_tps": result.tps,
                 "lat": result.lat,
@@ -347,6 +415,11 @@ def chart_user_pareto(
         ]
         if pts:
             profile = model.spec_profile(am.spec_method)
+            note = (
+                ACCEPTANCE_NOTES.get(profile.evidence_url)
+                if profile and not state.spec_acceptance
+                else None
+            )
             mode = "Auto" if spec_meta["spec_auto"] else f"k={am.spec_k}"
             draft = f"{short_spec_label(profile.label, am.spec_method)} {mode}" if profile else ""
             datasets.append(
@@ -360,6 +433,7 @@ def chart_user_pareto(
                     )
                     + (" (B)" if is_b else ""),
                     **({"draft_label": draft} if draft else {}),
+                    **({"acceptance_note": note} if note else {}),
                     **(
                         {"stream_limit": model.spark_recipe.streams * am.dp}
                         if model.spark_recipe
@@ -373,7 +447,7 @@ def chart_user_pareto(
                     "borderWidth": 1.5 if is_b else 2,
                     "borderDash": [5, 3] if is_b else [],
                     "showLine": True,
-                    "tension": 0.3,
+                    "tension": 0,
                     "pointRadius": 3.5,
                 }
             )

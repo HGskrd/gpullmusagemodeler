@@ -33,8 +33,14 @@ api_bp = Blueprint("api", __name__)
 
 
 def get_cached_chart_json(scope_id: str, sa: PlannerState, sb: PlannerState | None) -> CachedJson:
-    """Return the cached serialized chart payload for (sa, sb, sa.mode)."""
+    """Cache per scenario, mode and browser-local speed target."""
     fingerprint = scenario_fingerprint(sa) + ":" + (scenario_fingerprint(sb) if sb else "")
+    target = None
+    if sa.mode in ("userpareto", "usercapacity"):
+        value = request.args.get("user_target", type=float)
+        if value is not None and isfinite(value) and value >= 1:
+            target = value
+            fingerprint += f":user_target={target}"
     if sa.mode in CHART_MODES and CHART_MODES[sa.mode].uses_assignment_ids:
         # Series IDs and duplicate labels can include assignment IDs.
         fingerprint += repr([[am.uid for am in state.models] for state in (sa, sb) if state])
@@ -46,7 +52,12 @@ def get_cached_chart_json(scope_id: str, sa: PlannerState, sb: PlannerState | No
     cache: ScopedRevisionCache = current_app.extensions["chart_json_cache"]
     cached = cache.get(scope_id, cache_key)
     if cached is None:
-        response = jsonify(_build_chart_payload(sa, sb))
+        payload = (
+            _build_chart_payload(sa, sb, user_target=target)
+            if target is not None
+            else _build_chart_payload(sa, sb)
+        )
+        response = jsonify(payload)
         cached = cache.put(scope_id, cache_key, response.get_data())
     return cached
 
