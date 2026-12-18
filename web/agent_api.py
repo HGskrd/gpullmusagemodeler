@@ -27,6 +27,7 @@ from data import (
     PROJECT_PRESETS,
     artifact_options,
 )
+from data.draft_catalog import DRAFT_REVIEW_DATE, draft_exclusion
 from data.groups import _model_kind
 from data.model_sources import UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES
 from data.quality import quality_evidence
@@ -196,9 +197,25 @@ def catalog():
                 "native_precision": model.native_precision_key,
                 "artifacts": artifact_options(model),
                 "spec_methods": [
-                    {"id": p.method, "label": p.label, "supported_ks": p.supported_ks}
+                    {
+                        "id": p.method,
+                        "label": p.label,
+                        "supported_ks": p.supported_ks,
+                        "default_k": p.default_k,
+                        "source": p.source,
+                        "evidence_url": p.evidence_url or None,
+                        "downloads_30d": p.downloads_30d,
+                        "reviewed_at": DRAFT_REVIEW_DATE,
+                        "published_fit_ks": [
+                            k for k in (p.supported_ks or (p.default_k,)) if p.measured_at(k)
+                        ],
+                        "note": p.note,
+                    }
                     for p in model.available_spec_profiles
                 ],
+                "spec_unavailable_reason": draft_exclusion(key)
+                if kind == "llm" and not model.available_spec_profiles
+                else None,
                 "weight_bytes_by_precision": {
                     prec: model.gpu_weight_bytes(prec) for prec in PRECISION_SPECS
                 },

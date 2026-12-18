@@ -54,6 +54,8 @@ from engine.economics import (
     _deployment_capacity_for_profile,
     compute_revenue_projection,
 )
+from engine.inference.drafting import draft_pass_seconds
+from engine.inference.overheads import fixed_paged_oh
 from placement import get_deployed, resolve_deployment, retune_models
 from presentation.charts import chart_user_pareto
 from state import GpuPool, ModelAssignment, PlannerState, Project
@@ -804,7 +806,12 @@ class CoreCapacityMathTests(unittest.TestCase):
         self.assertIsNotNone(base)
         self.assertIsNotNone(with_eagle)
         self.assertIsNotNone(with_ngram)
-        self.assertGreater(with_eagle.service_time, base.service_time * 1.05)
+        draft = draft_pass_seconds(
+            model, gpu, "bf16", 1, 1, self.eff, eagle, 8, 4096, 4096, prefill=True
+        )
+        self.assertGreater(draft, 0)
+        overhead = 1 + self.eff.overhead * 1.3 + fixed_paged_oh(4096, self.eff, 0.35)
+        self.assertAlmostEqual(with_eagle.service_time - base.service_time, draft * overhead)
         self.assertAlmostEqual(
             with_ngram.service_time, base.service_time, delta=base.service_time * 1e-9
         )
@@ -1148,9 +1155,9 @@ class SpeculativeDecodingMathTests(unittest.TestCase):
         self.assertIsNone(resolve_spec_runtime(ds3, "bogus", 0, 0.0, "fp8"))
 
         mtp = resolve_spec_runtime(ds3, "mtp", 0, 0.0, "fp8")
-        self.assertEqual(mtp.k, 1)
-        self.assertEqual(mtp.passes, 1)
-        self.assertAlmostEqual(mtp.alpha, 0.40)
+        self.assertEqual(mtp.k, 2)
+        self.assertEqual(mtp.passes, 2)
+        self.assertAlmostEqual(mtp.tau, 2.074)
         self.assertGreater(mtp.draft_weight_bytes, 0.0)
 
         # Explicit k drives autoregressive passes; alpha override replaces the profile value.
@@ -1162,7 +1169,7 @@ class SpeculativeDecodingMathTests(unittest.TestCase):
         # Block-diffusion drafters emit the whole block in one pass at any k.
         dflash = resolve_spec_runtime(MODELS["g31"], "dflash", 8, 0.0, "fp8")
         self.assertEqual(dflash.passes, 1)
-        self.assertEqual(dflash.k, 8)
+        self.assertEqual(dflash.k, 7)
 
     def test_spec_off_matches_baseline_exactly(self):
         l8 = MODELS["l8"]
@@ -1273,7 +1280,7 @@ class SpeculativeDecodingMathTests(unittest.TestCase):
     def test_auto_k_searches_supported_calibrated_depths_at_declared_probe(self):
         base_model = MODELS["l8"]
         profile = replace(
-            base_model.available_spec_profiles[0],
+            base_model.spec_profile("eagle3"),
             supported_ks=(1, 3),
             acceptance_alpha_by_k=((1, 0.45), (3, 0.75)),
         )

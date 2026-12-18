@@ -150,7 +150,7 @@ def test_mistral_shared_cache_consumers_and_complete_artifacts():
     model = configured("mistral-large-4", "fp8")
     assert model.weight_bytes("fp8") == 1_060_548_427_328
     assert model.weight_bytes("nvfp4") == 610_030_457_408
-    assert model.speculative_profiles == ()
+    assert model.spec_profile("dspark").weights_in_target
     assert kv_cache_bytes_for_sequence(model, 1000, "fp8") == 83_840_000
     assert per_replica_token_kv_cache_bytes(model, 1000, "fp8", 2, 8) == 83_840_000
     # All72 consumers gather latents, while44 indexers scan full context.
@@ -580,7 +580,16 @@ def test_december_09_ling_fp8_target_excludes_mtps_storage():
     assert _storage_bytes(profile.storage_format_counts) == model.weight_bytes("fp8")
     assert (model.layers, model.kv_layer_count, model.linear_attention_layers) == (72, 9, 63)
     assert model.max_context_tokens == 262_144
-    assert not model.speculative_profiles
+    from engine.inference.speculation import resolve_spec_runtime
+
+    mtp = resolve_spec_runtime(model, "mtp", 3, 0, "fp8")
+    assert mtp.additional_weight_bytes == 8_211_859_968
+    assert mtp.tau == pytest.approx(2.47)
+    assert mtp.profile.verify_anchor_positions + mtp.k == 4
+    assert model.spec_profile("dspark") is None
+    earlier = MODELS["ling31-flash-560b-a25b"]
+    assert resolve_spec_runtime(earlier, "dspark", 5, 0, "fp8").tau == pytest.approx(3.298)
+    assert resolve_spec_runtime(earlier, "dspark", 7, 0, "fp8").tau == pytest.approx(3.530)
 
 
 @pytest.mark.parametrize(
@@ -716,7 +725,15 @@ def test_november_22_local_models_looped_kv_artifacts_and_drafts():
     qwen_art_repos = {p.source_repo for p in artifact_profiles("qwen38-27b")}
     assert {"nvidia/Qwen3.8-27B-NVFP4", "nvidia/Qwen3.8-27B-NVFP4-QAD"} <= qwen_art_repos
     draft_methods = [p.method for p in MODELS["qwen38-27b"].speculative_profiles]
-    assert draft_methods == ["dspine", "qwen35-4b", "qwen35-08b", "llama32-1b"]
+    assert draft_methods == [
+        "dspine",
+        "qwen35-4b",
+        "qwen35-08b",
+        "llama32-1b",
+        "mtp",
+        "dflash2",
+        "dspark",
+    ]
 
 
 def test_cache_write_is_a_separate_input_bucket_and_model_studio_batch_excludes_caching():

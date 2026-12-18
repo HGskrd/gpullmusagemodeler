@@ -40,7 +40,8 @@ def test_release_geometry_storage_and_provenance():
     assert not MODEL.is_asr_model and not MODEL.is_embedding_model
     assert MODEL.weight_bytes("mxfp4") == pytest.approx(510_286_023_000)
     assert MODEL.quality_confidence == 0.5
-    assert not MODEL.speculative_profiles  # Storage is included; no unmeasured speedup.
+    assert MODEL.spec_profile("dspark").weights_in_target
+    assert not MODEL.spec_profile("dspark").acceptance_measured
     profile = MODEL.quantization_profile("mxfp4")
     assert profile is not None
     assert profile.source_revision == OPEN_MODEL_ARCHITECTURE_SOURCES[MODEL.key].revision
@@ -149,7 +150,8 @@ def test_picker_and_report_expose_new_model_and_limits():
     assert "GPU-resident checkpoint: 307.528 GB" in report
     assert "System RAM for Engram: 202.758 GB per model copy, outside VRAM" in report
     assert "capacity and transfer latency are not validated" in report
-    assert "speedup disabled" in report
+    assert "Draft acceptance needs calibration" in report
+    assert "Spec decoding:" not in report
 
 
 @pytest.mark.parametrize("precision", [*PRECISION_SPECS, "fp4"])

@@ -57,12 +57,14 @@ class SpecRuntime:
         if prefill and groups:
             return groups.prefill_bytes
         reads = self.draft_weight_bytes + self.lookup_bytes * (positions - 1)
+        if prefill:
+            reads -= 2 * self.profile.shared_output_params
         if self.inactive_expert_bytes and positions > 1:
             # The first token's active set is already included. Each remaining
             # position independently samples top-k experts without replacement.
             # Missing target topology: use the observed active fraction as
             # a conservative all-routed upper bound on distinct expert reads.
-            share = (
+            share = self.profile.draft_expert_share or (
                 m.moe_active_experts / m.moe_routed_experts
                 if 0 < m.moe_active_experts < m.moe_routed_experts
                 else self.draft_active_params / self.profile.draft_params
@@ -86,9 +88,8 @@ class SpecOptimization:
 def spec_acceptance_len(alpha: float, k: int) -> float:
     """Expected tokens per cycle for a chain of k drafts: accepted prefix + bonus.
 
-    Real drafters verify trees (EAGLE-3) or blocks (DFlash), so profile alphas are
-    fitted to measured acceptance lengths at their default k; this chain formula is
-    the documented conservative approximation when k moves off that default.
+    A chain approximates trees and blocks when a measured prefix curve
+    is unavailable. Alpha may be fitted at this depth or an explicit prior.
     """
     k = max(int(k), 0)
     alpha = min(max(float(alpha), 0.0), 1.0)
@@ -203,7 +204,7 @@ def resolve_spec_runtime(
         ) + (m.hybrid_moe.vocab_size + 1) * m.hidden_size * (bpp or 2)
         profile = replace(profile, draft_kv_bytes=m.kv_cache_bytes_per_elem(prec))
     elif groups := profile.draft_tensors:
-        # Attached DSpark checkpoints retain their own precision. The bundled
+        # Attached draft checkpoints retain their own precision. The bundled
         # 0731 module is already resident in both released four-bit artifacts.
         # Target-only conversion estimates need the module added separately.
         expanded = profile.weights_in_target and m.execution_backend == "expanded"
@@ -211,7 +212,9 @@ def resolve_spec_runtime(
         bundled = profile.weights_in_target and m.quantization_profile(prec) and not expanded
         resident = 0.0 if bundled else size
         inactive_share = (
-            1 - m.moe_active_experts / m.moe_routed_experts if groups.routed_params else 0
+            1 - (profile.draft_expert_share or m.moe_active_experts / m.moe_routed_experts)
+            if groups.routed_params
+            else 0
         )
         inactive = (2 * groups.routed_params if expanded else groups.routed_bytes) * inactive_share
         lookup = 2 * groups.lookup_width
@@ -236,9 +239,34 @@ def resolve_spec_runtime(
         # Without a tensor inventory use the active/total fraction only for
         # traffic. All experts still occupy memory. Scale the inactive subset
         # with distinct experts across a batch, using the target routing prior.
-        if 0 < active_params < profile.draft_params and m.is_moe:
+        routed = dict(profile.routed_bytes_by_precision).get(normalize_precision(prec))
+        if routed and m.execution_backend != "expanded":
+            inactive = routed * (1 - m.moe_active_experts / m.moe_routed_experts)
+        elif (
+            not profile.draft_embedding_params
+            and 0 < active_params < profile.draft_params
+            and m.is_moe
+        ):
             inactive = resident * (1 - active_params / profile.draft_params)
-        draft_weight_bytes = resident - inactive
+        # Copied target embeddings occupy VRAM but only one BF16 row is
+        # fetched per token. All catalogued copies match the target width.
+        lookup = 2 * m.hidden_size if profile.draft_embedding_params else 0
+        draft_weight_bytes = resident - inactive - 2 * profile.draft_embedding_params + lookup
+        draft_weight_bytes /= profile.sequential_stages
+        inactive /= profile.sequential_stages
+        active_params /= profile.sequential_stages
+        draft_weight_bytes += 2 * profile.shared_output_params
+        active_params += profile.shared_output_params
+        if (
+            profile.weights_in_target
+            and m.quantization_profile(prec)
+            and (
+                not profile.bundled_precisions
+                or normalize_precision(prec) in profile.bundled_precisions
+            )
+            and m.execution_backend != "expanded"
+        ):
+            resident = 0.0
     return SpecRuntime(
         profile=profile,
         k=k,

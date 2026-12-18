@@ -155,18 +155,22 @@ class EmbeddingProfile:
         return "single-vector"
 
 
-# Speculative decoding.  A SpeculativeProfile describes one drafter that can run
-# against a model: a native MTP head trained into the checkpoint, an attachable
-# speculator (EAGLE-3 / DFlash), or a training-free n-gram proposer.
-# acceptance_alpha is the per-token acceptance probability; the planner derives the
-# acceptance length with the chain formula tau = (1 - a^(k+1)) / (1 - a).  Real
-# drafters verify trees or blocks rather than chains, so alpha is fitted to
-# reproduce the measured acceptance length at default_k — extrapolating to other k
-# with the chain formula is a documented conservative approximation.
+# One persistent ID per draft choice on a target. Older scenarios can
+# replay n-gram lookup. New choices require model-specific evidence.
+# Prefer measured prefix survival, then a geometric fit to the mean
+# emitted length at that depth. Remaining depths use explicit priors.
 SPEC_METHODS: tuple[str, ...] = (
     "mtp",
     "eagle3",
+    "eagle3-nvidia",
+    "eagle3-v3",
+    "mtp-v2",
+    "dspark-stable",
+    "lilicorr",
+    "eagle",
     "dflash",
+    "dflash2",
+    "dfly2",
     "dspark",
     "dspine",
     "qwen35-4b",
@@ -210,9 +214,7 @@ class SpeculativeProfile:
     draft_layers: int  # draft KV layers; 0 for ngram
     parallel_draft: bool  # True: whole block in one pass (DFlash); False: k autoregressive passes
     default_k: int  # default number of speculative tokens per cycle
-    acceptance_alpha: (
-        float  # per-token acceptance probability, fitted to measured acceptance length
-    )
+    acceptance_alpha: float  # per-token acceptance at the default depth
     kv_overhead: float  # draft KV cache as a fraction of target KV bytes per token
     source: str
     note: str
@@ -254,6 +256,28 @@ class SpeculativeProfile:
     draft_recurrent: DraftRecurrentState | None = None
     draft_joint_kv: bool = False
     draft_tensors: DraftTensorGroups | None = None
+    # Full-context layers among otherwise sliding layers. Shared KV is read
+    # during drafting but occupies no additional cache.
+    draft_full_layers: int = 0
+    shares_target_kv: bool = False
+    draft_embedding_params: int = 0  # indexed BF16 input rows, excluded from dense reads
+    shared_output_params: int = 0  # charge the shared BF16 logits projection only on decode
+    # An attached checkpoint's Hub counter excludes target downloads.
+    downloads_30d: int | None = None
+    acceptance_measured: bool = False
+    evidence_url: str = ""
+    # Optional native modules may retain high precision in a quantized target.
+    routed_bytes_by_precision: tuple[tuple[str, int], ...] = ()
+    draft_expert_share: float = 0.0
+    sequential_stages: int = 1  # MiMo advances one distinct module per proposal
+    bundled_precisions: tuple[str, ...] = ()
+
+    def measured_at(self, k: int) -> bool:
+        if not self.acceptance_measured:
+            return False
+        if self.acceptance_alpha_by_k:
+            return k in dict(self.acceptance_alpha_by_k)
+        return k == self.default_k
 
 
 def _mtp_profile(
@@ -287,25 +311,6 @@ def _mtp_profile(
         supported_ks,
         acceptance_alpha_by_k,
         exact_weight_bytes_by_precision,
-    )
-
-
-def _eagle3_profile(
-    draft_params: float, alpha: float, default_k: int, source: str, note: str
-) -> SpeculativeProfile:
-    return SpeculativeProfile(
-        "EAGLE-3 speculator",
-        "eagle3",
-        draft_params,
-        1,
-        False,
-        default_k,
-        alpha,
-        0.05,
-        source,
-        note,
-        draft_params * 2.0,
-        draft_params,
     )
 
 
@@ -628,17 +633,26 @@ class Model:
 
     @property
     def available_spec_profiles(self) -> tuple[SpeculativeProfile, ...]:
-        # Text-only estimate. A runtime may lack a compatible proposer.
         if self.is_asr_model or self.is_embedding_model or self.is_decision_model:
             return ()
-        return self.speculative_profiles + (NGRAM_SPECULATIVE_PROFILE,)
+        # Legacy scenarios can still resolve the hosted UltraSpeed draft
+        # and MiniMax's config-only head. Neither has a local weight release.
+        legacy = {"mimo-v2.5-pro": "dflash", "minimax3": "mtp"}.get(self.key)
+        if legacy:
+            return tuple(p for p in self.speculative_profiles if p.method != legacy)
+        return self.speculative_profiles
 
     def spec_profile(self, selection: str) -> SpeculativeProfile | None:
         """Resolve the same persistent choice in the UI, imports, API and engine."""
+        # Replay older scenarios without advertising prompt lookup for every target.
+        if self.is_asr_model or self.is_embedding_model or self.is_decision_model:
+            return None
+        if selection == "ngram":
+            return NGRAM_SPECULATIVE_PROFILE
         if self.key == "qwen38-27b" and selection == "draft_model":
             # Old scenarios always executed the first standalone drafter.
             selection = "qwen35-4b"
-        return next((p for p in self.available_spec_profiles if p.method == selection), None)
+        return next((p for p in self.speculative_profiles if p.method == selection), None)
 
     @property
     def size_label(self) -> str:

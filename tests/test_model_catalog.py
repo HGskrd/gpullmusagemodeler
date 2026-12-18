@@ -353,7 +353,8 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(dspark.default_k, 7)
         self.assertIn(7, dspark.supported_ks)
         self.assertIn("Kimi-K3-DSpark", dspark.source)
-        self.assertIn("4.73", dspark.note)
+        self.assertEqual(dspark.exact_weight_bytes, 7_124_625_922)
+        self.assertAlmostEqual(sum(dspark.acceptance_alpha**j for j in range(8)), 3.85)
 
     def test_kimi_k3_cloud_api_pricing_and_procurement_preset(self):
         cloud = CLOUD_MODELS["kimi-k3"]
@@ -686,9 +687,11 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(GLM53_FLASH_ARCH_CAPTURED_AT, "2026-08-26")
         self.assertTrue(all(source.startswith("https://") for source in GLM53_FLASH_ARCH_SOURCES))
 
-        self.assertEqual(len(model.speculative_profiles), 1)
-        profile = model.speculative_profiles[0]
-        self.assertEqual(profile.method, "mtp")
+        self.assertEqual(
+            {p.method for p in model.speculative_profiles}, {"mtp", "dspark", "dflash2"}
+        )
+        profile = model.spec_profile("mtp")
+        self.assertIsNotNone(profile)
         self.assertEqual(profile.supported_ks, (1,))
         self.assertEqual(profile.draft_params, GLM53_FLASH_MTP_RESIDENT_PARAMS)
         self.assertEqual(profile.active_params, GLM53_FLASH_MTP_ACTIVE_PARAMS)
@@ -774,11 +777,10 @@ class ModelCatalogTests(unittest.TestCase):
 
         mtp = next(p for p in model.speculative_profiles if p.method == "mtp")
         self.assertEqual(mtp.draft_layers, 4)
-        self.assertEqual(mtp.exact_weight_bytes, 939e6)
-        self.assertEqual(mtp.supported_ks, (1,))
-        self.assertEqual(mtp.acceptance_alpha, 0.40)
-        self.assertIn("conservative planning prior", mtp.note)
-        self.assertIn("not a measured result", mtp.note)
+        self.assertEqual(mtp.exact_weight_bytes, 939_037_192)
+        self.assertEqual(mtp.supported_ks, (1, 2, 4))
+        self.assertTrue(mtp.shares_target_kv)
+        self.assertTrue(mtp.measured_at(2))
 
     def test_current_qwen_dense_geometry_matches_official_configs(self):
         expected = {
@@ -810,11 +812,21 @@ class ModelCatalogTests(unittest.TestCase):
                 if key != "qwen38-27b":
                     self.assertIn("mtp", {p.method for p in model.speculative_profiles})
                     mtp = next(p for p in model.speculative_profiles if p.method == "mtp")
-                    self.assertEqual(mtp.supported_ks, (1,))
+                    self.assertEqual(
+                        mtp.supported_ks, (1, 3, 7, 15) if key in {"q4", "q9"} else (1,)
+                    )
                 else:
                     self.assertEqual(
                         {p.method for p in model.speculative_profiles},
-                        {"dspine", "qwen35-4b", "qwen35-08b", "llama32-1b"},
+                        {
+                            "dspine",
+                            "qwen35-4b",
+                            "qwen35-08b",
+                            "llama32-1b",
+                            "mtp",
+                            "dflash2",
+                            "dspark",
+                        },
                     )
 
     def test_qwen38_27b_fp8_artifact_is_exact_and_smaller_than_native(self):
@@ -1461,7 +1473,7 @@ class ModelCatalogTests(unittest.TestCase):
                         profile.draft_params, profile.active_params or profile.draft_params
                     )
                     self.assertGreaterEqual(profile.exact_weight_bytes, 0.0)
-                    lo, hi = kv_overhead_bounds[profile.method]
+                    lo, hi = kv_overhead_bounds.get(profile.method, (0.0, 0.0))
                     self.assertGreaterEqual(profile.kv_overhead, lo)
                     self.assertLessEqual(profile.kv_overhead, hi)
                     self.assertTrue(profile.source.startswith("http"))
@@ -1480,16 +1492,18 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(NGRAM_SPECULATIVE_PROFILE.draft_params, 0.0)
         self.assertEqual(NGRAM_SPECULATIVE_PROFILE.kv_overhead, 0.0)
 
-    def test_ngram_profile_availability_follows_model_kind(self):
+    def test_ngram_only_resolves_for_legacy_text_selections(self):
         from data import NGRAM_SPECULATIVE_PROFILE
 
         for key, model in MODELS.items():
             with self.subTest(model=key):
                 available = model.available_spec_profiles
+                self.assertNotIn(NGRAM_SPECULATIVE_PROFILE, available)
                 if model.is_asr_model or model.is_embedding_model or model.is_decision_model:
                     self.assertEqual(available, ())
+                    self.assertIsNone(model.spec_profile("ngram"))
                 else:
-                    self.assertIs(available[-1], NGRAM_SPECULATIVE_PROFILE)
+                    self.assertIs(model.spec_profile("ngram"), NGRAM_SPECULATIVE_PROFILE)
 
     def test_native_mtp_models_are_flagged(self):
         # Models with documented native MTP heads must expose an mtp profile.
@@ -1513,7 +1527,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertIn(
             "dspark", {p.method for p in MODELS["deepseek-v4-flash"].speculative_profiles}
         )
-        self.assertNotIn("mtp", {p.method for p in MODELS["g12"].speculative_profiles})
+        self.assertIn("mtp", {p.method for p in MODELS["g12"].speculative_profiles})
 
     def test_every_model_key_matches_its_catalog_key(self):
         """calc.py keys its geometry caches on ``m.key``.
@@ -1600,7 +1614,8 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual((model.moe_routed_experts, model.moe_active_experts), (256, 8))
         self.assertEqual(model.max_context_tokens, 1_048_576)
         self.assertEqual(model.native_precision, "fp8")
-        self.assertFalse(any(profile.method == "mtp" for profile in model.speculative_profiles))
+        self.assertTrue(model.spec_profile("mtp").weights_in_target)
+        self.assertFalse(model.spec_profile("mtp").acceptance_measured)
 
     def test_new_nvfp4_artifacts_use_pinned_exact_footprints(self):
         expected = {

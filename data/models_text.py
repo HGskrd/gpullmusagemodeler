@@ -16,7 +16,6 @@ from .model_class import (
     SpeculativeProfile,
     _dflash_profile,
     _dspark_profile,
-    _eagle3_profile,
     _mtp_profile,
 )
 from .specs import (
@@ -71,16 +70,6 @@ TEXT_MODELS: dict[str, Model] = {
         8,
         128,
         False,
-        speculative_profiles=(
-            _eagle3_profile(
-                1.0e9,
-                0.72,
-                3,
-                "https://huggingface.co/RedHatAI/Llama-3.1-8B-Instruct-speculator.eagle3",
-                "EAGLE-3 acceptance length ~2.5-3.2 on Llama-3.1-8B (SpecDecode-Bench, vLLM/H100): "
-                "1.9x at batch 1, ~1.2x at batch 128. Alpha fitted to that range.",
-            ),
-        ),
     ),
     "l70": Model(
         "l70", "Llama 3.1 70B", "Meta", "#2B7A78", 70.6e9, 70.6e9, False, 80, 64, 8, 128, False
@@ -125,19 +114,6 @@ TEXT_MODELS: dict[str, Model] = {
         global_head_dim=256,
         attention_label="28 sliding 512 + 7 full attention",
         max_context_tokens=131072,
-        speculative_profiles=(
-            _mtp_profile(
-                0.40,
-                0.08e9,
-                1,
-                "https://huggingface.co/google/gemma-4-E2B-it-assistant",
-                "Gemma 4 assistant checkpoint served through vLLM's MTP path. No acceptance benchmark is published; "
-                "alpha=.40 is an explicitly conservative planning prior, not a measured result.",
-                draft_layers=4,
-                supported_ks=(1,),
-                label="Gemma 4 assistant MTP",
-            ),
-        ),
     ),
     "ge4": Model(
         "ge4",
@@ -152,19 +128,6 @@ TEXT_MODELS: dict[str, Model] = {
         8,
         128,
         False,
-        speculative_profiles=(
-            _mtp_profile(
-                0.40,
-                0.0788e9,
-                1,
-                "https://huggingface.co/google/gemma-4-E4B-it-assistant",
-                "Gemma 4 assistant checkpoint served through vLLM's MTP path. No acceptance benchmark is published; "
-                "alpha=.40 is an explicitly conservative planning prior, not a measured result.",
-                draft_layers=4,
-                supported_ks=(1,),
-                label="Gemma 4 assistant MTP",
-            ),
-        ),
     ),
     "g12": Model(
         "g12",
@@ -213,26 +176,6 @@ TEXT_MODELS: dict[str, Model] = {
         shared_key_value=True,
         attention_label="25 sliding 1k + 5 full p-RoPE",
         max_context_tokens=262144,
-        speculative_profiles=(
-            _mtp_profile(
-                0.40,
-                0.4e9,
-                1,
-                "https://huggingface.co/google/gemma-4-26B-A4B-it-assistant",
-                "Gemma 4 assistant checkpoint served through vLLM's MTP path. No acceptance benchmark is published; "
-                "alpha=.40 is an explicitly conservative planning prior, not a measured result.",
-                draft_layers=4,
-                supported_ks=(1,),
-                label="Gemma 4 assistant MTP",
-            ),
-            _eagle3_profile(
-                0.9e9,
-                0.60,
-                5,
-                "https://huggingface.co/RedHatAI/gemma-4-26B-A4B-it-speculator.eagle3",
-                "RedHatAI EAGLE-3 speculator; checkpoint size is 0.9B, alpha is a family prior.",
-            ),
-        ),
         moe_routed_experts=128,
         moe_active_experts=8,
     ),
@@ -261,35 +204,6 @@ TEXT_MODELS: dict[str, Model] = {
         shared_key_value=True,
         attention_label="50 sliding 1k + 10 global p-RoPE",
         max_context_tokens=262144,
-        speculative_profiles=(
-            _mtp_profile(
-                0.40,
-                0.4695e9,
-                1,
-                "https://huggingface.co/google/gemma-4-31B-it-assistant",
-                "Official 939 MB BF16, four-layer Gemma 4 assistant served through vLLM's MTP path. "
-                "No acceptance benchmark is published; alpha=.40 is an explicitly conservative planning prior, "
-                "not a measured result.",
-                exact_weight_bytes=939e6,
-                draft_layers=4,
-                supported_ks=(1,),
-                label="Gemma 4 assistant MTP",
-            ),
-            _eagle3_profile(
-                2e9,
-                0.60,
-                5,
-                "https://huggingface.co/RedHatAI/gemma-4-31B-it-speculator.eagle3",
-                "RedHatAI EAGLE-3 speculator; checkpoint size is 2B, alpha is a family prior.",
-            ),
-            _dflash_profile(
-                4e9,
-                0.72,
-                8,
-                "https://huggingface.co/RedHatAI/gemma-4-31B-it-speculator.dflash",
-                "RedHatAI 4B DFlash checkpoint; k=8 and alpha=.72 reproduce the card's broad 2.53-5.17 acceptance-length range.",
-            ),
-        ),
     ),
     "lfm2.5-350m": _lfm_text_model(
         "lfm2.5-350m",
@@ -999,7 +913,7 @@ TEXT_MODELS: dict[str, Model] = {
         max_context_tokens=1_048_576,
         native_precision="fp8",
         native_precision_label="official FP8 preview checkpoint",
-        native_precision_note="770B/49B excludes the bundled one-layer MTP module. Its resident and active weights remain outside speculative speedup until exact headers and acceptance measurements are published.",
+        native_precision_note="770B/49B excludes the bundled one-layer MTP module. Its acceptance needs calibration.",
         architecture_note="iHC uses four residual streams; the planner records the topology but does not simulate its activation traffic separately.",
     ),
     "glm45a": Model(
@@ -1334,9 +1248,8 @@ TEXT_MODELS: dict[str, Model] = {
                 GLM53_FLASH_MTP_ACTIVE_PARAMS,
                 1,
                 GLM53_FLASH_ARCH_SOURCES[0],
-                "The official config/checkpoint includes one next-token layer, but the "
-                "Transformers implementation ignores it and runtime acceptance is not yet "
-                "validated. Alpha 0.40 is an unmeasured conservative planning prior, "
+                "The optional next-token layer needs a compatible runtime such as SGLang. "
+                "Alpha 0.40 is an unmeasured conservative planning prior, "
                 "not a benchmark.",
                 resident_params=GLM53_FLASH_MTP_RESIDENT_PARAMS,
                 supported_ks=(1,),
@@ -1402,17 +1315,6 @@ TEXT_MODELS: dict[str, Model] = {
         moe_shared_experts=2,
         activation_label="SiTU-GLU β1=4 β2=25",
         max_context_tokens=1_048_576,
-        speculative_profiles=(
-            _dspark_profile(
-                4e9,
-                0.773565,
-                "https://huggingface.co/Inferact/Kimi-K3-DSpark",
-                "Official seven-token parallel DSpark checkpoint; vLLM reports 4.73 accepted tokens on coding, 2.61 on writing, and 118→370 tok/s on 16×GB300. The 3.85-token cross-benchmark mean fits alpha; absolute speed remains topology-dependent.",
-                exact_weight_bytes=8e9,
-                draft_layers=5,
-                kv_overhead=5 / 24,
-            ),
-        ),
         native_precision="mxfp4",
         native_precision_label="official MXFP4 QAT artifact · 1.56 TB",
         native_precision_note="Exact official Kimi K3 artifact: routed experts MXFP4; attention, AttnRes, latent/shared experts, routers, multimodal tower, and head remain higher precision.",
@@ -1466,14 +1368,18 @@ TEXT_MODELS: dict[str, Model] = {
         capabilities_override=frozenset({"tools", "images", "reasoning"}),
         quality_confidence=0.0,
         speculative_profiles=(
-            _dspark_profile(
-                2_686_752_257,
-                0.8327993071178925,
-                "https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark-preview/tree/5e654fbe920278f228a89519b06b2680aa56480f",
-                "Preview five-layer BF16 speculator. Alpha fits vLLM's GSM8K mean acceptance length 4.597 with seven draft tokens (temperature 1.0, top-p 0.95); transfer to other workloads is uncalibrated. Reported 3.0× decode speedup on 8×GB300 is not a planner benchmark. KV overhead conservatively uses five full MLA layers relative to 24 target cache layers, including target index-key bytes.",
-                exact_weight_bytes=5_373_504_514,
-                draft_layers=5,
-                kv_overhead=5 / 24,
+            replace(
+                _dspark_profile(
+                    2_686_752_257,
+                    0.8327993071178925,
+                    "https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark-preview/tree/5e654fbe920278f228a89519b06b2680aa56480f",
+                    "Preview five-layer BF16 speculator. Alpha fits vLLM's GSM8K mean acceptance length 4.597 with seven draft tokens (temperature 1.0, top-p 0.95); transfer to other workloads is uncalibrated. Reported 3.0× decode speedup on 8×GB300 is not a planner benchmark. KV overhead conservatively uses five full MLA layers relative to 24 target cache layers, including target index-key bytes.",
+                    exact_weight_bytes=5_373_504_514,
+                    draft_layers=5,
+                    kv_overhead=5 / 24,
+                ),
+                acceptance_measured=True,
+                evidence_url="https://vllm.ai/blog/2026-11-04-kimi-k31-pro",
             ),
         ),
         native_precision="mxfp4",
@@ -1745,7 +1651,7 @@ TEXT_MODELS: dict[str, Model] = {
         sparse_indexer_heads=4,
         sparse_indexer_head_dim=128,
         sparse_indexer_layers=60,
-        attention_label="Top-16 × 128-token sparse blocks · 7 native MTP modules · 1M context",
+        attention_label="Top-16 × 128-token sparse blocks · 1M context",
         moe_intermediate_dim=3072,
         moe_routed_experts=128,
         moe_active_experts=4,
@@ -1758,7 +1664,7 @@ TEXT_MODELS: dict[str, Model] = {
                 0.5e9,
                 7,
                 "https://huggingface.co/MiniMaxAI/MiniMax-M3",
-                "Seven native MTP modules are published in the config; active draft size and acceptance are explicit planning priors pending runtime traces.",
+                "Legacy estimate only. Seven modules appear in config, but the reviewed M3 indexes lack their tensors. Use a published companion for a local plan.",
                 resident_params=3.5e9,
                 draft_layers=7,
                 supported_ks=(7,),
@@ -1934,7 +1840,7 @@ TEXT_MODELS: dict[str, Model] = {
         native_precision="mxfp4",
         native_precision_label="MXFP4 experts + FP8 dense / Engram",
         native_precision_note="510.286 GB released checkpoint including Engram, vision and DSpark. Global KV uses FP4; local KV stays FP8 independently of weight precision.",
-        architecture_note="8B active prefill / 16B decode; 20 encoder + 20 decoder layers. Prefill includes a 128-token decoder replay bound. Host-resident Engram: 196B memory parameters (202.758 GB FP8 tables including scales) occupy system RAM per model copy, outside VRAM in every weight mode. Native GPU weights are 307.528 GB. This assumes separately provisioned host DRAM; host capacity, lookup buffers and RDMA/UVA transfer latency are not simulated. Unified-memory devices need this RAM from the same physical pool. Shared global KV is replicated across TP ranks and conservatively across PP stages. FP4 global / FP8 local KV assumes optimized serving kernels; reference inference may use larger buffers. DSpark storage is included, speedup disabled pending calibration. Vision encoding latency and persistent SSD cache are not simulated; quality and verbosity use a low-confidence V4 Flash family proxy.",
+        architecture_note="8B active prefill / 16B decode; 20 encoder + 20 decoder layers. Prefill includes a 128-token decoder replay bound. Host-resident Engram: 196B memory parameters (202.758 GB FP8 tables including scales) occupy system RAM per model copy, outside VRAM in every weight mode. Native GPU weights are 307.528 GB. This assumes separately provisioned host DRAM; host capacity, lookup buffers and RDMA/UVA transfer latency are not simulated. Unified-memory devices need this RAM from the same physical pool. Shared global KV is replicated across TP ranks and conservatively across PP stages. FP4 global / FP8 local KV assumes optimized serving kernels; reference inference may use larger buffers. DSpark storage is included. Draft acceptance needs calibration. Vision encoding latency and persistent SSD cache are not simulated; quality and verbosity use a low-confidence V4 Flash family proxy.",
         quality_confidence=0.5,
     ),
     "deepseek-v4-pro": Model(
@@ -1972,7 +1878,7 @@ TEXT_MODELS: dict[str, Model] = {
         max_context_tokens=1_048_576,
         native_precision="mxfp4",
         native_precision_label="MXFP4 experts + FP8 dense + BF16 islands",
-        native_precision_note="Exact released 0813 checkpoint mix. The bundled DSpark tensors are included in storage, but speculative speedup is disabled until target-specific acceptance traces are published.",
+        native_precision_note="Exact released 0813 checkpoint mix. The checkpoint includes DSpark tensors. Draft acceptance needs calibration.",
     ),
     "deepseek-v4-flash": Model(
         "deepseek-v4-flash",
@@ -2617,7 +2523,7 @@ TEXT_MODELS.update(
             extra_capabilities=frozenset({"reasoning"}),
             quality_confidence=0.0,
             attention_label="43 SWA 512 + 9 global GQA · 3 dense + 49 MoE",
-            architecture_note="Token efficiency remains uncalibrated. 52-layer pinned config; BF16/FP8/NVFP4 artifact sizes include retained tensors. DFlash2 acceptance is not calibrated; no attached drafter enabled.",
+            architecture_note="Token efficiency remains uncalibrated. 52-layer pinned config; BF16/FP8/NVFP4 artifact sizes include retained tensors. The optional DFlash 2 companion is separate.",
         ),
         "mimo-v2.6-flash-rl": replace(
             TEXT_MODELS["mimo-v2.5"],
@@ -2634,11 +2540,11 @@ TEXT_MODELS.update(
             global_kv_heads=4,
             native_precision="mxfp4",
             native_precision_label="MXFP4 weights + FP8/BF16 islands",
-            native_precision_note="Official mixed MXFP4 checkpoint. Exact resident storage includes modality and draft tensors; speculative speedup is disabled pending calibrated acceptance.",
+            native_precision_note="Official mixed MXFP4 checkpoint. Exact resident storage includes modality and draft tensors; the separate DFlash companion is optional.",
             speculative_profiles=(),
             quality_confidence=0.0,
             extra_capabilities=frozenset({"images", "audio", "reasoning"}),
-            architecture_note="Token efficiency remains uncalibrated. Pinned config resolves global/local KV heads. Vision/audio encoder latency and bundled speculative decoder are not simulated.",
+            architecture_note="Token efficiency remains uncalibrated. Pinned config resolves global/local KV heads. Vision and audio encoder latency is unmodeled.",
         ),
         "mimo-v2.6-pro-rl": replace(
             TEXT_MODELS["mimo-v2.5-pro"],
@@ -2655,11 +2561,11 @@ TEXT_MODELS.update(
             global_kv_heads=8,
             native_precision="mxfp4",
             native_precision_label="MXFP4 weights + FP8/BF16 islands",
-            native_precision_note="Official mixed MXFP4 checkpoint. Exact resident storage includes modality and draft tensors; speculative speedup is disabled pending calibrated acceptance.",
+            native_precision_note="Official mixed MXFP4 checkpoint. Exact resident storage includes modality and draft tensors; the separate DFlash companion is optional.",
             speculative_profiles=(),
             quality_confidence=0.0,
             extra_capabilities=frozenset({"images", "audio", "reasoning"}),
-            architecture_note="Token efficiency remains uncalibrated. Pinned config resolves global/local KV heads. Vision/audio encoder latency and bundled speculative decoder are not simulated.",
+            architecture_note="Token efficiency remains uncalibrated. Pinned config resolves global/local KV heads. Vision and audio encoder latency is unmodeled.",
         ),
         "mimo-v2.6-distill-qwen-9b": replace(
             TEXT_MODELS["q9"],
@@ -2778,7 +2684,7 @@ TEXT_MODELS.update(
             extra_capabilities=frozenset({"reasoning"}),
             quality_confidence=0.0,
             attention_label="21 SWA 1024 + 7 global · sparse MoE",
-            architecture_note="Token efficiency remains uncalibrated. Official Thinking checkpoint, 128k YaRN config. No speculative drafter assumed.",
+            architecture_note="Token efficiency remains uncalibrated. Official Thinking checkpoint, 128k YaRN config.",
         ),
         "hy-memory-30b-a3b": Model(
             key="hy-memory-30b-a3b",
@@ -2877,7 +2783,7 @@ TEXT_MODELS.update(
             extra_capabilities=frozenset({"images", "audio", "reasoning"}),
             quality_confidence=0.0,
             attention_label="Gated GQA + MoE · conservative all-global KV proxy",
-            architecture_note="Token efficiency remains uncalibrated. Gated checkpoint config could not be read. Public official card supports core geometry; all 62 layers retain full-context KV conservatively rather than assuming a local/global split. Complete checkpoint includes modality/auxiliary weights; encoder latency and speculative speedup are not simulated.",
+            architecture_note="Token efficiency remains uncalibrated. Gated checkpoint config could not be read. Public official card supports core geometry; all 62 layers retain full-context KV conservatively rather than assuming a local/global split. Complete checkpoint includes modality/auxiliary weights; encoder latency is unmodeled.",
         ),
     }
 )

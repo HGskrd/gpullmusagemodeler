@@ -54,7 +54,17 @@ def test_new_releases_have_pinned_sources_and_correct_picker_kind(key):
         reviewed = {"beam-1.0-501b-a23b", "nemotron35-super-vl", "muse-spark-open-816b-a42b"}
         assert model.quality_confidence == (0.65 if key in reviewed else 0)
         assert "uncalibrated" in model.architecture_note
-        assert model.speculative_profiles == ()
+        expected_methods = {
+            "beam-1.0-501b-a23b": {"dflash2"},
+            "mimo-v2.6-flash-rl": {"mtp", "dflash"},
+            "mimo-v2.6-pro-rl": {"mtp", "dflash"},
+            "lfm2.5-24b-a2b": {"dspark"},
+            "mellum2.1-12b-a2.5b-thinking": {"mtp"},
+            "nemotron35-super-vl": {"lilicorr", "dspark", "mtp"},
+            "nemotron35-bolt-74b": {"lilicorr"},
+            "muse-spark-open-816b-a42b": {"dspark", "dflash2"},
+        }
+        assert {p.method for p in model.available_spec_profiles} == expected_methods.get(key, set())
 
 
 def test_beam_cache_charges_only_nine_global_layers_at_long_context():

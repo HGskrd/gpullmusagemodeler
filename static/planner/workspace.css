@@ -106,11 +106,25 @@
 .mr-tag { font-size: 9.5px; color: var(--amber); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; white-space: nowrap; cursor: help; overflow: hidden; text-overflow: ellipsis; }
 .mr-rm { font-size: 11px; color: var(--fg2); padding: 0; }
 .mr-rm:hover { color: var(--red); background: none; }
-.mr-detail { grid-column: 1 / -1; padding: 4px 0 6px 18px; border-bottom: 1px solid var(--b1); font-size: 11px; }
+.mr-detail { min-width: 0; grid-column: 1 / -1; padding: 4px 0 6px 18px; border-bottom: 1px solid var(--b1); font-size: 11px; }
 .mr-detail[hidden] { display: none; }
+.draft-comparison { margin: 3px 0 7px; color: var(--fg1); overflow-wrap: anywhere; }
+.draft-comparison summary { cursor: pointer; font-weight: 500; }
+.draft-comparison p { margin: 5px 0; color: var(--fg2); }
+.draft-row { display: flex; align-items: start; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--b1); line-height: 1.5; }
+.draft-row > div { min-width: 0; }
+.draft-row button { flex: none; }
+.draft-row b { color: var(--fg0); }
+.draft-row a { color: var(--acc); }
 .mr-notes { margin: 0 0 4px 0; padding: 0; list-style: none; color: var(--amber); font-size: 10px; }
 .mr-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 16px; }
 .mr-detail-col { display: grid; gap: 3px; align-content: start; min-width: 0; }
+
+@media (max-width: 720px) {
+  .mr-detail { max-width: calc(100vw - 48px); padding-left: 4px; }
+  .mr-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .draft-row { flex-direction: column; gap: 4px; }
+}
 
 /* Dense grid dropdowns: quiet hover-box at rest, crisp hairline on hover/focus. */
 .pick {

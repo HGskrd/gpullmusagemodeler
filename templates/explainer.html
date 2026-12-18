@@ -152,6 +152,22 @@
     valid strategy maximizes peak throughput.
   </p>
 
+  <h3>Speculative decoding</h3>
+  <p>
+    Expand the model row with <kbd>▸</kbd> and open <kbd>Compare drafters</kbd>.
+    Each choice shows its extra weights per model copy, evidence and modeled decode
+    throughput relative to Off on the current GPU layout. The download count covers
+    30 days on Hugging Face. It cannot tell you how often people ran the draft.
+    An Off-only row explains what evidence is missing for that checkpoint.
+  </p>
+  <p>
+    <kbd>Use Auto</kbd> tests the selected method at its supported depths and
+    keeps Off if the best gain is below 1%. Choose a fixed draft depth
+    <em>k</em> in the expanded row to test it directly. Published acceptance fits
+    depend on the prompts, sampler and runtime. A prior is an assumption you
+    can replace with your own acceptance measurement.
+  </p>
+
   <h3>Auto strategies</h3>
   <p>
     <kbd>Auto</kbd> replaces the panel's model set with models that fit the configured GPU pools,

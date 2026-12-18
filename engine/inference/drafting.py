@@ -38,6 +38,10 @@ def draft_pass_seconds(
     p = spec.profile
     if p.method == "ngram" or positions <= 0 or batch <= 0:
         return 0.0
+    if prefill and p.shares_target_kv:
+        # Assistant cross-attends to the target cache. Only the last prompt
+        # position starts drafting, with no second prompt cache to populate.
+        positions = 1
     tokens = batch * positions
     weights = spec.weight_reads(m, tokens, prefill=prefill) / tp
     projection_only = prefill and p.draft_tensors is not None
@@ -52,6 +56,7 @@ def draft_pass_seconds(
         linear = 2 * spec.draft_active_params * tokens
         if prefill:
             linear -= 2 * p.draft_output_params * (tokens - batch)
+            linear -= 2 * p.shared_output_params * tokens
 
     prefix = max(context - positions, 0)
     history = prefix if prefill else context
@@ -81,7 +86,15 @@ def draft_pass_seconds(
             )
         else:
             pairs = positions * (min(context, p.draft_window) if p.draft_window else context)
-        attention = 4 * batch * p.draft_layers * p.draft_query_heads * p.draft_head_dim * pairs
+        layer_pairs = p.draft_layers * pairs
+        if p.draft_full_layers:
+            full_pairs = (
+                _causal_attention_pairs(context, 0) - _causal_attention_pairs(prefix, 0)
+                if prefill
+                else positions * context
+            )
+            layer_pairs += p.draft_full_layers * (full_pairs - pairs)
+        attention = 4 * batch * p.draft_query_heads * p.draft_head_dim * layer_pairs
         if recurrent := p.draft_recurrent:
             # Matrix-vector prediction, rank-one update and readout.
             attention += (
@@ -93,6 +106,14 @@ def draft_pass_seconds(
         # The final visible context bounds causal prompt attention from above.
         attention = p.kv_overhead * _decode_attention_work(m, tokens, context, 1)
 
+    if p.sequential_stages > 1:
+        if prefill:
+            # Warm every module once. On decode, step i reads only stage i.
+            weights *= p.sequential_stages
+            linear *= p.sequential_stages
+        else:
+            cache /= p.sequential_stages
+            attention /= p.sequential_stages
     memory = (weights + cache) / (g.effective_bw * eff.bw_eff)
     compute = (linear / draft_flops(g, m, prec, spec) + attention / g.bf16) / (tp * eff.comp_eff)
     return max(memory, compute)

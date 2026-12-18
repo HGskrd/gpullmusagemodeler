@@ -11,13 +11,13 @@
   {% if alert not in notes.items %}{% set notes.items = notes.items + [alert] %}{% endif %}
 {% endfor %}
 {% if info.decode_exceeds_node or info.prefill_exceeds_node %}{% set notes.items = notes.items + ['Tensor parallelism spans nodes; cross-node all-reduce dominates.'] %}{% endif %}
-{% if info.spec and info.spec.unmeasured_prior %}{% set notes.items = notes.items + ['Speculative acceptance is an unmeasured profile prior, not a benchmark for this deployment.'] %}{% endif %}
+{% if info.spec and info.spec.unmeasured_prior %}{% set notes.items = notes.items + ['Speculative acceptance uses an unmeasured prior. Calibrate on this deployment.'] %}{% endif %}
 {% if info.spec and info.spec.speedup > 0 and info.spec.speedup < 1 %}{% set notes.items = notes.items + ['Speculative decoding is modeled slower than baseline at ' ~ info.spec.probe_bs ~ ' users.'] %}{% endif %}
 {% if m.speculative_profiles and not m.available_spec_profiles %}{% set notes.items = notes.items + [m.speculative_profiles[0].method|upper ~ ' speculative decoding is unavailable for this workload. Estimates exclude the companion draft.'] %}{% endif %}
 {% set more_id = "mr-" ~ panel ~ "-" ~ am.uid %}
 {% set layout_phase = 'prefill' if (m.is_embedding_model or m.is_decision_model) else 'both' %}
 <div class="mr-c mr-name" data-fast-card>
-  <button type="button" class="mr-more" data-more="{{ more_id }}" aria-expanded="false" aria-controls="{{ more_id }}" title="All settings and details">▸</button>
+  <button type="button" class="mr-more" data-more="{{ more_id }}" aria-expanded="false" aria-controls="{{ more_id }}" title="All settings and details{% if m.available_spec_profiles %} · Compare drafters{% endif %}">▸</button>
   <span class="dot" style="background:{{ m.color }};"></span>
   <b title="{{ m.name }}">{{ m.name }}</b>
 </div>
@@ -114,19 +114,23 @@
   {% endif %}
 </div>
 <div class="mr-c">
-  {% if is_llm %}
   {% set cur_spec = m.spec_profile(am.spec_method) %}
+  {% if is_llm and (m.available_spec_profiles or cur_spec) %}
+  {% set comparison = draft_comparison(state, am, info) %}
   <label class="pick" title="{{ cur_spec.label if cur_spec else 'Speculative decoding off' }}">
     <span class="lbl">{{ short_spec_label(cur_spec.label, cur_spec.method) if cur_spec else 'off' }}</span><span class="car">▾</span>
     <select name="method" aria-label="Speculative decoding for {{ m.name }}"
             hx-post="/model/spec" hx-target="#main-content" hx-trigger="change" hx-include="this"
-            hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}","spec_k":"{{ am.spec_k }}"}'>
+            hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}","spec_k":"0"}'>
       <option value="off" {{ 'selected' if am.spec_method == 'off' else '' }}>Off</option>
-      {% for sp in m.available_spec_profiles %}
-      <option value="{{ sp.method }}" {{ 'selected' if sp == cur_spec else '' }}>{{ sp.label }}</option>
+      {% if cur_spec and cur_spec not in m.available_spec_profiles %}<option value="{{ cur_spec.method }}" selected>{{ cur_spec.label }} · saved scenario</option>{% endif %}
+      {% for choice in comparison.choices %}
+      {% set sp = choice.profile %}
+      <option value="{{ sp.method }}" {{ 'selected' if sp == cur_spec else '' }}>{{ sp.label }}{% if choice.probe %} · {% if choice.probe.runtime %}k={{ choice.probe.selected_k }} · {{ "%.2f"|format(choice.probe.speedup) }}× vs Off{% if not choice.probe.beneficial %} · Auto keeps Off{% endif %}{% else %}no fit on current layout{% endif %}{% endif %} · {{ choice.basis }}</option>
       {% endfor %}
     </select>
   </label>
+  {% elif is_llm %}<span class="T" title="{{ draft_exclusion(m.key) }}">Off only</span>
   {% elif m.speculative_profiles %}<span class="T" title="{{ m.speculative_profiles[0].label }} is unavailable for this workload">Unavailable</span>
   {% else %}<span class="T">—</span>{% endif %}
 </div>
@@ -153,6 +157,37 @@
 </div>
 <div class="mr-detail" id="{{ more_id }}" hidden>
   {% if notes.items %}<ul class="mr-notes">{% for note in notes.items %}<li>⚠ {{ note }}</li>{% endfor %}</ul>{% endif %}
+  {% if is_llm %}
+  {% if m.available_spec_profiles %}
+  <details class="draft-comparison" data-persist-key="spec-compare-{{ panel }}-{{ am.uid }}">
+    <summary>Compare drafters · {{ comparison.choices|length }} for {{ m.name }}</summary>
+    {% if comparison.deployed %}
+    <p>Modeled decode throughput vs Off at {{ comparison.choices[0].probe.probe_concurrency }} users on this layout. Auto compares supported depths and keeps Off below a {{ comparison.threshold }}% gain.</p>
+    {% else %}<p>Assign a feasible GPU layout to compare modeled throughput.</p>{% endif %}
+    <div class="draft-list">
+      {% for choice in comparison.choices %}
+      {% set sp = choice.profile %}{% set probe = choice.probe %}
+      <div class="draft-row">
+        <div><b>{{ sp.label }}</b> · {{ choice.basis }}
+          {% if probe and probe.runtime %} · k={{ probe.selected_k }} · <b>{{ "%.2f"|format(probe.speedup) }}×</b>{% if not probe.beneficial %} · Auto keeps Off{% endif %}
+          {% elif probe %} · {{ probe.reason }}{% else %} · default k={{ sp.default_k }}{% endif %}
+          <br>{{ "%.2f"|format(choice.weight_gb) }} GB extra weights/copy{% if sp.shares_target_kv %} · shared KV{% endif %}
+          {% if sp.downloads_30d is not none %} · {{ "{:,}".format(sp.downloads_30d) }} downloads{% endif %}
+          · <a href="{{ sp.source }}" target="_blank" rel="noopener noreferrer">{{ choice.source_name }}</a>
+          {% if sp.evidence_url %} · <a href="{{ sp.evidence_url }}" target="_blank" rel="noopener noreferrer">Runtime evidence</a>{% endif %}
+          <div class="T">{{ sp.note }}</div>
+        </div>
+        {% if not probe or probe.runtime %}
+        <button type="button" class="ghost sm" aria-label="Use {{ sp.label }} with Auto depth" hx-post="/model/spec" hx-target="#main-content"
+                hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}","method":"{{ sp.method }}","spec_k":"0"}'>Use Auto</button>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <p>Hugging Face counts cover the previous 30 days as of {{ comparison.date }}. They measure downloads of separate repositories. Bundled heads have no independent count. Published fits can vary with workload and runtime. Priors need calibration.</p>
+  </details>
+  {% else %}<div class="T">Speculative decoding off · {{ draft_exclusion(m.key) }}</div>{% endif %}
+  {% endif %}
   <div class="mr-detail-grid">
     <div class="mr-detail-col">
       <div class="flex" style="gap:4px;"><span class="T" style="min-width:28px;">GPUs</span>
@@ -197,7 +232,7 @@
     <div style="margin-top:4px;">
       <p>Draft: {{ info.spec.proposed_tokens }} proposed tokens in {{ info.spec.draft_passes }} pass{{ 'es' if info.spec.draft_passes != 1 else '' }} per cycle.
         {% if info.spec.bundled %}
-        The draft shares the target output head. Both modes keep the bundled weights resident.
+        Both modes keep the bundled weights resident.
         {% elif info.spec.profile.weights_in_target and m.hybrid_moe %}
         The checkpoint includes the draft weights. Only active MTP loads them. The first pass processes the prompt or verification window, then each remaining pass advances one position.
         {% elif info.spec.draft_gb > 0 %}
@@ -210,14 +245,17 @@
       <p>Verification: {{ info.spec.verify_positions }} target positions per cycle, including {{ info.spec.anchor_positions }} anchor position{{ 's' if info.spec.anchor_positions != 1 else '' }}. {{ info.spec.anchor_note }} Expected accepted draft tokens: {{ '%.2f'|format(info.spec.accepted_tokens) }}; including the target token, {{ '%.2f'|format(info.spec.tau) }} emitted tokens/cycle before short-output adjustment.</p>
       <p>Profile for {{ m.name }}. This is a capacity estimate; selecting a serving runtime does not establish that it supports this drafter.</p>
       <p>{{ info.spec.profile.note }}</p>
+      {% if info.spec.profile.evidence_url %}<a href="{{ info.spec.profile.evidence_url }}" target="_blank" rel="noopener noreferrer">Runtime evidence</a> · {% endif %}
       <a href="{{ info.spec.profile.source }}" target="_blank" rel="noopener noreferrer">Profile source</a>
     </div>
   </details>
   {% if am.spec_k == 0 %}
   <div class="T" style="margin-bottom:3px;">Auto optimizes modeled generated tok/s at {{ info.spec.probe_bs }} concurrent users. {% if info.spec.active %}The effective k can change with workload and hardware.{% else %}It kept speculative decoding off; {% if info.spec.candidate_feasible %}k={{ info.spec.k }} is the best speculative candidate, shown for comparison.{% else %}no candidate is feasible at this operating point. The default profile assumptions are shown for reference.{% endif %}{% endif %}</div>
   {% endif %}
-  {% if info.spec.unmeasured_prior %}
-  <div class="warn">⚠ Acceptance is an unmeasured profile prior, not a benchmark for this exact deployment. Speculative decoding is not free: draft, verification, KV, and scheduler costs are included where modeled.</div>
+  {% if state.spec_acceptance > 0 %}
+  <div class="warn">Using the scenario acceptance override for every drafter and depth.</div>
+  {% elif info.spec.unmeasured_prior %}
+  <div class="warn">⚠ Acceptance is an unmeasured profile prior. Calibrate with your workload and runtime before relying on the estimate.</div>
   {% endif %}
   {% if info.spec.speedup > 0 and info.spec.speedup < 1 %}
   <div class="warn">⚠ Spec decode is modeled slower than baseline at {{ info.spec.probe_bs }} users because draft and verification costs exceed the time saved.</div>

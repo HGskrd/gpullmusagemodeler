@@ -26,11 +26,23 @@ installed version; it is not a live pricing or availability feed.
 
 For speculative decoding, use a model's `spec_methods[].id` as `spec_method`.
 Use `off` to disable speculation and `spec_k: 0` for Auto, which can keep it off.
-An empty `supported_ks` permits manual depths 1 through 32. Qwen 3.8 27B exposes
+An empty `supported_ks` permits manual depths 1 through 32. The catalog also
+provides `default_k`, `published_fit_ks`, `note`, `source`, optional
+`evidence_url`, `reviewed_at` and `downloads_30d`. The latter counts requests
+to a separate Hugging Face repository during the preceding 30 days. It is
+null when an independent count is unavailable. Fitted depths use published
+workload evidence. Other depths use priors. A scenario-wide acceptance
+override replaces both. Auto tests the selected method against Off with a
+minimum modeled 1% gain. It keeps the requested method and `spec_k: 0` in
+the scenario even when it chooses Off for a feasible candidate.
+
+An empty `spec_methods` means no new choice is offered. For local text
+models `spec_unavailable_reason` explains the gap. Qwen 3.8 27B exposes
 `qwen35-4b`, `qwen35-08b` and `llama32-1b` as distinct standalone drafts.
-Legacy `draft_model` imports retain their prior 4B behavior. A model with no
-available methods rejects non-off selections in the API. Scenario imports
-normalize unavailable methods to Off.
+Legacy `draft_model` imports retain their prior 4B behavior. Old text scenarios
+can still replay `ngram`, MiniMax M3 `mtp` and MiMo V2.5 Pro `dflash`.
+Unknown methods are rejected by the calculation API. Scenario import resets
+unknown methods to Off and unsupported manual depths to Auto.
 
 Each visible model has a `source` and `source_status`. `pinned` identifies an
 immutable official release reference; the source note states when it was captured

@@ -267,6 +267,10 @@ def _append_deployments(lines, state):
                     f"Draft, verification, KV and scheduling costs are estimates. "
                     f"Source: {spec['profile'].source}."
                 )
+                profile = spec["profile"]
+                lines.append(f"    {profile.note}")
+                if profile.evidence_url:
+                    lines.append(f"    Runtime evidence: {profile.evidence_url}")
 
 
 def _append_economics(lines, state, p, f, unit, short_unit):

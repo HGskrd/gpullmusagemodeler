@@ -249,7 +249,7 @@ for key, repo, rev, size, total, active, draft_bytes, f32 in (
     mtp = base.speculative_profiles[0]
     note = (
         "Exact target tensor subset retains vision and excludes optional MTP; loader must omit "
-        "drafter until enabled. Text traffic excludes vision; acceptance remains an unmeasured prior."
+        "drafter until enabled. Text traffic excludes vision. Acceptance varies by workload and depth."
     )
     NOVEMBER_MODELS[key] = replace(
         base,
@@ -284,7 +284,7 @@ ml4_note = (
     "other layers reuse selected indices. Single compressed MLA latent is replicated across TP. "
     "Cache bound charges RoPE64 on all producers (54 RoPE/9 NoPE in source) and256 bytes "
     "per BF16 index key; runtime FP8 cache/scales are not assumed. Full artifact includes "
-    "vision and4.20GB inactive DSpark weights; speedup disabled. Vision latency unmodeled."
+    "vision and 4.20 GB of bundled DSpark weights. Vision latency is unmodeled."
 )
 NOVEMBER_MODELS["mistral-large-4"] = Model(
     key="mistral-large-4",
@@ -594,8 +594,8 @@ _ink2s_note = (
     "48-layer multimodal MoE (594.05B total / 17B active; 8 of 384 routed experts, "
     "intermediate 2304, no shared experts). Hybrid 40 SWA-1024 + 8 global layers with "
     "Q48/KV8/head_dim 128, Block AttnRes (6 layers/block), SConv kernel 4, 1M context. "
-    "Checkpoint includes 23-layer ViT vision tower and 5-layer MTP/DSpark tensors; "
-    "speculative speedup and vision latency remain unmodeled. Compute shares are "
+    "Checkpoint includes the 23-layer ViT. Five DSpark layers are stored separately. "
+    "Vision latency remains unmodeled. Compute shares are "
     "conservative operator-role proxies."
 )
 NOVEMBER_MODELS["inkling-2-small"] = Model(
@@ -681,7 +681,7 @@ _ink2m_note = (
     "loop visit maintains its own KV and short-conv state (48 logical KV layers total). "
     "26.39B physical total / 3.4B unique active / 5.4B effective active across 3 passes "
     "(parameter_passes=5.4/3.4). Mixed NVFP4/MXFP8 checkpoint (19.526 GB indexed) includes "
-    "23-layer ViT vision tower and 3-layer DSpark/MTP weights; speculative speedup, short-conv "
+    "the 23-layer ViT. Three DSpark layers are stored separately. Short-conv "
     "state, inter-pass rank-64 gating, and vision latency are unmodeled proxies."
 )
 NOVEMBER_MODELS["inkling-2-mini"] = Model(
@@ -1031,6 +1031,7 @@ NOVEMBER_MODELS["qwen38-27b"] = replace(
             draft_recurrent=DraftRecurrentState(24, 32, 16, 128, 4),
             parallel_draft=False,
             default_k=15,
+            acceptance_measured=True,
             acceptance_alpha=0.8298540648911450,
             kv_overhead=0.0,
             source="https://huggingface.co/nvidia/Qwen3.5-4B-Qwen3.8-27B-Draft/tree/bc5ad93d03d96a9c1ef49748e00ec5130a7080de",
@@ -1055,6 +1056,7 @@ NOVEMBER_MODELS["qwen38-27b"] = replace(
             draft_recurrent=DraftRecurrentState(18, 16, 16, 128, 4),
             parallel_draft=False,
             default_k=15,
+            acceptance_measured=True,
             acceptance_alpha=0.7473120036366827,
             kv_overhead=0.0,
             source="https://huggingface.co/nvidia/Qwen3.5-0.8B-Qwen3.8-27B-Draft/tree/6afca85a17ef55a7b89ec0be38cf62983f68d23b",
@@ -1079,6 +1081,7 @@ NOVEMBER_MODELS["qwen38-27b"] = replace(
             draft_query_heads=32,
             parallel_draft=False,
             default_k=15,
+            acceptance_measured=True,
             acceptance_alpha=0.7087887720283081,
             kv_overhead=0.0,
             source="https://huggingface.co/nvidia/Llama-3.2-1B-Qwen3.8-27B-Draft/tree/a01c05f41e2cdaf1920433647f69021e03aca523",
@@ -1448,8 +1451,8 @@ _ergo_note = (
     "top-8 inter=4096 + shared inter=8192). Experts use non-gated ReLU^2 (2 matrices per "
     "expert, not 3-matrix SwiGLU); routed experts total 1,082.33B params (33.82B active) and "
     "are quantized to MXFP4/MXFP8 while attention, dense layer 0, shared experts, and heads "
-    "remain BF16/F32. 1M context / 128K output. Companion 3.24B BF16 DSpark drafter uses an "
-    "explicit uncalibrated conservative planning prior."
+    "remain BF16/F32. 1M context / 128K output. Companion 3.24B BF16 DSpark drafter has a "
+    "workload-specific eight-token acceptance measurement."
 )
 _ergo_routed_active = 63 * 8 * 2 * 8192 * 4096
 _ergo_routed_share = _ergo_routed_active / 55.0e9
@@ -1493,7 +1496,7 @@ NOVEMBER_MODELS[_ergo_key] = Model(
     architecture_note=_ergo_note,
     speculative_profiles=(
         SpeculativeProfile(
-            label="Amazon Ergo DSpark (3.24B, prior)",
+            label="Amazon Ergo DSpark (3.24B)",
             method="dspark",
             draft_params=3_238_110_721,
             draft_layers=5,
@@ -1505,13 +1508,11 @@ NOVEMBER_MODELS[_ergo_key] = Model(
             note=(
                 "Captured 2026-12-06. Official 5-layer BF16 DSpark draft checkpoint "
                 "(6,476,221,442 B, Q64/KV8/d=128, SWA-32768, block_size=8, rank-256 Markov head). "
-                "No independent acceptance-length table is published; alpha=0.60 at k=7 is an "
-                "explicitly conservative uncalibrated planning prior."
+                "At k=8 the historical vLLM MI355X evaluation reports 4.31 tokens per cycle with block verification and concurrency 64, before the ReduceScatter fix. The seven-token case uses a 0.60 prior."
             ),
             exact_weight_bytes=6_476_221_442,
             active_params=3_238_110_721,
-            supported_ks=(7,),
-            proposed_tokens=7,
+            supported_ks=(7, 8),
             verify_anchor_positions=1,
             draft_compute_precision="bf16",
             draft_query_heads=64,

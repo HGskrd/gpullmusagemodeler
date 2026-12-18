@@ -28,6 +28,13 @@ STANDALONE_DRAFT_LABELS = {
     "qwen35-4b": "Qwen 4B",
     "qwen35-08b": "Qwen 0.8B",
     "llama32-1b": "Llama 1B",
+    "eagle3-nvidia": "E3 NV",
+    "eagle3-v3": "E3 v3",
+    "dspark-stable": "DSpark GQA",
+    "dflash2": "DFlash 2",
+    "mtp-v2": "MTP v2",
+    "lilicorr": "LiLiCorr",
+    "dfly2": "DFly2",
 }
 
 

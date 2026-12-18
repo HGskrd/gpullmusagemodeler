@@ -10,6 +10,7 @@ from .asr_support import (
     INKLING_SMALL_ASR_PROFILE,
 )
 from .catalog import collect_models, index_checkpoints, packaged_checkpoints, validate_catalog
+from .draft_catalog import reviewed_profiles
 from .hardware import GPUS
 from .model_archive import ARCHIVED_MODELS
 from .model_class import MODEL_ARTIFACT_PROFILES, MODEL_QUANTIZATION_PROFILES, Model
@@ -358,6 +359,12 @@ _old_bolt = replace(
     notes="The historical pin could not be retrieved on 2026-12-18. Its recorded footprint matches the current release, but tensor equivalence is unverified.",
 )
 MODEL_ARTIFACT_PROFILES["nemotron35-bolt-e4b", _old_bolt.artifact_id] = _old_bolt
+
+# Attach only to exact targets, after variant creation and the target inventory
+# pass. An ASR alias or derivative must never inherit an instruction drafter.
+for _key, _model in MODELS.items():
+    if (_drafts := reviewed_profiles(_model)) != _model.speculative_profiles:
+        MODELS[_key] = replace(_model, speculative_profiles=_drafts)
 
 # Picker retirement preserves catalog keys and geometry for saved scenarios.
 # Apply after variants are constructed so successors do not inherit hidden=True.

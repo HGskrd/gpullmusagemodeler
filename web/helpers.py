@@ -45,6 +45,7 @@ from data import (
     quality_weights_label,
     required_quality,
 )
+from data.draft_catalog import draft_exclusion
 from domain.configuration import PlannerState
 from domain.demand import (
     TECH_SAVVINESS_LABELS,
@@ -59,6 +60,7 @@ from domain.projects import _normalize_use_case_def, project_scale_config
 from domain.settings import AUTO_MODEL_STRATEGIES, CHART_MODES, VISIBLE_PLOT_MODES
 from engine.inference.overheads import effective_prefill_length
 from engine.inference.parallelism import strategy_label
+from presentation.cards.drafts import draft_comparison
 from presentation.cards.labels import (
     short_artifact_label,
     short_gpu_label,
@@ -286,6 +288,8 @@ def _template_context() -> dict:
         "machine_options": machine_options,
         "short_artifact_label": short_artifact_label,
         "short_spec_label": short_spec_label,
+        "draft_comparison": draft_comparison,
+        "draft_exclusion": draft_exclusion,
         "short_note": short_note,
         "tech_scorecard": tech_scorecard,
         "demand_multiplier": demand_multiplier,

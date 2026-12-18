@@ -203,8 +203,9 @@ def test_routed_draft_residency_and_traffic_are_independent(key):
     assert 0 < s.draft_weight_bytes < s.additional_weight_bytes
     assert s.weight_reads(m, 1) == s.draft_weight_bytes
     assert s.weight_reads(m, 1) < s.weight_reads(m, 8) < s.weight_reads(m, 4096)
-    assert s.weight_reads(m, 4096) == pytest.approx(s.additional_weight_bytes)
-    assert s.weight_reads(m, 8, prefill=True) == s.weight_reads(m, 8)
+    shared = 2 * s.profile.shared_output_params
+    assert s.weight_reads(m, 4096) == pytest.approx(s.additional_weight_bytes + shared)
+    assert s.weight_reads(m, 8, prefill=True) == pytest.approx(s.weight_reads(m, 8) - shared)
 
 
 def test_independent_context_and_recurrent_memory_slope():
@@ -276,3 +277,105 @@ def test_draft_pipeline_uses_whole_layers_and_keeps_prompt_state_for_one_output(
         ).max_slots
 
     assert slots(2) <= slots(1) <= slots(2) + 1
+
+
+def test_published_depths_and_mixed_window_costs_are_specific_to_the_target():
+    m = MODELS["q9"]
+    native = resolve_spec_runtime(m, "mtp", 7, 0, "bf16")
+    draft = resolve_spec_runtime(m, "dflash", 7, 0, "bf16")
+    assert native.passes == 7 and draft.passes == 1
+    assert native.tau == pytest.approx(4.551)
+    assert draft.tau == pytest.approx(4.606)
+    assert native.profile.measured_at(7) and not native.profile.measured_at(1)
+    assert native.additional_weight_bytes == 486_581_248
+    assert native.draft_weight_bytes == 486_581_248 + 2 * 4096 * 248_320
+    assert draft.additional_weight_bytes == 2_583_809_024
+    row = 2 * 8 * 128 * 2
+    for read in (False, True):
+        assert draft_cache_bytes(draft, 8192, 1, 1, 0, read=read) == (5 * 4096 + 8192) * row
+        assert draft_cache_bytes(draft, 8192, 2, 4, 0, read=read) == (2 * 4096 + 8192) * row / 4
+    override = resolve_spec_runtime(m, "dflash", 7, 0.5, "bf16")
+    assert override.tau == pytest.approx(sum(0.5**j for j in range(8)))
+
+
+def test_shared_kv_and_copied_embedding_have_opposite_storage_and_traffic_costs():
+    for key, method in [("g31", "mtp"), ("hy4-flash", "dfly2")]:
+        m = MODELS[key]
+        spec = resolve_spec_runtime(m, method, 0, 0, m.native_precision_key)
+        assert spec.additional_weight_bytes > 0
+        assert draft_cache_bytes(spec, 8192, 1, 1, 1e9) == 0
+        assert draft_cache_bytes(spec, 8192, 1, 1, 1e9, read=True) > 0
+    m = MODELS["l8"]
+    eagle = resolve_spec_runtime(m, "eagle3", 3, 0, "bf16")
+    assert eagle.additional_weight_bytes == 1_900_436_736
+    assert eagle.weight_reads(m, 3) == 1_900_436_736 - (128_256 - 3) * 4096 * 2
+
+
+def test_native_modules_follow_checkpoint_packaging_and_topology():
+    m = MODELS["qwen38-27b"]
+    bundled = resolve_spec_runtime(m, "mtp", 7, 0, "bf16")
+    assert bundled.additional_weight_bytes == 0 < bundled.draft_weight_bytes
+    m = MODELS["mimo-v2.6-flash-rl"]
+    staged = resolve_spec_runtime(m, "mtp", 3, 0, "mxfp4")
+    assert staged.additional_weight_bytes == 0 and staged.passes == 3
+    assert staged.weight_reads(m, 1) == 1_189_400_448 / 3 + 2 * 152_576 * 4096
+    assert resolve_spec_runtime(m, "mtp", 3, 0, "bf16").additional_weight_bytes > 0
+    assert resolve_spec_runtime(m, "dflash", 7, 0, "mxfp4").additional_weight_bytes == 2_936_114_304
+    m = MODELS["deepseek-v4.1-flash"]
+    dspark = resolve_spec_runtime(m, "dspark", 5, 0, "mxfp4")
+    assert dspark.additional_weight_bytes == 0
+    assert dspark.inactive_expert_bytes == 7_219_445_760 * 125 / 128
+    assert dspark.weight_reads(m, 2) - dspark.weight_reads(m, 1) == pytest.approx(
+        dspark.inactive_expert_bytes * 3 / 128 + 2 * 256
+    )
+
+
+def test_draft_comparison_ranks_feasible_options_without_changing_the_assignment():
+    from presentation.cards.drafts import draft_comparison
+    from presentation.model_cards import get_model_info
+
+    am = ModelAssignment(2, "q9", 1, 1, 1, 1, "bf16", spec_method="dflash", spec_k=7)
+    state = PlannerState(gpus=[GpuPool(1, "H100", 1)], models=[am])
+    for alpha in (0, 0.12):
+        state.spec_acceptance = alpha
+        before = serialize_scenario(state, None)
+        choices = draft_comparison(state, am, get_model_info(state, am))["choices"]
+        assert serialize_scenario(state, None) == before
+        assert [c["profile"].method for c in choices] == ["mtp", "dflash"]
+        assert choices[0]["probe"].speedup > choices[1]["probe"].speedup
+        assert all(c["probe"].beneficial == (alpha == 0) for c in choices)
+        assert all(c["basis"] == ("override" if alpha else "published fit") for c in choices)
+
+
+def test_catalog_exposes_only_reviewed_target_choices_and_keeps_saved_lookup_removable():
+    import re
+
+    from data.draft_catalog import DRAFT_REVIEW_DATE
+
+    client = create_test_app(REQUEST_RATE_LIMIT=100_000).test_client()
+    catalog = {m["key"]: m for m in client.get("/api/v1/catalog").get_json()["models"]}
+    for m in catalog.values():
+        for p in m["spec_methods"]:
+            assert m["kind"] == "llm" and p["id"] != "ngram"
+            assert p["reviewed_at"] == DRAFT_REVIEW_DATE
+            assert p["source"].startswith("https://")
+            if p["downloads_30d"] is not None:
+                assert p["downloads_30d"] >= 0
+                assert re.search(r"/(tree|blob)/[a-f0-9]{40}", p["source"])
+    q9 = {p["id"]: p for p in catalog["q9"]["spec_methods"]}
+    assert q9["mtp"]["downloads_30d"] is None
+    assert q9["dflash"]["downloads_30d"] == 47_434
+    assert q9["mtp"]["published_fit_ks"] == q9["dflash"]["published_fit_ks"] == [3, 7, 15]
+    assert {p["id"] for p in catalog["minimax3"]["spec_methods"]} == {"eagle3", "dspark"}
+    assert not catalog["granite42-3b"]["spec_methods"]
+    assert "Granite" in catalog["granite42-3b"]["spec_unavailable_reason"]
+    am = ModelAssignment(2, "granite42-3b", 1, 1, 1, 1, "bf16", spec_method="ngram", spec_k=4)
+    payload = serialize_scenario(PlannerState(gpus=[GpuPool(1, "H100", 1)], models=[am]), None)
+    result = client.post("/scenario/import", data={"json": json.dumps(payload)})
+    assert 'value="ngram" selected' in result.text and "saved scenario" in result.text
+    row = client.get("/scenario/export").get_json()["panel_a"]["models"][0]
+    assert (row["spec_method"], row["spec_k"]) == ("ngram", 4)
+    result = client.post(
+        "/model/spec", data={"panel": "A", "uid": row["uid"], "method": "off", "spec_k": 0}
+    )
+    assert 'value="ngram"' not in result.text and "Off only" in result.text

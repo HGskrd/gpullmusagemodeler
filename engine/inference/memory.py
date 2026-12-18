@@ -75,6 +75,8 @@ def draft_cache_bytes(
     replicate when tensor parallelism exceeds the draft's available KV shards.
     """
     p = spec.profile
+    if p.shares_target_kv and not read:
+        return 0.0
     heads = getattr(p, "draft_kv_heads", 0)
     if not heads:
         return target_bytes * p.kv_overhead
@@ -92,7 +94,12 @@ def draft_cache_bytes(
     # A standalone draft can have fewer heads than the target. For layouts
     # lacking an exact head split, budget only complete aligned shards.
     shards = math.gcd(heads, tp)
-    return math.ceil(p.draft_layers / pp) * (kv / shards + index) + draft_state_bytes(spec, pp, tp)
+    layers = math.ceil(p.draft_layers / pp)
+    # Budget the stage carrying the most full-context layers. Draft blocks
+    # with a final global layer must retain its history past the SWA limit.
+    full = min(layers, p.draft_full_layers)
+    extra = full * max(seq - length, 0) * row / shards
+    return layers * (kv / shards + index) + extra + draft_state_bytes(spec, pp, tp)
 
 
 def draft_flops(g: GPU, m: Model, prec: str, spec: SpecRuntime) -> float:

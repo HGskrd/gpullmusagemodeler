@@ -82,40 +82,20 @@ def _speculation_details(state, am, model, gpu, spec_runtime, decode_max_slots):
                 state.decode_efficiency,
                 spec_runtime,
             )
-        note = str(getattr(spec_runtime.profile, "note", "") or "").lower()
-        prior_is_unmeasured = any(
-            marker in note
-            for marker in (
-                "unmeasured",
-                "not a measured",
-                "no acceptance benchmark",
-                "no per-size acceptance",
-                "assumption",
-                "family proxy",
-                "family prior",
-                "planning prior",
-            )
-        )
         if state.spec_acceptance > 0:
             alpha_source = "user override"
-            unmeasured_prior = True
+            unmeasured_prior = False
         elif dict(getattr(spec_runtime.profile, "prefix_survival_by_k", ())).get(
             spec_runtime.proposed_tokens
         ):
             alpha_source = "measured prefix survival"
             unmeasured_prior = False
-        elif prior_is_unmeasured:
-            alpha_source = "unmeasured profile prior"
-            unmeasured_prior = True
-        elif spec_runtime.k in dict(getattr(spec_runtime.profile, "acceptance_alpha_by_k", ())):
-            alpha_source = f"measured per-k calibration (k={spec_runtime.k})"
-            unmeasured_prior = False
-        elif spec_runtime.k != spec_runtime.profile.default_k:
-            alpha_source = f"calibration extrapolated from k={spec_runtime.profile.default_k}"
+        elif spec_runtime.profile.measured_at(spec_runtime.k):
+            alpha_source = "published workload fit"
             unmeasured_prior = False
         else:
-            alpha_source = "measured profile calibration"
-            unmeasured_prior = False
+            alpha_source = "unmeasured profile prior"
+            unmeasured_prior = True
         spec_info = {
             "profile": spec_runtime.profile,
             "k": spec_runtime.k,
@@ -130,7 +110,9 @@ def _speculation_details(state, am, model, gpu, spec_runtime, decode_max_slots):
             "routed": spec_runtime.inactive_expert_bytes > 0,
             "anchor_note": spec_runtime.anchor_note,
             "prefill_note": (
-                "Prompt work covers target feature and KV projections."
+                "The draft reads the target KV cache and allocates no second cache."
+                if spec_runtime.profile.shares_target_kv
+                else "Prompt work covers target feature and KV projections."
                 if spec_runtime.profile.draft_tensors
                 else "Prompt work assumes a full draft forward on uncached positions."
             ),
