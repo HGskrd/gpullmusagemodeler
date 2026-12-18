@@ -185,10 +185,15 @@ def _append_deployments(lines, state):
                     else f"no feasible candidate at {spec['probe_bs']} users"
                 )
                 residency = "allocated" if spec["active"] else "candidate only; not allocated"
+                draft_weights = (
+                    f"{spec['draft_gb']:.2f} GB read per draft pass (weights included)"
+                    if getattr(spec["profile"], "weights_in_target", False)
+                    else f"{spec['draft_gb']:.2f} GB draft weights/copy ({residency})"
+                )
                 lines.append(
                     f"  - Spec decoding: {spec['profile'].label}, {auto_label}, "
                     f"alpha {spec['alpha']:.2f} ({spec['alpha_source']}), tau ~{spec['tau']:.2f} tok/cycle, "
-                    f"{spec['draft_gb']:.2f} GB draft weights/copy ({residency}), {performance}; "
+                    f"{draft_weights}, {performance}; "
                     f"lossless verification; "
                     f"draft/verification/KV/scheduler costs are modeled and speedup erodes as batch turns compute-bound. "
                     f"Source: {spec['profile'].source}."

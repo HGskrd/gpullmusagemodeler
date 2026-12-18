@@ -52,7 +52,7 @@ def peak_stage_weight_bytes(m: Model, prec: str, pp: int) -> float:
 
 
 def draft_cache_bytes(
-    spec: SpecRuntime, seq: float, pp: int, tp: int, target_bytes: float
+    spec: SpecRuntime, seq: float, pp: int, tp: int, target_bytes: float, *, read: bool = False
 ) -> float:
     """Per-GPU draft cache; explicit geometry is independent of target cache format.
 
@@ -64,16 +64,13 @@ def draft_cache_bytes(
     if not heads:
         return target_bytes * p.kv_overhead
     window = getattr(p, "draft_window", 0)
-    length = min(seq, window) if window else seq
-    return (
-        2
-        * math.ceil(p.draft_layers / pp)
-        * heads
-        * p.draft_head_dim
-        * p.draft_kv_bytes
-        * max(length, 0)
-        / kv_shards_for_heads(heads, tp)
-    )
+    length = max(min(seq, window) if window else seq, 0)
+    top_k = p.draft_sparse_top_k
+    kv_length = min(length, top_k) if read and top_k else length
+    kv = 2 * heads * p.draft_head_dim * p.draft_kv_bytes * kv_length
+    # Each rank scans all index keys, even when the main cache is sharded.
+    index = p.draft_index_bytes_per_token * length
+    return math.ceil(p.draft_layers / pp) * (kv / kv_shards_for_heads(heads, tp) + index)
 
 
 def draft_flops(g: GPU, m: Model, prec: str, spec: SpecRuntime) -> float:
@@ -87,7 +84,7 @@ def resident_weights_per_gpu(
     """Target and any active drafter on the busiest stage, per tensor rank."""
     resident = peak_stage_weight_bytes(m, prec, pp)
     if spec is not None:
-        resident += spec.draft_weight_bytes * _pp_peak_fraction(m, pp)
+        resident += spec.additional_weight_bytes * _pp_peak_fraction(m, pp)
     return resident / tp
 
 

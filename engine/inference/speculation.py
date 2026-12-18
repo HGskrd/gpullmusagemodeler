@@ -29,6 +29,11 @@ class SpecRuntime:
     proposed_tokens: int = 0
     prefix_survival: tuple[float, ...] = ()
 
+    @property
+    def additional_weight_bytes(self) -> float:
+        """Only separate drafters require another allocation for their weights."""
+        return 0.0 if getattr(self.profile, "weights_in_target", False) else self.draft_weight_bytes
+
 
 @dataclass(frozen=True)
 class SpecOptimization:
@@ -136,9 +141,19 @@ def resolve_spec_runtime(
     exact_by_precision = dict(getattr(profile, "exact_weight_bytes_by_precision", ()))
     exact_weight_bytes = exact_by_precision.get(normalize_precision(prec), 0.0)
     legacy_exact_weight_bytes = getattr(profile, "exact_weight_bytes", 0.0)
-    draft_weight_bytes = (
-        exact_weight_bytes or legacy_exact_weight_bytes or profile.draft_params * avg_bpp
-    )
+    active_params = getattr(profile, "active_params", 0.0) or profile.draft_params
+    if getattr(profile, "weights_in_target", False):
+        # A converted target also converts its bundled drafter. Read the
+        # active path (including any shared head), not all resident experts.
+        draft_weight_bytes = (
+            active_params * 2.0
+            if m.execution_backend == "expanded"
+            else exact_weight_bytes or active_params * avg_bpp
+        )
+    else:
+        draft_weight_bytes = (
+            exact_weight_bytes or legacy_exact_weight_bytes or profile.draft_params * avg_bpp
+        )
     return SpecRuntime(
         profile=profile,
         k=k,
@@ -148,5 +163,5 @@ def resolve_spec_runtime(
         prefix_survival=survival,
         passes=passes,
         draft_weight_bytes=draft_weight_bytes,
-        draft_active_params=getattr(profile, "active_params", 0.0) or profile.draft_params,
+        draft_active_params=active_params,
     )

@@ -139,6 +139,7 @@ def _decode_step_time(
                 pp,
                 tp,
                 (base_token_kv_read_bytes + recurrent_state_bytes) / mb,
+                read=True,
             )
             * draft_positions
         ) / (g.effective_bw * eff.bw_eff)

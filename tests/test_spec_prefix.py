@@ -61,6 +61,78 @@ def test_dspine_checkpoint_cache_and_acceptance():
     assert draft_cache_bytes(runtime, 8192, 1, 16, 0) == 167_772_160 / 8
 
 
+@pytest.mark.parametrize(
+    "key,reads",
+    [("mistral-5-nano", 1_732_102_144), ("mistral-5-flash", 3_601_978_880)],
+)
+def test_mistral5_mtp_shares_weights_but_reads_active_experts_and_logits(key, reads):
+    from calc import draft_cache_bytes
+    from engine.inference.memory import resident_weights_per_gpu
+
+    model = MODELS[key]
+    spec = resolve_spec_runtime(model, "mtp", 0, 0, "mxfp4")
+    assert spec is not None
+    assert spec.profile.supported_ks == (3,)
+    assert (spec.k, spec.passes, spec.profile.verify_anchor_positions) == (3, 3, 1)
+    assert spec.tau == pytest.approx(2.3, abs=0.01)
+    assert spec.draft_weight_bytes == reads
+    assert spec.additional_weight_bytes == 0
+    assert (
+        resident_weights_per_gpu(model, 2, 1, "mxfp4", spec) == model.gpu_weight_bytes("mxfp4") / 2
+    )
+    expanded = resolve_spec_runtime(
+        replace(model, execution_backend="expanded"), "mtp", 3, 0, "mxfp4"
+    )
+    assert expanded.draft_weight_bytes == spec.draft_active_params * 2
+    # One replicated BF16 KV head and an FP8 index. Only KV reads are capped.
+    for length in (128, 8192):
+        assert draft_cache_bytes(spec, length, 1, 2, 0) == length * (1024 + 128)
+        assert draft_cache_bytes(spec, length, 1, 2, 0, read=True) == (
+            min(2048, length) * 1024 + length * 128
+        )
+
+
+def test_mistral5_nano_spark_auto_and_manual_mtp():
+    from domain.hardware import add_gpu
+    from engine.placement.resolution import resolve_deployment
+    from planner_service import add_model, set_model_spec
+    from presentation.model_cards import get_model_info
+    from presentation.reports import format_projection_report
+    from presentation.series.generation import chart_user_pareto
+    from state import PlannerState
+
+    state = PlannerState()
+    add_gpu(state, "DGX_SPARK", 1)
+    add_model(state, "mistral-5-nano")
+    am = state.models[0]
+
+    def point():
+        return chart_user_pareto(state, [1], deployment=resolve_deployment(state))[0]["data"][0]
+
+    baseline = point()
+    assert baseline["spec_method"] == "off"
+    assert baseline["lat"] == pytest.approx(53.63, abs=0.01)
+    for k in (0, 3):
+        set_model_spec(state, am.uid, "mtp", k)
+        draft = point()
+        assert (draft["spec_method"], draft["spec_k"], draft["spec_auto"]) == ("mtp", 3, k == 0)
+        assert draft["lat"] == pytest.approx(38.31, abs=0.01)
+        info = get_model_info(state, am)
+        assert info["spec"]["unmeasured_prior"]
+        assert info["decode_mem"].weights == 61_855_986_110
+        assert "1.73 GB read per draft pass (weights included)" in format_projection_report(
+            state, None
+        )
+
+    # A workload with low acceptance can lose the entire speedup.
+    state.spec_acceptance = 0.1
+    assert point()["lat"] > baseline["lat"]
+    set_model_spec(state, am.uid, "mtp", 0)
+    assert point()["lat"] == baseline["lat"]
+    set_model_spec(state, am.uid, "off", 0)
+    assert point() == baseline
+
+
 def test_auto_off_card_memory_and_scorecard_match_baseline():
     from calc import spec_optimization_for
     from presentation.model_cards import get_model_info, tech_scorecard

@@ -127,7 +127,7 @@ SPEC_METHODS: tuple[str, ...] = (
 class SpeculativeProfile:
     label: str
     method: str  # one of SPEC_METHODS
-    draft_params: float  # drafter weight footprint read per draft pass; 0 for ngram
+    draft_params: float  # parameters in the drafter, excluding shared target tensors
     draft_layers: int  # draft KV layers; 0 for ngram
     parallel_draft: bool  # True: whole block in one pass (DFlash); False: k autoregressive passes
     default_k: int  # default number of speculative tokens per cycle
@@ -140,8 +140,8 @@ class SpeculativeProfile:
     # Attached draft checkpoints keep their own storage precision. Native MTP
     # modules may leave this at zero to inherit the target checkpoint format.
     exact_weight_bytes: float = 0.0
-    # MoE draft modules have many resident expert parameters but activate only
-    # a subset per token. Zero means the resident count is also the active count.
+    # Active draft work includes shared projections and only the selected experts.
+    # Zero means the resident count is also the active count.
     active_params: float = 0.0
     # Empty preserves the generic 1..32 planner range. Non-empty profiles encode
     # the only depths that are supported or calibrated well enough for Auto mode.
@@ -149,8 +149,8 @@ class SpeculativeProfile:
     # Optional per-depth alpha fits prevent extrapolating one measured accept
     # length across structurally different draft depths.
     acceptance_alpha_by_k: tuple[tuple[int, float], ...] = ()
-    # Exact resident bytes by target precision for mixed-format native draft
-    # modules. This avoids scaling a measured FP8 artifact with average model BPP.
+    # Bytes read per pass by target precision. For separate draft checkpoints
+    # this is also the resident size. Bundled heads can share target weights.
     exact_weight_bytes_by_precision: tuple[tuple[str, float], ...] = ()
     # Optional measured prefix survival, indexed by proposed candidate count.
     # Each curve excludes the anchor and includes P(first j candidates survive).
@@ -165,6 +165,10 @@ class SpeculativeProfile:
     draft_head_dim: int = 0
     draft_kv_bytes: float = 2.0
     draft_window: int = 0
+    weights_in_target: bool = False
+    # Sparse attention keeps the full history and reads the index plus top-k KV.
+    draft_sparse_top_k: int = 0
+    draft_index_bytes_per_token: int = 0
 
 
 def _mtp_profile(

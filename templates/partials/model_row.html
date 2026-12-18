@@ -176,12 +176,24 @@
   </div>
   {% if info.spec %}
   <div class="T" style="margin-bottom:3px;" title="{{ info.spec.profile.note }} Source: {{ info.spec.profile.source }}.">
-    {{ info.spec.profile.label }} · {% if am.spec_k == 0 %}Auto {{ 'chose' if info.spec.active else ('tested' if info.spec.candidate_feasible else 'cannot fit; profile') }} {% endif %}k={{ info.spec.k }} · α={{ "%.0f"|format(info.spec.alpha * 100) }}% ({{ info.spec.alpha_source }}) · τ≈{{ "%.2f"|format(info.spec.tau) }} tok/cycle{% if info.spec.draft_gb > 0 %} · {{ "%.2f"|format(info.spec.draft_gb) }} GB draft weights/copy{{ " (candidate only; not allocated)" if not info.spec.active else "" }}{% endif %}{% if info.spec.speedup > 0 %} · {{ "%.2f"|format(info.spec.speedup) }}× decode @{{ info.spec.probe_bs }} users{% endif %}
+    {{ info.spec.profile.label }} · {% if am.spec_k == 0 %}Auto {{ 'chose' if info.spec.active else ('tested' if info.spec.candidate_feasible else 'cannot fit; profile') }} {% endif %}k={{ info.spec.k }} · α={{ "%.0f"|format(info.spec.alpha * 100) }}% ({{ info.spec.alpha_source }}) · τ≈{{ "%.2f"|format(info.spec.tau) }} tok/cycle
+    {% if info.spec.profile.weights_in_target %}
+    · {{ "%.2f"|format(info.spec.draft_gb) }} GB read per draft pass (weights included)
+    {% elif info.spec.draft_gb > 0 %}
+    · {{ "%.2f"|format(info.spec.draft_gb) }} GB draft weights/copy{{ " (candidate only; not allocated)" if not info.spec.active else "" }}
+    {% endif %}
+    {% if info.spec.speedup > 0 %}· {{ "%.2f"|format(info.spec.speedup) }}× decode @{{ info.spec.probe_bs }} users{% endif %}
   </div>
   <details class="T" style="margin-bottom:6px;" data-persist-key="spec-assumptions-{{ panel }}-{{ am.uid }}">
     <summary>Speculative decoding assumptions · {{ 'active' if info.spec.active else 'off; candidate estimate' }}</summary>
     <div style="margin-top:4px;">
-      <p>Draft: {{ info.spec.proposed_tokens }} proposed tokens in {{ info.spec.draft_passes }} pass{{ 'es' if info.spec.draft_passes != 1 else '' }} per cycle. Draft weight reads, compute, and cache consume resources; weights above are per model copy, before placement across GPUs.</p>
+      <p>Draft: {{ info.spec.proposed_tokens }} proposed tokens in {{ info.spec.draft_passes }} pass{{ 'es' if info.spec.draft_passes != 1 else '' }} per cycle.
+        {% if info.spec.profile.weights_in_target %}
+        The checkpoint already includes the draft weights. Drafting adds weight reads, compute and a separate cache.
+        {% else %}
+        Draft weight reads, compute, and cache consume resources; weights above are per model copy, before placement across GPUs.
+        {% endif %}
+      </p>
       <p>Verification: {{ info.spec.verify_positions }} target positions per cycle, including {{ info.spec.anchor_positions }} anchor position{{ 's' if info.spec.anchor_positions != 1 else '' }}. Expected accepted draft tokens: {{ '%.2f'|format(info.spec.accepted_tokens) }}; including the target token, {{ '%.2f'|format(info.spec.tau) }} emitted tokens/cycle before short-output adjustment.</p>
       <p>Profile for {{ m.name }}. This is a capacity estimate; selecting a serving runtime does not establish that it supports this drafter.</p>
       <p>{{ info.spec.profile.note }}</p>

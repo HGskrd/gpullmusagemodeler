@@ -503,10 +503,21 @@ def test_mistral5_mixed_checkpoint_and_hybrid_state(
     assert source.config_url.endswith(f"/{profile.source_revision}/params.json")
     assert profile.captured_at == "2026-12-17"
     assert _storage_bytes(profile.storage_format_counts) == model.weight_bytes("mxfp4") == size
-    assert model.compute_shares("mxfp4")["mxfp4"] == pytest.approx(routed / active)
-    assert model.active_weight_bytes("mxfp4") == pytest.approx(
-        routed * 17 / 32 + (active - routed) * 2
-    )
+    # Counts from the pinned headers exclude the input table, vision, and
+    # draft tensors. The untied output head stays in the unscaled text path.
+    nano = key == "mistral-5-nano"
+    unscaled_bytes = 5_919_416_766 if nano else 29_767_922_774
+    scaled = 1_233_125_376 if nano else 0
+    draft_scaled = 72_351_744 if nano else 0
+    reads = unscaled_bytes + scaled * 33 / 32 + routed * 17 / 32
+    shares = model.compute_shares("mxfp4")
+    assert shares["mxfp4"] == pytest.approx(routed / model.active_weight_params)
+    assert shares.get("fp8", 0) == pytest.approx(scaled / model.active_weight_params)
+    assert model.conditional_memory_lookup_bytes_per_token == hidden * 2
+    for phase in ("prefill", "decode"):
+        assert model.active_weight_bytes("mxfp4", phase) == pytest.approx(reads)
+    # A packed group replaces 64 bytes of BF16 + 4 bytes of scales with 33 bytes.
+    assert model.gpu_weight_bytes("mxfp4") == size - (scaled + draft_scaled) / 32 * 35
 
     # FP8 MQA and index keys are replicated. A decode reads only the selected
     # KV positions but scans every index key, even past the 2,048-token cap.

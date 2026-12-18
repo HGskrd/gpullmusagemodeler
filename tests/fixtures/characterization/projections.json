@@ -155,10 +155,12 @@
               "draft_compute_precision": "bf16",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 128,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 8,
               "draft_layers": 5,
               "draft_params": 2025912064,
+              "draft_sparse_top_k": 0,
               "draft_window": 8192,
               "exact_weight_bytes": 4051824128,
               "exact_weight_bytes_by_precision": [],
@@ -173,7 +175,8 @@
               "supported_ks": [
                 15
               ],
-              "verify_anchor_positions": 1
+              "verify_anchor_positions": 1,
+              "weights_in_target": false
             },
             {
               "__type__": "SpeculativeProfile",
@@ -184,10 +187,12 @@
               "draft_compute_precision": "bf16",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 256,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 4,
               "draft_layers": 32,
               "draft_params": 4205751296,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 8411502592,
               "exact_weight_bytes_by_precision": [],
@@ -202,7 +207,8 @@
               "supported_ks": [
                 15
               ],
-              "verify_anchor_positions": 1
+              "verify_anchor_positions": 1,
+              "weights_in_target": false
             },
             {
               "__type__": "SpeculativeProfile",
@@ -213,10 +219,12 @@
               "draft_compute_precision": "bf16",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 256,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 2,
               "draft_layers": 24,
               "draft_params": 752393024,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 1504786048,
               "exact_weight_bytes_by_precision": [],
@@ -231,7 +239,8 @@
               "supported_ks": [
                 15
               ],
-              "verify_anchor_positions": 1
+              "verify_anchor_positions": 1,
+              "weights_in_target": false
             },
             {
               "__type__": "SpeculativeProfile",
@@ -242,10 +251,12 @@
               "draft_compute_precision": "bf16",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 64,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 8,
               "draft_layers": 16,
               "draft_params": 1481705472,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 2963410944,
               "exact_weight_bytes_by_precision": [],
@@ -260,7 +271,8 @@
               "supported_ks": [
                 15
               ],
-              "verify_anchor_positions": 1
+              "verify_anchor_positions": 1,
+              "weights_in_target": false
             }
           ],
           "token_efficiency": 0.1,
@@ -806,10 +818,12 @@
               "draft_compute_precision": "",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 0,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 0,
               "draft_layers": 4,
               "draft_params": 400000000.0,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 0.0,
               "exact_weight_bytes_by_precision": [],
@@ -824,7 +838,8 @@
               "supported_ks": [
                 1
               ],
-              "verify_anchor_positions": 0
+              "verify_anchor_positions": 0,
+              "weights_in_target": false
             },
             {
               "__type__": "SpeculativeProfile",
@@ -835,10 +850,12 @@
               "draft_compute_precision": "",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 0,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 0,
               "draft_layers": 1,
               "draft_params": 900000000.0,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 1800000000.0,
               "exact_weight_bytes_by_precision": [],
@@ -851,7 +868,8 @@
               "proposed_tokens": 0,
               "source": "https://huggingface.co/RedHatAI/gemma-4-26B-A4B-it-speculator.eagle3",
               "supported_ks": [],
-              "verify_anchor_positions": 0
+              "verify_anchor_positions": 0,
+              "weights_in_target": false
             }
           ],
           "token_efficiency": 0.714285714286,
@@ -986,10 +1004,12 @@
               "draft_compute_precision": "",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 0,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 0,
               "draft_layers": 1,
               "draft_params": 550000000.0,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 0.0,
               "exact_weight_bytes_by_precision": [],
@@ -1002,7 +1022,8 @@
               "proposed_tokens": 0,
               "source": "https://www.lmsys.org/blog/2026-06-15-next-generation-speculative-decoding-dflash-v2/",
               "supported_ks": [],
-              "verify_anchor_positions": 0
+              "verify_anchor_positions": 0,
+              "weights_in_target": false
             }
           ],
           "token_efficiency": 0.1,
@@ -3367,10 +3388,12 @@
               "draft_compute_precision": "",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 0,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 0,
               "draft_layers": 1,
               "draft_params": 20452864.0,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 40905728,
               "exact_weight_bytes_by_precision": [],
@@ -3385,7 +3408,8 @@
               "supported_ks": [
                 1
               ],
-              "verify_anchor_positions": 0
+              "verify_anchor_positions": 0,
+              "weights_in_target": false
             }
           ],
           "token_efficiency": 0.0434782608696,
@@ -3521,10 +3545,12 @@
               "draft_compute_precision": "bf16",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 128,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 8,
               "draft_layers": 5,
               "draft_params": 2025912064,
+              "draft_sparse_top_k": 0,
               "draft_window": 8192,
               "exact_weight_bytes": 4051824128,
               "exact_weight_bytes_by_precision": [],
@@ -3539,7 +3565,8 @@
               "supported_ks": [
                 15
               ],
-              "verify_anchor_positions": 1
+              "verify_anchor_positions": 1,
+              "weights_in_target": false
             },
             {
               "__type__": "SpeculativeProfile",
@@ -3550,10 +3577,12 @@
               "draft_compute_precision": "bf16",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 256,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 4,
               "draft_layers": 32,
               "draft_params": 4205751296,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 8411502592,
               "exact_weight_bytes_by_precision": [],
@@ -3568,7 +3597,8 @@
               "supported_ks": [
                 15
               ],
-              "verify_anchor_positions": 1
+              "verify_anchor_positions": 1,
+              "weights_in_target": false
             },
             {
               "__type__": "SpeculativeProfile",
@@ -3579,10 +3609,12 @@
               "draft_compute_precision": "bf16",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 256,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 2,
               "draft_layers": 24,
               "draft_params": 752393024,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 1504786048,
               "exact_weight_bytes_by_precision": [],
@@ -3597,7 +3629,8 @@
               "supported_ks": [
                 15
               ],
-              "verify_anchor_positions": 1
+              "verify_anchor_positions": 1,
+              "weights_in_target": false
             },
             {
               "__type__": "SpeculativeProfile",
@@ -3608,10 +3641,12 @@
               "draft_compute_precision": "bf16",
               "draft_extra_seconds": 0.0,
               "draft_head_dim": 64,
+              "draft_index_bytes_per_token": 0,
               "draft_kv_bytes": 2.0,
               "draft_kv_heads": 8,
               "draft_layers": 16,
               "draft_params": 1481705472,
+              "draft_sparse_top_k": 0,
               "draft_window": 0,
               "exact_weight_bytes": 2963410944,
               "exact_weight_bytes_by_precision": [],
@@ -3626,7 +3661,8 @@
               "supported_ks": [
                 15
               ],
-              "verify_anchor_positions": 1
+              "verify_anchor_positions": 1,
+              "weights_in_target": false
             }
           ],
           "token_efficiency": 0.1,

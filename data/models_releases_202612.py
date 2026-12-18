@@ -7,6 +7,7 @@ from .model_class import (
     EmbeddingProfile,
     Model,
     RealtimeProfile,
+    SpeculativeProfile,
     _artifact_profile,
 )
 from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES, ModelArchitectureSource
@@ -54,6 +55,12 @@ def _register(
     ARTIFACTS[(model.key, profile.artifact_id)] = profile
 
 
+_MISTRAL5_RUNTIME = (
+    "https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/"
+    "16916ca8d880553d3fa46e40715654c1b6d2f2c3"
+)
+
+
 def _register_mistral5(
     variant: str,
     repo: str,
@@ -72,19 +79,80 @@ def _register_mistral5(
     intermediate: int,
     size: int,
     counts: dict[str, int],
+    text_bf16: int,
+    text_scales: int,
+    mtp_bf16: int,
+    mtp_scales: int,
 ) -> None:
     captured = "2026-12-17"
     key = f"mistral-5-{variant.lower()}"
-    # The hybrid pattern counts attention and FFN sublayers separately.
-    # Each 'E' has two squared-ReLU projections per routed expert.
-    routed = moe * 10 * 2 * latent * intermediate
-    share = routed / active
-    active_bytes = routed * MXFP4_WEIGHT_BPP + (active - routed) * 2
+    # Header counts are split by tensor name. Text includes the untied output
+    # head and excludes tok_embeddings, vision and mtp_* tensors. Each MoE
+    # block also has 512 FP32 router biases and two matrices per routed expert.
+    expert = 2 * latent * intermediate
+    routed = moe * 10 * expert
+    text_params = text_bf16 + moe * 512 + routed
+    shares = {"mxfp4": routed / text_params}
+    if text_scales:
+        shares["fp8"] = text_scales * 32 / text_params
+    shares["bf16"] = 1 - sum(shares.values())
+
+    # Reference loader replaces each scaled group of 32 BF16 weights + one
+    # FP32 qscale_weight with 32 MXFP8 values + one E8M0 scale. GDP and other
+    # unpaired tensors stay BF16. Flash has no such pairs.
+    saved_per_group = (32 * 2 + 4) - (32 + 1)
+    resident = size - (text_scales + mtp_scales) * saved_per_group
+
+    def pass_bytes(bf16: int, scales: int, blocks: int) -> float:
+        linears = (bf16 - scales * 32) * 2 + scales * 33
+        return linears + blocks * (512 * 4 + 10 * expert * MXFP4_WEIGHT_BPP)
+
+    active_bytes = pass_bytes(text_bf16, text_scales, moe)
+    # One shared MTP block per serial pass. It reuses the target's embedding
+    # and output weights, reading one input row and the entire logits matrix.
+    shared = hidden * (1 + 262_144)
+    draft_reads = pass_bytes(mtp_bf16, mtp_scales, 1) + shared * 2
+    draft = SpeculativeProfile(
+        label="Native MTP",
+        method="mtp",
+        draft_params=mtp_bf16 + 512 + 512 * expert,
+        active_params=mtp_bf16 + 512 + 10 * expert + shared,
+        weights_in_target=True,
+        exact_weight_bytes_by_precision=(("mxfp4", draft_reads),),
+        draft_compute_precision="bf16",
+        draft_layers=1,
+        draft_kv_heads=1,
+        draft_head_dim=256,
+        draft_kv_bytes=2,
+        draft_sparse_top_k=2048,
+        draft_index_bytes_per_token=128,
+        kv_overhead=0,
+        parallel_draft=False,
+        default_k=3,
+        supported_ks=(3,),
+        verify_anchor_positions=1,
+        acceptance_alpha=0.637,
+        source=_MISTRAL5_RUNTIME,
+        note=(
+            "One bundled MoE block runs three times with the shared BF16 output head. "
+            "Draft compute uses a BF16 proxy. Each pass reads up to 2,048 BF16 KV pairs "
+            "and all FP8 index keys. Acceptance is a planning assumption for both models "
+            "based on an early Nano GB10 result of about 2.3 tokens per cycle including "
+            "the target token (https://github.com/benjaminpetit/nemochonk-gb10, "
+            "checked 2026-12-18). Flash uses the same unmeasured family proxy."
+        ),
+    )
+    runtime_note = (
+        "The reference loader converts scaled BF16 matrices to MXFP8. "
+        if text_scales
+        else "The reference loader retains the BF16 trunk. "
+    )
     note = (
         f"NemoChonk preview. {gdp} GDP, {sparse} sparse MQA, {moe} MoE and 4 dense "
         "sublayers. Only routed experts use packed MXFP4. The full checkpoint includes "
-        "vision and the three-token MTP drafter. Text estimates omit image processing "
-        "and speculative speedup. Non-routed compute and traffic use a BF16 proxy. "
+        "vision and the optional three-token MTP drafter. Text estimates omit image "
+        "processing and read one input embedding row per token plus the full output head. "
+        f"{runtime_note}"
         "FP8 KV and index keys exclude runtime padding and scale overhead. "
         "Throughput and token efficiency are uncalibrated. Quality uses the model "
         "card's Artificial Analysis v5.0.2 score at maximum reasoning effort."
@@ -97,6 +165,10 @@ def _register_mistral5(
         total_params=total,
         active_params=active,
         prefill_active_params=active,
+        active_weight_params=text_params,
+        conditional_memory_lookup_bytes_per_token=hidden * 2,
+        native_runtime_weight_bytes=resident,
+        speculative_profiles=(draft,),
         is_moe=True,
         layers=gdp + sparse + moe + 4,
         hidden_dim=hidden,
@@ -153,9 +225,9 @@ def _register_mistral5(
         source_revision=revision,
         total_weight_bytes=size,
         storage_format_counts=counts,
-        compute_precision_shares={"mxfp4": share, "bf16": 1 - share},
+        compute_precision_shares=shares,
         quantized=("Routed experts (MXFP4 with group-32 scales)",),
-        retained=("BF16 attention, shared experts, dense layers, embeddings and vision",),
+        retained=("BF16 attention, shared experts, dense layers, embeddings and vision on disk",),
         notes=note,
         quant_algo="MXFP4",
         group_size=32,
@@ -165,12 +237,16 @@ def _register_mistral5(
     )
     profile = replace(
         profile,
-        active_weight_bytes_per_param_override=active_bytes / active,
-        active_traffic_evidence="10 of 512 routed experts per MoE sublayer, remainder at BF16.",
+        active_weight_bytes_per_param_override=active_bytes / text_params,
+        active_traffic_evidence=(
+            f"Text headers include {text_bf16:,} BF16 values with {text_scales:,} "
+            "group-32 scales, FP32 biases and 10 of 512 MXFP4 experts per MoE sublayer. "
+            "One BF16 embedding row is charged separately per position."
+        ),
+        compute_evidence=f"{runtime_note}Operator shares are estimated from active text weights",
         runtime_evidence=(
-            "Mistral reference vLLM fork, kernel throughput uncalibrated. "
-            "https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/"
-            "16916ca8d880553d3fa46e40715654c1b6d2f2c3"
+            f"{runtime_note}Mistral vLLM fork checked 2026-12-18. "
+            f"Kernel throughput is uncalibrated. {_MISTRAL5_RUNTIME}"
         ),
     )
     CHECKPOINTS[pair] = profile
@@ -194,6 +270,10 @@ _register_mistral5(
     intermediate=7168,
     size=258_257_436_246,
     counts={"U8": 221_610_246_144, "BF16": 18_323_557_163, "F32": 18_944},
+    text_bf16=14_883_924_523,
+    text_scales=0,
+    mtp_bf16=266_096_896,
+    mtp_scales=0,
 )
 _register_mistral5(
     "Nano",
@@ -212,6 +292,10 @@ _register_mistral5(
     intermediate=4096,
     size=63_283_851_710,
     counts={"U8": 49_627_004_928, "BF16": 6_746_801_375, "F32": 40_811_008},
+    text_bf16=4_192_805_087,
+    text_scales=38_535_168,
+    mtp_bf16=79_074_304,
+    mtp_scales=2_260_992,
 )
 
 
