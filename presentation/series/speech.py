@@ -11,6 +11,7 @@ from data import (
     ASR_WER_PLACEHOLDER,
     PUBLISHED_ASR_WER,
 )
+from data.asr_artifacts import JAIS_WER, NEMO_IQ4
 from engine.inference.constants import REALTIME_USER_SWEEP
 from engine.inference.speech import compute_realtime_capacity, compute_realtime_max_users
 from engine.inference.sweeps import iter_resolved_models
@@ -98,8 +99,8 @@ def chart_asr_quality(state, panel_suffix: str = "") -> list[dict]:
     """Max realtime streams vs published WER, one dot per benchmark/language.
 
     Concurrency is benchmark-independent in the capacity model, so every dot
-    for a given model sits at the same height. WER is static catalog data;
-    see PUBLISHED_ASR_WER in data.py.
+    for a given deployment sits at the same height. Use artifact-specific
+    measurements where available and identify transferred BF16 results.
     """
     datasets = []
     is_b = panel_suffix != ""
@@ -128,6 +129,19 @@ def chart_asr_quality(state, panel_suffix: str = "") -> list[dict]:
         is_placeholder = model.key in ASR_WER_PLACEHOLDER
         pts = []
         sources = ASR_WER_LANGUAGE_SOURCES.get(model.key, {})
+        artifact = model.quantization_profile(am.prec)
+        if artifact and artifact.artifact_id in JAIS_WER:
+            wer_by_language = {"ar_ifm_macro": JAIS_WER[artifact.artifact_id]}
+            sources = {
+                "ar_ifm_macro": f"https://huggingface.co/{artifact.source_repo}/blob/"
+                f"{artifact.source_revision}/README.md#quantized-configurations — "
+                f"{artifact.label}, IFM six-set macro-average."
+            }
+        if artifact is NEMO_IQ4:
+            sources = {
+                key: f"BF16 reference only. IQ4_NL WER is unverified. {source}"
+                for key, source in sources.items()
+            }
         for language in ASR_WER_LANGUAGES:
             wer = wer_by_language.get(language)
             if wer is None:
@@ -136,7 +150,8 @@ def chart_asr_quality(state, panel_suffix: str = "") -> list[dict]:
                 {
                     "x": wer,
                     "y": max_users,
-                    "language": ASR_WER_LANGUAGE_LABELS.get(language, language),
+                    "language": ASR_WER_LANGUAGE_LABELS.get(language, language)
+                    + (" · BF16 reference" if artifact is NEMO_IQ4 else ""),
                     "source": sources.get(language, ""),
                     "wer": wer,
                     "max_users": max_users,

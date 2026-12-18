@@ -56,16 +56,9 @@ def compute_decision(
     profile = m.decision_profile
     if (
         profile is None
-        or task_primitive not in profile.task_primitives
-        or (task_primitive == "span_extraction" and questions_per_request > 128)
+        or not profile.supports_request(task_primitive, questions_per_request, options_per_question)
         or not 0 < seq_len <= profile.max_sequence_length
         or bs < 1
-        or questions_per_request < 1
-        or options_per_question < 2
-    ):
-        return None
-    if options_per_question < profile.min_options or (
-        profile.max_options and options_per_question > profile.max_options
     ):
         return None
     tp, pp, dp = strat

@@ -529,6 +529,13 @@ CHECKPOINTS.update(
     ]
 )
 
+# Pinned DecisionEngine cards reviewed 2026-12-18. Limits apply per request,
+# independently of the batch size and the formatted sequence length.
+_INTERN_LIMITS = (
+    "DecisionEngine accepts 1–16 questions with up to 62 options each. "
+    "The default 8,192-token limit includes image positions."
+)
+
 DECISION_MODELS["intern-decision-0.8b"] = Model(
     key="intern-decision-0.8b",
     name="Intern-Decision 0.8B",
@@ -550,7 +557,7 @@ DECISION_MODELS["intern-decision-0.8b"] = Model(
     capabilities_override=frozenset(),
     attention_label="6 full attention + 18 linear/conv · single forward",
     native_precision_label="Native BF16/FP32",
-    architecture_note="DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens. Capacity is a closed-form text-only estimate, not a measured benchmark. Quality uncalibrated; no generation economics.",
+    architecture_note=_INTERN_LIMITS + " Text-only capacity estimate. Quality is uncalibrated.",
     linear_attention_layers=18,
     linear_attention_heads=16,
     linear_attention_head_dim=128,
@@ -561,8 +568,10 @@ DECISION_MODELS["intern-decision-0.8b"] = Model(
 DECISION_PROFILES["intern-decision-0.8b"] = DecisionProfile(
     8192,
     "https://huggingface.co/internlm/Intern-Decision-0.8B/blob/85a0cc5a99d67ea8d56dfe98115689212867171d/README.md",
-    "DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens.",
+    _INTERN_LIMITS,
     causal_attention=True,
+    max_questions=16,
+    max_options=62,
     vocab_size=248_320,
     text_params=752_393_024,
 )
@@ -609,7 +618,7 @@ DECISION_MODELS["intern-decision-2b"] = Model(
     capabilities_override=frozenset(),
     attention_label="6 full attention + 18 linear/conv · single forward",
     native_precision_label="Native BF16/FP32",
-    architecture_note="DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens. Capacity is a closed-form text-only estimate, not a measured benchmark. Quality uncalibrated; no generation economics.",
+    architecture_note=_INTERN_LIMITS + " Text-only capacity estimate. Quality is uncalibrated.",
     linear_attention_layers=18,
     linear_attention_heads=16,
     linear_attention_head_dim=128,
@@ -620,8 +629,10 @@ DECISION_MODELS["intern-decision-2b"] = Model(
 DECISION_PROFILES["intern-decision-2b"] = DecisionProfile(
     8192,
     "https://huggingface.co/internlm/Intern-Decision-2B/blob/8797836c65fc91a2435b1fb6850b5f0aabd75cc3/README.md",
-    "DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens.",
+    _INTERN_LIMITS,
     causal_attention=True,
+    max_questions=16,
+    max_options=62,
     vocab_size=248_320,
     text_params=1_881_825_088,
 )
@@ -668,7 +679,7 @@ DECISION_MODELS["intern-decision-4b"] = Model(
     capabilities_override=frozenset(),
     attention_label="8 full attention + 24 linear/conv · single forward",
     native_precision_label="Native BF16/FP32",
-    architecture_note="DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens. Capacity is a closed-form text-only estimate, not a measured benchmark. Quality uncalibrated; no generation economics.",
+    architecture_note=_INTERN_LIMITS + " Text-only capacity estimate. Quality is uncalibrated.",
     linear_attention_layers=24,
     linear_attention_heads=32,
     linear_attention_head_dim=128,
@@ -679,8 +690,10 @@ DECISION_MODELS["intern-decision-4b"] = Model(
 DECISION_PROFILES["intern-decision-4b"] = DecisionProfile(
     8192,
     "https://huggingface.co/internlm/Intern-Decision-4B/blob/1e65a988dacbcf00b84aee7366f9e47563407000/README.md",
-    "DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens.",
+    _INTERN_LIMITS,
     causal_attention=True,
+    max_questions=16,
+    max_options=62,
     vocab_size=248_320,
     text_params=4_205_751_296,
 )

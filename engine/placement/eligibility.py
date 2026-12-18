@@ -7,7 +7,6 @@ from data import (
     model_profile_quality,
     model_profile_success_rate,
 )
-from data.task_primitives import supports_task
 from data.use_case_modalities import model_workload_kind
 from domain.project import Project
 
@@ -15,7 +14,11 @@ from domain.project import Project
 def model_serves_project(model: Model, project: Project) -> bool:
     if model_workload_kind(model) != project.workload_kind:
         return False
-    if project.workload_kind == "decision" and not supports_task(model, project.task_primitive):
+    if model.decision_profile and not model.decision_profile.supports_request(
+        project.task_primitive,
+        project.questions_per_request,
+        2 if project.task_primitive == "boolean" else project.options_per_question,
+    ):
         return False
     if project.workload_kind != "llm":
         if model.is_asr_model:

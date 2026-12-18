@@ -8,12 +8,9 @@ from data import (
     GPU,
     Model,
 )
+from data.asr_artifacts import with_speech_recipe
 from engine.inference.execution import resolve_execution
-from engine.inference.memory import (
-    per_gpu_weight_budget,
-    profiled_non_kv_bytes,
-    resident_weights_per_gpu,
-)
+from engine.inference.memory import layout_memory, spark_fits
 from engine.inference.parallelism import factor_triples, pp_supported, tp_supported
 from engine.inference.speculation import SpecRuntime
 
@@ -30,15 +27,17 @@ def valid_strategies(
     if gpu_count <= 0 or resolve_execution(g, m, prec).status == "unsupported":
         return []
 
+    if recipe := m.spark_recipe:
+        if spec or gpu_count % recipe.tp or not spark_fits(recipe, g, mu, profiled_non_kv_gb):
+            return []
+        return [(recipe.tp, 1, gpu_count // recipe.tp)]
+
     result = []
-    fixed_kv = recipe.pool_bytes if (recipe := m.tensorfold) else 0
+    m = with_speech_recipe(m, prec)
     for tp, pp, dp in factor_triples(gpu_count):
         if not pp_supported(m, pp) or not tp_supported(m, tp):
             continue
-        budget = per_gpu_weight_budget(g, mu, profiled_non_kv_gb, tp)
-        if budget <= 0:
-            continue
-        if resident_weights_per_gpu(m, tp, pp, prec, spec) + fixed_kv <= budget:
+        if layout_memory(m, tp, pp, dp, g, mu, profiled_non_kv_gb, prec, spec) is not None:
             result.append((tp, pp, dp))
 
     return sorted(
@@ -66,19 +65,19 @@ def default_strategy(
     if not candidates:
         return (max(gpu_count, 1), 1, 1)
 
+    if len(candidates) == 1:
+        return candidates[0]
     best = candidates[0]
     best_score = None
-    requested = g.mem * mu
     for tp, pp, dp in candidates:
-        profiled_non_kv = profiled_non_kv_bytes(tp, profiled_non_kv_gb)
-        resident = resident_weights_per_gpu(m, tp, pp, prec, spec)
-        kv_headroom = max(0.0, requested - profiled_non_kv - resident)
+        allocation = layout_memory(m, tp, pp, dp, g, mu, profiled_non_kv_gb, prec, spec)
+        assert allocation is not None
         score = (
             1 if tp <= g.node_size else 0,
             min(tp, g.node_size),
             dp,
             -pp,
-            kv_headroom,
+            allocation.kv_reserved,
         )
         if best_score is None or score > best_score:
             best = (tp, pp, dp)

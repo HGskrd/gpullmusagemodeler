@@ -19,7 +19,12 @@ from engine.inference.processing import compute_data_capacity
 from engine.inference.runtime import spec_runtime_for
 from engine.inference.sweeps import batch_axis_sweep, iter_resolved_models
 from engine.market.capacity import _best_deployment_result_for_model, native_deployment_capacity
-from engine.market.demand import HOURS, _day_shape_shares, workload_profile
+from engine.market.demand import (
+    HOURS,
+    _day_shape_shares,
+    project_workload_profile,
+    workload_profile,
+)
 from engine.market.results import _ProjectionContext
 
 
@@ -44,7 +49,20 @@ def _build_model_supply(state, profile, prefix_hit_rate, peak_factor_eff) -> lis
     for am, gpu in iter_resolved_models(state):
         if model_workload_kind(am.model) not in active_kinds:
             continue
-        if model_workload_kind(am.model) != "llm":
+        if am.model.is_decision_model:
+            # A synthetic one-question request can advertise capacity even
+            # when none of this deployment's projects can run. Report the
+            # highest daily capacity among actual shapes with its matching
+            # request rate. Allocation still books each shape separately.
+            daily_tokens_cap, peak_rps = max(
+                (
+                    native_deployment_capacity(state, am, gpu, project_workload_profile(p, {}))
+                    for p in state.projects
+                    if p.workload_kind == "decision"
+                ),
+                default=(0.0, 0.0),
+            )
+        elif model_workload_kind(am.model) != "llm":
             native_profile = {
                 "in_len": min(512, am.model.max_context_tokens),
                 "out_len": 0.0,

@@ -395,10 +395,6 @@ def _compressed_stage_bytes(m: Model, seq: float, prec: str, pp: int, *, read: b
     """Peak compressed cache or gather bytes. Joint latents replicate over TP."""
     layout = m.shared_sparse_attention
     if layout is not None:
-        if not read and (recipe := m.tensorfold):
-            # One replicated, preallocated pool. Fixed local buffers are
-            # included in the non-KV runtime allowance, outside this pool.
-            return seq * recipe.bytes_per_token
         local = _shared_sparse_local_cache_bytes(m, seq)
         if not read:
             # Shared global stores can feed consumers across stage boundaries.
@@ -447,6 +443,10 @@ def _rank_cache_bytes(
     maximizing across stages, since a state-heavy stage can have fewer KVs.
     """
     seq = max(float(seq_len), 0.0)
+    if not read and (recipe := m.spark_recipe):
+        # The pool's rank-local allocation already includes any TP/CP
+        # partition. Fixed state and local rings are budgeted separately.
+        return seq * recipe.bytes_per_token
     state = per_tp_linear_attention_state_bytes(m, prec, tp) if include_state else 0.0
     if state and spec_tokens > 0 and m.serving_runtime == "vllm" and not m.hybrid_moe:
         # vLLM 5d3e67d5 mamba/abstract.py:129-150, mamba_utils.py:221-352.
@@ -465,7 +465,12 @@ def _rank_cache_bytes(
     window = 0.0
     if m.local_attention_layers:
         local_shards = 1 if m.is_mla else kv_shards_for_heads(_kv_heads_for_layer(m), tp)
-        window = _local_context_tokens(m, seq) * _kv_bytes_per_layer(m, prec) / local_shards
+        # A sliding attention mask does not imply a sliding allocation.
+        # OpenAI Metal reserves FP32 KV for every position on all blocks.
+        length = _local_context_tokens(m, seq)
+        if not read and m.local_recipe and m.local_recipe.full_window_cache:
+            length = seq
+        window = length * _kv_bytes_per_layer(m, prec) / local_shards
 
     full = seq * row
     sparse = sparse_gather_rows(m, seq) * row if read else full

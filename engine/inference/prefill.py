@@ -60,7 +60,7 @@ def compute_prefill(
     reserve_output_tokens = max(0, reserve_output_tokens)
     if model_workload_kind(m) != "llm" or not context_supported(m, kv_len, reserve_output_tokens):
         return None
-    mem = compute_memory(m, tp, pp, g, mu, profiled_non_kv_gb, prec, eff, spec)
+    mem = compute_memory(m, tp, pp, g, mu, profiled_non_kv_gb, prec, eff, spec, dp=dp)
     if mem is None:
         return None
 

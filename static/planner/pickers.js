@@ -80,7 +80,7 @@ function addGpuFromPicker(panel, gpuType, trigger) {
 let modelPickerQuery = '';
 // null = not chosen yet: take the server's default (fit filter on only when
 // some GPUs are free), then keep the viewer's choice across tab swaps.
-const modelPickerFilters = { fit: null, quality: null };
+const modelPickerFilters = { fit: null, quality: null, published: null };
 function filterModelPicker(root) {
   const list = root.querySelector('[data-model-list]');
   if (!list) return;
@@ -104,10 +104,11 @@ function filterModelPicker(root) {
   let visible = 0;
   const place = (container, entries) => entries.forEach(({ row, pass }) => {
     const match = words.every(word => row.dataset.modelMatch.includes(word));
-    row.hidden = !match;
+    const entry = row.closest('.model-picker-entry');
+    entry.hidden = !match;
     row.classList.toggle('dim', !pass);
     if (match) visible++;
-    container.appendChild(row);
+    container.appendChild(entry);
   });
   if (words.length) {
     // Searching: one flat list, passing rows first, catalog order otherwise.
@@ -124,7 +125,7 @@ function filterModelPicker(root) {
 }
 function firstPassingModelRow(root) {
   return [...root.querySelectorAll('[data-model-list] [data-model-row]')]
-    .find(row => !row.hidden && !row.classList.contains('dim'));
+    .find(row => !row.closest('[hidden]') && !row.classList.contains('dim'));
 }
 function initModelPicker(root) {
   const head = root?.querySelector('[data-model-picker]');
@@ -133,6 +134,9 @@ function initModelPicker(root) {
     el,
     rows: [...el.querySelectorAll('[data-model-row]')],
   }));
+  root.querySelectorAll('[data-show-weights]').forEach(row => {
+    row.addEventListener('click', () => row.closest('.model-picker-entry').querySelector('summary').click());
+  });
   const search = head.querySelector('[data-model-search]');
   search.value = modelPickerQuery;
   root.style.setProperty('--model-picker-head', `${head.offsetHeight}px`);

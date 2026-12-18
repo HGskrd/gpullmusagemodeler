@@ -13,6 +13,8 @@ from data import (
     MODELS,
     OPEN_MODEL_ARCHITECTURE_SOURCES,
     PUBLISHED_ASR_WER,
+    artifact_profiles,
+    configured_model,
 )
 from data.groups import _model_kind
 from engine.economics import _dated_cloud_pricing
@@ -96,13 +98,36 @@ def test_mimo_flash_keeps_local_and_global_kv_geometry_distinct():
         ("ternary-bonsai-2-4b", 949549920, 366894624),
         ("ternary-bonsai-2-9b", 1997486976, 624229664),
         ("ternary-bonsai-2-27b", 5946648928, 629246976),
+        ("ternary-bonsai-2.5-27b", 5993834848, 629246976),
     ],
 )
-def test_ternary_residency_includes_vision_and_does_not_claim_fp4_compute(
+def test_ternary_residency_separates_vision_and_does_not_claim_fp4_compute(
     key, language_bytes, vision_bytes
 ):
     model = MODELS[key]
-    assert model.weight_bytes(model.native_precision_key) == language_bytes + vision_bytes
+    text, vision = sorted(
+        (p for p in artifact_profiles(key) if p.container == "gguf"),
+        key=lambda p: p.total_weight_bytes,
+    )
+    assert (
+        model.weight_bytes(model.native_precision_key) == text.total_weight_bytes == language_bytes
+    )
+    assert vision.total_weight_bytes == language_bytes + vision_bytes
+    assert (
+        text.source_revision
+        == vision.source_revision
+        == OPEN_MODEL_ARCHITECTURE_SOURCES[key].revision
+    )
+    original = text if key == "ternary-bonsai-2.5-27b" else vision
+    assert original.artifact_id == f"hf:{original.source_repo}@{original.source_revision}"
+    for profile in (text, vision):
+        selected = configured_model(key, profile.artifact_id, "auto", "auto", "auto")
+        assert selected.gpu_weight_bytes("bf16") == profile.total_weight_bytes
+        assert selected.active_weight_bytes("bf16") == pytest.approx(language_bytes, abs=1)
+        assert ("images" in selected.capabilities) == (profile is vision)
+        assert "PTQ1_0" in selected.weight_precision_display("bf16")
+        assert ("vision" in selected.weight_precision_display("bf16")) == (profile is vision)
+        assert model_gpu_flops(GPUS["H100"], selected, "bf16") == GPUS["H100"].bf16
     assert model.quantization_profile(model.native_precision_key).compute_precision_shares == {
         "bf16": 1.0
     }

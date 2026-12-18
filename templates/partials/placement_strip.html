@@ -35,7 +35,7 @@
         </div>
         <div class="pl-bracket{{ ' heavy' if ppv.bus_heavy }}{{ ' hot-' ~ machine.hot_kind if machine.hot_kind }}" aria-hidden="true"></div>
         <div class="pl-mlbl{{ ' hot-' ~ machine.hot_kind if machine.hot_kind }}"
-             title="{{ machine.label }} ({{ machine.used }}/{{ machine.total }} GPUs used){% if machine.total > 1 %} · in-machine {{ ppv.scale_up_label }} {{ ppv.scale_up_gbs|round|int }} GB/s per GPU{% else %} · single-GPU machine{% endif %}{% if machine.partners %} · spans over network to {{ machine.partners }}{% endif %}">
+             title="{{ machine.label }} ({{ machine.used }}/{{ machine.total }} GPUs used){% if machine.host_gb %} · {{ '%.3f'|format(machine.host_gb) }} GB host tables{% if gp.gpu.unified_memory %} in unified memory{% endif %}{% endif %}{% if machine.total > 1 %} · in-machine {{ ppv.scale_up_label }} {{ ppv.scale_up_gbs|round|int }} GB/s per GPU{% else %} · single-GPU machine{% endif %}{% if machine.partners %} · spans over network to {{ machine.partners }}{% endif %}">
           {{ machine.short_id }}{% if machine.repeat > 1 %} ×{{ machine.repeat }}{% endif %}{% if machine.total > 1 %} · {{ ppv.scale_up_label }} {{ ppv.scale_up_gbs|round|int }} GB/s{% endif %}
         </div>
       </div>

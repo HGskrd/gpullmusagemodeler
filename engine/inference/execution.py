@@ -10,6 +10,14 @@ from data import (
     Model,
     normalize_precision,
 )
+from data.asr_artifacts import (
+    JAIS_AWQ,
+    JAIS_FP8,
+    NEMO_GUIDE,
+    NEMO_IQ4,
+    TRANSCRIBE,
+    nemo_memory_hint,
+)
 
 
 def gpu_supports_mxfp4(g: GPU) -> bool:
@@ -49,37 +57,305 @@ class ExecutionResolution:
     recipe_source: str = ""
 
 
+def _decision_execution(g: GPU, m: Model, prec: str) -> ExecutionResolution | None:
+    """Resolve released decision loaders before generic FP4 fallbacks, including imports."""
+    profile = m.quantization_profile(prec)
+    if m.key == "mapika-decider-35b-a3b" and prec == "mxfp4" and not profile:
+        return ExecutionResolution(
+            "unsupported",
+            "unsupported",
+            "No compressed MXFP4 decision loader is documented for Mapika 35B. "
+            "Choose the published ModelOpt NVFP4 checkpoint on Blackwell or BF16.",
+        )
+    if not profile or prec == "bf16":
+        return None
+    source = (
+        f"https://huggingface.co/{profile.source_repo}/blob/{profile.source_revision}/README.md"
+    )
+    runtime = m.serving_runtime
+    backend = m.execution_backend
+
+    def reject(note: str) -> ExecutionResolution:
+        return ExecutionResolution(
+            "unsupported", "unsupported", note, runtime, m.runtime_version, source
+        )
+
+    if m.key == "mapika-decider-35b-a3b":
+        if (
+            not gpu_supports_nvfp4(g)
+            or backend == "w4a16"
+            or runtime not in {"generic", "vllm", "trtllm", "sglang"}
+        ):
+            return reject(
+                "Mapika NVFP4 requires a Blackwell GPU and a ModelOpt loader in vLLM, "
+                "TensorRT-LLM or SGLang. No W4A16 fallback is documented."
+            )
+        return ExecutionResolution(
+            "native",
+            "estimated",
+            profile.notes,
+            "vllm" if runtime == "generic" else runtime,
+            m.runtime_version,
+            source,
+        )
+
+    # d3q and vLLM Semantic Router are specialized loaders. The ordinary vLLM
+    # selector does not install Semantic Router or its decision readout.
+    if runtime != "generic":
+        return reject(
+            "Choose Unspecified for d3q.load_d3 or vLLM Semantic Router. "
+            "The selected standalone serving runtime has no documented d3 loader."
+        )
+    if prec == "nvfp4":
+        # https://developer.nvidia.com/cuda/gpus (2026-12-18). Thor is CC 11.0.
+        if not gpu_supports_nvfp4(g) or g.key == "JETSON_AGX_THOR" or backend == "w4a16":
+            return reject(
+                "d3 NVFP4 needs Blackwell FP4 cores (compute capability 10.x or 12.x) "
+                "and d3q or vLLM Semantic Router. Choose W4A16-GPTQ for BF16 math."
+            )
+        path = "native"
+        note = "Blackwell FP4 with block-scaled PyTorch scaled_mm. AutoModel alone expands to about 52 GB."
+    elif prec == "fp8":
+        # Pre-Ada NVIDIA profiles use BF16 throughput as their FP8 fallback.
+        native = (g.vendor == "nv" and g.fp8 > g.bf16) or g.key in {
+            "MI300X",
+            "MI325X",
+            "MI350X",
+            "MI355X",
+            "TINYBOX_RED_MI300X",
+        }
+        if not native or backend == "w4a16":
+            return reject(
+                "d3 FP8 requires native FP8 on NVIDIA CC 8.9+ or AMD Instinct MI300/350 series."
+            )
+        path = "fp8"
+        note = "Dynamic per-token FP8 requires matching kernels."
+    else:
+        if backend == "native" or g.vendor not in {"nv", "amd"}:
+            return reject("d3 W4A16 requires a CUDA or ROCm INT4 loader with BF16 math.")
+        path = "w4a16"
+        note = "INT4 weights unpack to BF16 for each product. Unpacking overhead is uncalibrated."
+    return ExecutionResolution(
+        path,
+        "estimated",
+        f"Requires d3q.load_d3 or vLLM Semantic Router. {note} {profile.runtime_evidence}",
+        "vLLM Semantic Router",
+        m.runtime_version,
+        source,
+    )
+
+
+# Runtime evidence reviewed 2026-12-18, independently of the checkpoint pin.
+_EMBED_NVFP4_CARD = (
+    "https://huggingface.co/nvidia/Nemotron-3-Embed-1B-NVFP4/blob/"
+    "14da0654050f2f01f2b8f93ac580e3972cf9d83a/README.md"
+)
+
+
+def _embed_version_note(m: Model) -> str:
+    version = m.runtime_version.strip().removeprefix("v")
+    if m.serving_runtime == "vllm" and version:
+        if version.split(".")[:2] in (["0", "23"], ["0", "24"]):
+            return (
+                "NVIDIA reports known issues with this vLLM version. Use the tested 0.25.0 package."
+            )
+        if version == "0.25.0":
+            return "NVIDIA tested vLLM 0.25.0 with this NVFP4 checkpoint."
+        if version == "0.22.1":
+            return "NVIDIA tested the upstream vLLM 0.22.1 container. Its recommended package is 0.25.0."
+        if version == "26.06-py3":
+            return "NVIDIA tested its vLLM 26.06-py3 container with this checkpoint."
+        return "NVIDIA has not validated this vLLM version. Its recommended package is 0.25.0."
+    return "NVIDIA tested vLLM 0.25.0 and reports known issues with 0.23.x and 0.24.x."
+
+
 def resolve_execution(g: GPU, m: Model, prec: str) -> ExecutionResolution:
     backend = m.execution_backend
 
     def result(path: str, status: str, note: str, source: str = "") -> ExecutionResolution:
+        if (
+            m.key == "nvidia-nemotron-3-embed-1b"
+            and prec == "nvfp4"
+            and m.quantization_profile(prec)
+        ):
+            note += " " + _embed_version_note(m)
+            source = _EMBED_NVFP4_CARD
         return ExecutionResolution(path, status, note, m.serving_runtime, m.runtime_version, source)
 
-    if recipe := m.tensorfold:
+    if local := m.local_recipe:
+        if (
+            not local.supports_device(g)
+            or prec != local.profile.precision_key
+            or backend != "auto"
+            or m.serving_runtime not in {"generic", local.runtime.lower()}
+            or (m.runtime_version and m.runtime_version != local.version)
+            or m.cache_precision not in {"auto", "legacy", local.profile.kv_cache_format.lower()}
+            or (m.linear_attention_layer_count and m.recurrent_precision not in {"auto", "fp32"})
+        ):
+            return result(
+                "unsupported",
+                "unsupported",
+                f"Requires Auto execution, the artifact's {local.runtime} runtime and "
+                f"{local.profile.kv_cache_format} KV cache. {local.description}",
+                local.source,
+            )
+        return ExecutionResolution(
+            local.profile.label,
+            "estimated",
+            local.description,
+            local.runtime,
+            local.version,
+            local.source,
+        )
+
+    if recipe := m.spark_recipe:
         if (
             g.key != "DGX_SPARK"
             or g.node_size != 1
             or backend not in {"auto", "legacy"}
             or m.serving_runtime != "generic"
+            or m.runtime_version
+            or m.recurrent_precision not in {"auto", "legacy"}
             or prec != recipe.profile.precision_key
             or m.cache_precision not in {"auto", "legacy", recipe.cache_precision}
         ):
             return result(
                 "unsupported",
                 "unsupported",
-                "This EXL3 recipe requires paired DGX Sparks, one GPU per machine, "
-                "the default TensorFold runtime, Auto execution and the artifact cache.",
+                f"This EXL3 recipe requires {recipe.tp} × DGX Spark per replica, one GPU "
+                f"per machine, the default patched {recipe.runtime} runtime with no version "
+                "override, Auto execution and the artifact cache and state.",
                 recipe.source,
             )
         return ExecutionResolution(
             "EXL3",
             "recipe",
-            "TensorFold TP2 with NVMe-backed Engram. Compute uses a conservative BF16 proxy.",
-            "TensorFold",
+            f"{recipe.runtime} TP{recipe.tp}. Compute uses a conservative BF16 proxy. "
+            f"{recipe.draft} speedup is excluded. {recipe.requirements}",
+            recipe.runtime,
             m.runtime_version,
             recipe.source,
         )
 
+    profile = m.quantization_profile(prec)
+    if profile and profile.format_scheme.encoding == "TERNARY PTQ1_0":
+        requirement = (
+            "PTQ1_0 requires the PrismML llama.cpp fork on CUDA or Metal with Auto execution."
+        )
+        if (
+            g.vendor not in {"nv", "apple"}
+            or m.serving_runtime != "generic"
+            or backend not in {"auto", "legacy"}
+        ):
+            return result("unsupported", "unsupported", requirement, profile.runtime_evidence)
+        return ExecutionResolution(
+            "PTQ1_0",
+            "estimated",
+            requirement + " Custom ternary kernels use a BF16 compute proxy.",
+            "PrismML llama.cpp",
+            m.runtime_version,
+            profile.runtime_evidence,
+        )
+    if profile and profile.format_scheme.encoding == "MLX 2-bit g128":
+        requirement = (
+            "MLX 2-bit requires Apple Silicon, Auto execution and the bundled signed Hadamard "
+            "loader with MLX-VLM ==0.6.3, MLX 0.32.0, mlx-lm 0.31.3 and Transformers 5.5.0."
+        )
+        if (
+            g.vendor != "apple"
+            or backend not in {"auto", "legacy"}
+            or m.serving_runtime not in {"generic", "mlx"}
+            or m.runtime_version not in {"", "0.6.3"}
+        ):
+            return result("unsupported", "unsupported", requirement, profile.runtime_evidence)
+        return ExecutionResolution(
+            "MLX 2-bit",
+            "estimated",
+            requirement + " Group-128 language weights, FP16 vision and a BF16 compute proxy.",
+            "mlx",
+            m.runtime_version,
+            profile.runtime_evidence,
+        )
+
+    if m.key in {"mapika-decider-35b-a3b", "d3"} and backend != "expanded":
+        if decision := _decision_execution(g, m, prec):
+            return decision
+    if (
+        profile
+        and m.key in {"inkling-asr", "inkling-small-asr"}
+        and profile.precision_key == "nvfp4"
+        and backend != "expanded"
+    ):
+        if (
+            m.serving_runtime not in {"generic", "sglang", "vllm"}
+            or not gpu_supports_nvfp4(g)
+            or backend == "w4a16"
+        ):
+            return result(
+                "unsupported",
+                "unsupported",
+                "This Inkling audio profile assumes native NVFP4 and an audio-capable vLLM or SGLang build. "
+                "No compressed fallback is verified for audio.",
+            )
+        return result(
+            "native",
+            "estimated",
+            "Use an audio-capable vLLM or SGLang build with NVFP4 support. "
+            "Confirm audio kernels and peak memory on this topology.",
+        )
+    if profile and m.key == TRANSCRIBE and prec == "nvfp4":
+        source = (
+            f"https://huggingface.co/{profile.source_repo}/blob/{profile.source_revision}/README.md"
+        )
+        if (
+            not gpu_supports_nvfp4(g)
+            or backend not in {"auto", "native", "legacy"}
+            or m.serving_runtime not in {"generic", "vllm"}
+        ):
+            return result(
+                "unsupported",
+                "unsupported",
+                "NVIDIA's ModelOpt NVFP4 release requires Blackwell and a compatible native runtime. "
+                "For older CUDA GPUs see NeMo-Speech.cpp IQ4_NL + F16 encoder.",
+                source,
+            )
+        return result("native", "estimated", profile.notes, source)
+    if profile is NEMO_IQ4:
+        if (
+            g.vendor != "nv"
+            or backend not in {"legacy", "auto", "w4a16"}
+            or m.serving_runtime != "generic"
+            or m.cache_precision == "fp8"
+            or m.recurrent_precision == "bf16"
+        ):
+            return result(
+                "unsupported",
+                "unsupported",
+                "NeMo-Speech.cpp requires a single CUDA GPU, generic runtime, Auto or W4A16, "
+                "16-bit KV and FP32 recurrent state for this recipe.",
+                NEMO_GUIDE,
+            )
+        return ExecutionResolution(
+            "w4a16",
+            "estimated",
+            nemo_memory_hint(g.mem / 1e9),
+            "NeMo-Speech.cpp",
+            m.runtime_version,
+            NEMO_GUIDE,
+        )
+    if (profile is JAIS_AWQ or profile is JAIS_FP8) and backend != "expanded":
+        if (
+            g.vendor != "nv"
+            or m.serving_runtime not in {"generic", "vllm"}
+            or (profile is JAIS_AWQ and backend == "native")
+            or (profile is JAIS_FP8 and backend == "w4a16")
+        ):
+            return result(
+                "unsupported",
+                "unsupported",
+                "Use the IFM vLLM plugin on CUDA with Auto execution or model BF16 expansion.",
+            )
+        return result("w4a16" if profile is JAIS_AWQ else "fp8", "estimated", profile.notes)
     if backend == "legacy":
         return result(
             "legacy", "legacy", "Imported precision and calculation assumptions preserved."
@@ -90,8 +366,7 @@ def resolve_execution(g: GPU, m: Model, prec: str) -> ExecutionResolution:
             "estimated",
             "BF16-expanded weights; loading workspace is additional and unmeasured.",
         )
-    profile = m.quantization_profile(prec)
-    if profile and profile.format_scheme.encoding.startswith("MLX"):
+    if profile and profile.format_scheme.encoding == "MLX affine INT4":
         if backend == "native":
             return result(
                 "unsupported",
@@ -155,7 +430,11 @@ def resolve_execution(g: GPU, m: Model, prec: str) -> ExecutionResolution:
         return result(
             prec,
             "estimated",
-            "Published weight format; kernel and throughput require runtime calibration.",
+            (
+                "Published weight format. Kernel and throughput require runtime calibration."
+                if profile and profile.source_kind == "exact"
+                else "Estimated weight conversion. Checkpoint availability and runtime support are unverified."
+            ),
         )
     native = gpu_supports_nvfp4(g) if prec == "nvfp4" else gpu_supports_mxfp4(g)
     if m.hybrid_moe and g.key == "DGX_SPARK" and prec == "mxfp4":

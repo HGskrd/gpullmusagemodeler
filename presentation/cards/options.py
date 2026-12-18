@@ -41,7 +41,7 @@ def _comm_alerts(
     batch_tokens = max(1, min(32, math.ceil(32 / max(dp, 1))))
     comm = communication_breakdown(model, tp, pp, batch_tokens, avg_seq, gpu, eff)
     alerts: list[str] = []
-    if comm.tp_cross_node and not model.tensorfold:
+    if comm.tp_cross_node and not model.spark_recipe:
         alerts.append(
             f"{strategy_label(tp, pp, dp)} uses cross-node TP (node size {gpu.node_size}). Prefer TP within a node and scale with PP/DP."
         )
@@ -73,6 +73,12 @@ def _precision_alerts(prec: str, gpu: Optional[GPU]) -> list[str]:
 
 def _quantization_profile_alerts(model: Model, prec: str) -> list[str]:
     profile = model.quantization_profile(prec)
+    if model.selected_artifact_id.startswith("estimate:") or (
+        profile and profile.source_kind == "estimate"
+    ):
+        return [
+            "Estimated conversion. Confirm checkpoint availability, retained weights and loader memory before provisioning."
+        ]
     if profile is None:
         return []
     if "lower bound" in profile.storage_evidence:

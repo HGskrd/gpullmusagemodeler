@@ -163,6 +163,15 @@ class QuantizationProfile:
     # Extra expert matrices available beyond the first routed position.
     # Excludes non-text towers, lookup tables and bundled draft modules.
     inactive_expert_bytes: float | None = None
+    # A release can contain several independently loadable file sets. Keep
+    # the original ID for the set previously bound to a bare repository pin.
+    artifact_variant: str = ""
+    # For separately loadable vision packs, zero means language-only.
+    # None leaves the checkpoint's usual capability and traffic rules intact.
+    vision_projector_bytes: int | None = None
+    # Rounded post-load measurement for this artifact, per resident copy.
+    # Separate from file bytes, active traffic and request workspace.
+    resident_weight_floor_bytes: int = 0
 
     def __post_init__(self) -> None:
         _storage_bytes(self.storage_format_counts)
@@ -183,6 +192,12 @@ class QuantizationProfile:
             and not 0 <= self.inactive_expert_bytes <= self.total_weight_bytes
         ):
             raise ValueError("Invalid inactive expert payload")
+        if self.vision_projector_bytes is not None and not (
+            0 <= self.vision_projector_bytes < self.total_weight_bytes
+        ):
+            raise ValueError("Invalid vision projector payload")
+        if self.resident_weight_floor_bytes < 0:
+            raise ValueError("Invalid resident weight floor")
         shares = self.compute_precision_shares
         if shares and (
             any(
@@ -193,8 +208,13 @@ class QuantizationProfile:
             raise ValueError("Compute precision shares must be finite and sum to one")
 
     @property
+    def text_only(self) -> bool:
+        return self.vision_projector_bytes == 0
+
+    @property
     def artifact_id(self) -> str:
-        return f"hf:{self.source_repo}@{self.source_revision}"
+        variant = f":{self.artifact_variant}" if self.artifact_variant else ""
+        return f"hf:{self.source_repo}{variant}@{self.source_revision}"
 
     @property
     def format_scheme(self) -> QuantizationScheme:
@@ -212,6 +232,10 @@ class QuantizationProfile:
     def active_weight_bytes_per_param(self, total_params: float) -> float:
         if self.active_weight_bytes_per_param_override is not None:
             return self.active_weight_bytes_per_param_override
+        if self.vision_projector_bytes:
+            return (self.total_weight_bytes - self.vision_projector_bytes) / max(
+                float(total_params), 1.0
+            )
         return self.weight_bytes_per_param(total_params)
 
     @property

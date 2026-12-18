@@ -12,6 +12,7 @@ from domain.demand import project_demand_multiplier
 from engine.inference.constants import DATA_BATCH_SIZES
 from engine.inference.decision import compute_decision
 from engine.inference.sweeps import iter_resolved_models
+from engine.market.demand import project_workload_profile
 from presentation.formatting import short_model_name
 from presentation.series.shared import _hardware_label
 
@@ -28,7 +29,8 @@ def decision_use_cases(state: PlannerState) -> list[dict]:
     for project in state.projects:
         if project.workload_kind != "decision":
             continue
-        length = max(1, round(float(project.scale_kind.get("token_multiplier", 1) or 1)))
+        profile = project_workload_profile(project, {})
+        length = max(1, round(profile["in_len"]))
         per_day = max(0.0, float(project.tokens_day)) * project_demand_multiplier(state, project)
         per_day /= length
         if project.batch_eligible:
@@ -43,6 +45,9 @@ def decision_use_cases(state: PlannerState) -> list[dict]:
             {
                 "name": project.name,
                 "len": length,
+                "task_primitive": profile["task_primitive"],
+                "questions_per_request": profile["questions_per_request"],
+                "options_per_question": profile["options_per_question"],
                 "per_day": round(per_day),
                 "peak_rps": per_day / 86400.0 * peak_over_mean,
                 "when": when,
@@ -53,7 +58,10 @@ def decision_use_cases(state: PlannerState) -> list[dict]:
 
 
 def chart_decision_latency(
-    state: PlannerState, suffix: str = "", lengths: list[int] | None = None
+    state: PlannerState,
+    suffix: str = "",
+    lengths: list[int] | None = None,
+    use_cases: list[dict] | None = None,
 ) -> list[dict]:
     """Per decision model: capacity and single-request time at each input length.
 
@@ -68,8 +76,10 @@ def chart_decision_latency(
         if not model.is_decision_model:
             continue
         strat = (am.prefill_tp, am.prefill_pp, am.prefill_dp)
-        points = []
-        for length in lengths or DECISION_LENGTHS:
+
+        def point(
+            length: int, primitive: str = "choice", questions: int = 1, options: int = 4
+        ) -> dict:
             best = None
             single = None
             for bs in DATA_BATCH_SIZES:
@@ -83,20 +93,37 @@ def chart_decision_latency(
                     state.profiled_non_kv_gb,
                     am.prec,
                     state.prefill_efficiency,
+                    task_primitive=primitive,
+                    questions_per_request=questions,
+                    options_per_question=options,
                 )
                 if result is None:
                     continue
                 if single is None:
                     single = result
-                if best is None or result.decisions_per_second > best.decisions_per_second:
+                if best is None or result.rps > best.rps:
                     best = result
-            points.append(
-                {
-                    "x": length,
-                    "y": best.decisions_per_second if best else None,
-                    "service_ms": single.service_time * 1000 if single else None,
-                }
+            return {
+                "x": length,
+                "y": best.rps if best else None,
+                "service_ms": single.service_time * 1000 if single else None,
+            }
+
+        # The reference curve is one question / four options. The table
+        # compares actual request rates, including multi-question documents.
+        points = [point(length) for length in lengths or DECISION_LENGTHS]
+        by_request = {(p["x"], "choice", 1, 4): p for p in points}
+        case_points = []
+        for case in use_cases or []:
+            request = (
+                case["len"],
+                case["task_primitive"],
+                case["questions_per_request"],
+                case["options_per_question"],
             )
+            if request not in by_request:
+                by_request[request] = point(*request)
+            case_points.append(by_request[request])
         datasets.append(
             {
                 "label": model.name + suffix,
@@ -105,6 +132,7 @@ def chart_decision_latency(
                 "color": model.color,
                 "borderColor": model.color,
                 "data": points,
+                "case_points": case_points,
             }
         )
     return datasets

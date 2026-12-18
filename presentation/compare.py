@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from data import GPUS, PRECISION_LABELS
+from data import GPUS
 
 # Settings compared field-by-field, with the label shown when they differ.
 _SETTING_LABELS: tuple[tuple[str, str], ...] = (
@@ -49,7 +49,7 @@ def _pools(state) -> list[str]:
 
 def _models(state) -> list[str]:
     return sorted(
-        f"{assignment.model.name} · {PRECISION_LABELS.get(assignment.prec, assignment.prec)}"
+        f"{assignment.model.name} · {assignment.model.weight_precision_display(assignment.prec)}"
         f" · {assignment.gpu_count} GPU{'s' if assignment.gpu_count != 1 else ''}"
         for assignment in state.models
         if assignment.gpu_count > 0

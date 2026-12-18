@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from .checkpoints import MODEL_QUANTIZATION_PROFILES
-from .deepseek_spark import TENSORFOLD_RECIPES
+from .deepseek_spark import SPARK_RECIPES
 from .hardware import PREVIEW_ASSUMPTIONS
 from .hybrid_moe import mistral5_topology
 from .model_class import (
@@ -82,7 +82,7 @@ OPEN_MODEL_ARCHITECTURE_SOURCES[_flash_key] = ModelArchitectureSource(
     f"https://huggingface.co/{_flash_repo}",
     _flash_revision,
     "Reviewed 2026-12-18. Official card, config and indexed tensor sizes. "
-    "Flash family quality and active traffic proxies. EXL3 uses separate TensorFold recipes.",
+    "Flash family quality and active traffic proxies. EXL3 uses separate single and paired Spark recipes.",
 )
 CHECKPOINTS[_flash_key, "mxfp4"] = replace(
     MODEL_QUANTIZATION_PROFILES["deepseek-v4.1-flash", "mxfp4"],
@@ -91,7 +91,7 @@ CHECKPOINTS[_flash_key, "mxfp4"] = replace(
     captured_at="2026-12-18",
     total_weight_bytes_override=510_286_023_000,
 )
-ARTIFACTS.update({key: recipe.profile for key, recipe in TENSORFOLD_RECIPES.items()})
+ARTIFACTS.update({key: recipe.profile for key, recipe in SPARK_RECIPES.items()})
 
 
 _MISTRAL5_RUNTIME = (

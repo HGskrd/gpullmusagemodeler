@@ -168,7 +168,7 @@ function renderDecisionChart(data, el, theme) {
   renderDecisionControls(models, lengths, useCases, data);
   renderDecisionReadout(visible, useCases, fmt);
   setChartCaption(models.length
-    ? 'Band: input lengths in the chosen range · line: reference length · vertical lines: each decision use case at its busiest hour (batch: mean rate). Queue model, not measured.'
+    ? 'The band and reference line assume one question with four options. Vertical lines show peak requests/s or the batch mean. The table uses each project’s questions and options. Response times are queue estimates.'
     : 'No decision model is deployed.');
 }
 
@@ -223,9 +223,9 @@ function renderDecisionReadout(visible, useCases, fmt) {
     `<th colspan="3">${escapeTooltipHtml(u.name)} · ${decisionLenLabel(u.len)} tok · ${fmt(u.peak_rps)}/s ${u.batch ? 'mean' : 'peak'}</th>`).join('') + '</tr>' +
     '<tr><th></th>' + useCases.map(() => '<th>capacity</th><th>response</th><th>headroom</th>').join('') + '</tr>';
   const rows = visible.map(m => `<tr><td><i style="background:${m.borderColor || m.color}"></i>${escapeTooltipHtml(m.short_label || m.label)}</td>` +
-    useCases.map(u => {
-      const p = m.byLen.get(u.len);
-      if (!p) return '<td class="dim" colspan="3">input too long or does not fit</td>';
+    useCases.map((u, index) => {
+      const p = m.case_points?.[index];
+      if (!p?.y) return '<td class="dim" colspan="3">unsupported request or does not fit</td>';
       const t = decisionResponseMs(p.y, p.service_ms, u.peak_rps);
       const late = t != null && target && t > target && !u.batch;
       const response = t == null ? '<td class="bad">over capacity</td>' : `<td class="${late ? 'bad' : ''}">${fmt(t)} ms</td>`;

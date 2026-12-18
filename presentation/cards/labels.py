@@ -19,7 +19,10 @@ def short_artifact_label(model: Model, option: dict) -> str:
     key = str(option.get("key", ""))
     if key.startswith("native:"):
         return f"{precision} native".strip()
-    if key.startswith("estimate:"):
+    profile = model.quantization_profile(artifact_precision(model, key))
+    if key.startswith("estimate:") or (
+        profile and profile.artifact_id == key and profile.source_kind == "estimate"
+    ):
         return f"{precision} est.".strip()
     return precision or str(option.get("label", ""))
 

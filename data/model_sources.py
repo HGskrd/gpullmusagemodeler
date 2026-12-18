@@ -83,7 +83,9 @@ OPEN_MODEL_ARCHITECTURE_SOURCES: dict[str, ModelArchitectureSource] = {
         "6f6073b423013f6a7d4d9f39144961bfbfbc386b",
     ),
     "lfm2.5-2.6b": ModelArchitectureSource(
-        "https://huggingface.co/LiquidAI/LFM2.5-2.6B", "654f9463ce32b05d0429d76fe1f580b27d4c1ac0"
+        "https://huggingface.co/LiquidAI/LFM2.5-2.6B",
+        "654f9463ce32b05d0429d76fe1f580b27d4c1ac0",
+        "Rechecked 2026-12-18. The release config sets max_position_embeddings to 131,072.",
     ),
     "lfm2.5-8b-a1b": ModelArchitectureSource(
         "https://huggingface.co/LiquidAI/LFM2.5-8B-A1B", "5dd22602c2e9f6a097b1de4c4efe0658b605015c"
@@ -202,25 +204,25 @@ OPEN_MODEL_ARCHITECTURE_SOURCES.update(
         "ternary-bonsai-2-2b": ModelArchitectureSource(
             "https://huggingface.co/prism-ml/Ternary-Bonsai-2-2B-gguf",
             "683f7be2629342a50987627b40881e54761a2430",
-            "Official GGUF card pins the unchanged Qwen base architecture; packed sizes include PTQ1_0 language model and Q8 vision projector. Nominal parameter counts; custom-kernel throughput remains a proxy.",
+            "Rechecked 2026-12-18. Qwen base geometry, nominal parameter counts. PTQ1_0 language GGUF and separate Q8_0 projector for image inputs. Custom-kernel throughput remains a proxy.",
             config_path="README.md",
         ),
         "ternary-bonsai-2-4b": ModelArchitectureSource(
             "https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf",
             "8d6557168168f91ea6697a4a49ed2ef622b53adb",
-            "Official GGUF card pins the unchanged Qwen base architecture; packed sizes include PTQ1_0 language model and Q8 vision projector. Nominal parameter counts; custom-kernel throughput remains a proxy.",
+            "Rechecked 2026-12-18. Qwen base geometry, nominal parameter counts. PTQ1_0 language GGUF and separate Q8_0 projector for image inputs. Custom-kernel throughput remains a proxy.",
             config_path="README.md",
         ),
         "ternary-bonsai-2-9b": ModelArchitectureSource(
             "https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf",
             "5b2abb02362efbed46bbe204014b02837778b2c2",
-            "Official GGUF card pins the unchanged Qwen base architecture; packed sizes include PTQ1_0 language model and Q8 vision projector. Nominal parameter counts; custom-kernel throughput remains a proxy.",
+            "Rechecked 2026-12-18. Qwen base geometry, nominal parameter counts. PTQ1_0 language GGUF and separate Q8_0 projector for image inputs. Custom-kernel throughput remains a proxy.",
             config_path="README.md",
         ),
         "ternary-bonsai-2-27b": ModelArchitectureSource(
             "https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf",
             "b072e1d3b35a0a630cece372c2127528e0994386",
-            "Official GGUF card pins the unchanged Qwen base architecture; packed sizes include PTQ1_0 language model and Q8 vision projector. Nominal parameter counts; custom-kernel throughput remains a proxy.",
+            "Rechecked 2026-12-18. Qwen base geometry, nominal parameter counts. PTQ1_0 language GGUF and separate Q8_0 projector for image inputs. Custom-kernel throughput remains a proxy.",
             config_path="README.md",
         ),
         "lfm2.5-24b-a2b": ModelArchitectureSource(

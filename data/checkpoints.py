@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from .model_archive import ARCHIVED_MODELS
+from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES
 from .specs import QuantizationProfile, QuantizationScheme, normalize_precision
 
 QUANTIZATION_CAPTURED_AT = "2026-05-22"
@@ -874,86 +875,6 @@ MODEL_QUANTIZATION_PROFILES.update(
                 captured_at="2026-10-17",
             ),
             _artifact_profile(
-                model_key="ternary-bonsai-2-2b",
-                precision_key="bf16",
-                label="Ternary PTQ1_0 + Q8 vision",
-                source_repo="prism-ml/Ternary-Bonsai-2-2B-gguf",
-                source_revision="683f7be2629342a50987627b40881e54761a2430",
-                total_weight_bytes=793847808,
-                compute_precision_shares={"bf16": 1.0},
-                quantized=("Released checkpoint storage; see source notes.",),
-                retained=(
-                    "Non-quantized tensors and modality components included in artifact total.",
-                ),
-                notes="Exact GGUF file sizes including headers, FP32 state tensors, scales and Q8 vision projector. Canonical bf16 key selects the native packed artifact with BF16 compute proxy; this is not BF16 storage or an FP4 tensor-core benchmark.",
-                quant_algo="Ternary PTQ1_0 + Q8 vision",
-                kv_cache_format="BF16",
-                captured_at="2026-10-17",
-                container="gguf",
-                scheme=QuantizationScheme("TERNARY PTQ1_0", (), "FP16 group scales; Q8 vision"),
-                storage_evidence="exact complete GGUF files including headers and Q8 vision projector",
-            ),
-            _artifact_profile(
-                model_key="ternary-bonsai-2-4b",
-                precision_key="bf16",
-                label="Ternary PTQ1_0 + Q8 vision",
-                source_repo="prism-ml/Ternary-Bonsai-2-4B-gguf",
-                source_revision="8d6557168168f91ea6697a4a49ed2ef622b53adb",
-                total_weight_bytes=1316444544,
-                compute_precision_shares={"bf16": 1.0},
-                quantized=("Released checkpoint storage; see source notes.",),
-                retained=(
-                    "Non-quantized tensors and modality components included in artifact total.",
-                ),
-                notes="Exact GGUF file sizes including headers, FP32 state tensors, scales and Q8 vision projector. Canonical bf16 key selects the native packed artifact with BF16 compute proxy; this is not BF16 storage or an FP4 tensor-core benchmark.",
-                quant_algo="Ternary PTQ1_0 + Q8 vision",
-                kv_cache_format="BF16",
-                captured_at="2026-10-17",
-                container="gguf",
-                scheme=QuantizationScheme("TERNARY PTQ1_0", (), "FP16 group scales; Q8 vision"),
-                storage_evidence="exact complete GGUF files including headers and Q8 vision projector",
-            ),
-            _artifact_profile(
-                model_key="ternary-bonsai-2-9b",
-                precision_key="bf16",
-                label="Ternary PTQ1_0 + Q8 vision",
-                source_repo="prism-ml/Ternary-Bonsai-2-9B-gguf",
-                source_revision="5b2abb02362efbed46bbe204014b02837778b2c2",
-                total_weight_bytes=2621716640,
-                compute_precision_shares={"bf16": 1.0},
-                quantized=("Released checkpoint storage; see source notes.",),
-                retained=(
-                    "Non-quantized tensors and modality components included in artifact total.",
-                ),
-                notes="Exact GGUF file sizes including headers, FP32 state tensors, scales and Q8 vision projector. Canonical bf16 key selects the native packed artifact with BF16 compute proxy; this is not BF16 storage or an FP4 tensor-core benchmark.",
-                quant_algo="Ternary PTQ1_0 + Q8 vision",
-                kv_cache_format="BF16",
-                captured_at="2026-10-17",
-                container="gguf",
-                scheme=QuantizationScheme("TERNARY PTQ1_0", (), "FP16 group scales; Q8 vision"),
-                storage_evidence="exact complete GGUF files including headers and Q8 vision projector",
-            ),
-            _artifact_profile(
-                model_key="ternary-bonsai-2-27b",
-                precision_key="bf16",
-                label="Ternary PTQ1_0 + Q8 vision",
-                source_repo="prism-ml/Ternary-Bonsai-2-27B-gguf",
-                source_revision="b072e1d3b35a0a630cece372c2127528e0994386",
-                total_weight_bytes=6575895904,
-                compute_precision_shares={"bf16": 1.0},
-                quantized=("Released checkpoint storage; see source notes.",),
-                retained=(
-                    "Non-quantized tensors and modality components included in artifact total.",
-                ),
-                notes="Exact GGUF file sizes including headers, FP32 state tensors, scales and Q8 vision projector. Canonical bf16 key selects the native packed artifact with BF16 compute proxy; this is not BF16 storage or an FP4 tensor-core benchmark.",
-                quant_algo="Ternary PTQ1_0 + Q8 vision",
-                kv_cache_format="BF16",
-                captured_at="2026-10-17",
-                container="gguf",
-                scheme=QuantizationScheme("TERNARY PTQ1_0", (), "FP16 group scales; Q8 vision"),
-                storage_evidence="exact complete GGUF files including headers and Q8 vision projector",
-            ),
-            _artifact_profile(
                 model_key="nemotron35-super-vl",
                 precision_key="bf16",
                 label="Official BF16",
@@ -1044,6 +965,78 @@ MODEL_ARTIFACT_PROFILES = {
     (model_key, profile.artifact_id): profile
     for (model_key, _precision), profile in MODEL_QUANTIZATION_PROFILES.items()
 }
+
+
+def bonsai_gguf_packs(
+    key: str,
+    repo: str,
+    revision: str,
+    language_bytes: int,
+    projector_bytes: int,
+    *,
+    original_includes_vision: bool,
+) -> tuple[QuantizationProfile, QuantizationProfile]:
+    """The bare pin originally meant both files for Bonsai 2, language only for 2.5."""
+    _, base = _artifact_profile(
+        model_key=key,
+        precision_key="bf16",
+        label="Ternary PTQ1_0 text",
+        source_repo=repo,
+        source_revision=revision,
+        total_weight_bytes=language_bytes,
+        compute_precision_shares={"bf16": 1.0},
+        quantized=("PTQ1_0 language weights",),
+        retained=("FP32 state tensors and group scales",),
+        notes="PTQ1_0.gguf only. Select the Q8 vision pack for images. Optional drafts excluded.",
+        quant_algo="Ternary PTQ1_0",
+        kv_cache_format="BF16",
+        captured_at="2026-12-18",
+        container="gguf",
+        scheme=QuantizationScheme("TERNARY PTQ1_0", (128,), "FP16 group scales"),
+        storage_evidence="Exact PTQ1_0 GGUF file bytes including headers",
+    )
+    runtime = f"https://huggingface.co/{repo}/blob/{revision}/README.md"
+    text = replace(
+        base,
+        artifact_variant="PTQ1_0" if original_includes_vision else "",
+        vision_projector_bytes=0,
+        runtime_evidence=runtime,
+    )
+    vision = replace(
+        base,
+        artifact_variant="" if original_includes_vision else "PTQ1_0+mmproj-Q8_0",
+        label="Ternary PTQ1_0 + Q8 vision",
+        total_weight_bytes_override=language_bytes + projector_bytes,
+        vision_projector_bytes=projector_bytes,
+        active_traffic_evidence="Language GGUF as a text traffic proxy. Image encoding excluded.",
+        quantized=(*base.quantized, "Q8_0 vision projector"),
+        notes=f"PTQ1_0.gguf plus mmproj-Q8_0.gguf ({projector_bytes:,} bytes) for images. Optional drafts excluded.",
+        storage_evidence="Exact PTQ1_0 and Q8_0 vision GGUF file bytes including headers",
+        runtime_evidence=runtime,
+    )
+    return text, vision
+
+
+# Immutable Hub file metadata checked 2026-12-18. Each projector is an
+# independent file. The original, vision-loaded pins remain selectable.
+for _key, _language, _projector in (
+    ("ternary-bonsai-2-2b", 429_183_456, 364_664_352),
+    ("ternary-bonsai-2-4b", 949_549_920, 366_894_624),
+    ("ternary-bonsai-2-9b", 1_997_486_976, 624_229_664),
+    ("ternary-bonsai-2-27b", 5_946_648_928, 629_246_976),
+):
+    _source = OPEN_MODEL_ARCHITECTURE_SOURCES[_key]
+    _text, _vision = bonsai_gguf_packs(
+        _key,
+        _source.repository.removeprefix("https://huggingface.co/"),
+        _source.revision,
+        _language,
+        _projector,
+        original_includes_vision=True,
+    )
+    MODEL_QUANTIZATION_PROFILES[_key, "bf16"] = _text
+    MODEL_ARTIFACT_PROFILES[_key, _text.artifact_id] = _text
+    MODEL_ARTIFACT_PROFILES[_key, _vision.artifact_id] = _vision
 
 
 def get_quantization_profile(model_key: str, prec: str) -> QuantizationProfile | None:

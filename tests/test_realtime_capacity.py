@@ -361,7 +361,8 @@ def test_fp32_audio_checkpoint_is_distinct_from_bf16_cast(key, params, counters)
     model = auto_configured_model(MODELS[key], "bf16")
     assert "FP32" in model.native_precision_display
     assert model.weight_bytes("bf16") == params * 4 + counters * 8
-    assert model.gpu_weight_bytes("bf16") == params * 2 + counters * 8
+    tokenizer = 2_591_599_148 if key == "mimo-v2.5-asr" else 0
+    assert model.gpu_weight_bytes("bf16") == params * 2 + counters * 8 + tokenizer
     assert model.active_weight_bytes("bf16") == params * 2
     assert model.quantization_profile("bf16").storage_format_counts["F32"] == params
 

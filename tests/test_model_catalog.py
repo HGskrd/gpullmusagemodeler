@@ -896,7 +896,7 @@ class ModelCatalogTests(unittest.TestCase):
                 self.assertIn("LIV conv", model.attention_label)
                 self.assertIn("GQA", model.attention_label)
                 self.assertIn("tools", model.capabilities)
-                self.assertNotIn("ctx_128k", model.capabilities)
+                self.assertEqual("ctx_128k" in model.capabilities, key == "lfm2.5-2.6b")
                 self.assertEqual("reasoning" in model.capabilities, reasoning)
                 self.assertGreater(kv_cache_bytes_for_sequence(model, 32768, "bf16"), 0.0)
 

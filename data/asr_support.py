@@ -35,16 +35,22 @@ VOXTRAL_REALTIME_PROFILE = RealtimeProfile(
     decoder_params=3_434_118_144 + 25_165_824,
 )
 MIMO_V25_ASR_PROFILE = RealtimeProfile(
-    label="ASR",
+    label="Offline ASR · Xiaomi loader",
     tokens_per_second=6.25,
     audio_ms_per_token=160.0,
     target_delay_ms=1600,
     state_tokens=8192,
     source="XiaomiMiMo/MiMo-V2.5-ASR + XiaomiMiMo/MiMo-Audio-Tokenizer",
-    note="Assume 1.6 s updates, four 25 Hz input frames per group, 6.25 audio groups/s and "
-    "independently 6.25 transcript tokens/s. The six input-local layers and downcast run "
-    "before the 8k decoder. Output-local tensors remain resident. External audio tokenizer "
-    "resources are excluded. Streaming cadence, cache reuse and transcript demand are proxies.",
+    note="Xiaomi loads the model and a separate 2.592 GB BF16 audio tokenizer on one GPU. "
+    "The tokenizer stays BF16 in conversion estimates. Its preprocessing time and workspace "
+    "are unmeasured. Use 1.6 s of audio at 25 Hz, four frames per group, 6.25 transcript "
+    "tokens/s and a full 8k decoder window as an offline workload proxy. Streaming is unverified.",
+    # XiaomiMiMo/MiMo-Audio-Tokenizer@37314e0b198c9c4a4ada6df3ea8c835d23c1d43c
+    # Hub F32 + BF16 counts, reviewed 2026-12-18. See .bfloat16().to(self.device)
+    # https://github.com/XiaomiMiMo/MiMo-V2.5-ASR/blob/f3f4c0926a4ddfb3a6206c53c6fdb2ba47753bdf/src/mimo_audio/mimo_audio.py#L79-L120
+    tokenizer_resident_bytes=2 * (657_471_254 + 638_328_320),
+    single_device=True,
+    streaming=False,
     audio_chunk_seconds=1.6,
     audio_frame_rate=25,
     audio_embedding_rate=6.25,

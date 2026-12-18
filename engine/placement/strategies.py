@@ -68,6 +68,7 @@ def _choose_strategy(
             prec,
             state.prefill_efficiency if phase == "prefill" else state.decode_efficiency,
             runtime,
+            dp=dp,
         )
         return (
             workload_issue(state, model, gpu, prec, layout, runtime) is None,

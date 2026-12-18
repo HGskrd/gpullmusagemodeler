@@ -231,11 +231,11 @@ class ModelPickerRowTests(unittest.TestCase):
             self.assertTrue(info["fits"])
             self.assertTrue(info["decode_fits"])
 
-        # gpt-oss-120b: native MXFP4 is unsupported on Apple Silicon and BF16
-        # exceeds 256 GB, so it falls back to FP8 on 1x M5 Ultra 256 GB.
+        # OpenAI's dedicated Metal package shares the native precision slot.
         st_oss = copy.deepcopy(m5_256)
         add_model(st_oss, "gpt-oss-120b")
-        self.assertEqual(st_oss.models[-1].prec, "fp8")
+        self.assertEqual(st_oss.models[-1].prec, "mxfp4")
+        self.assertIn("metal/model.bin", st_oss.models[-1].artifact_id)
         self.assertTrue(get_model_info(st_oss, st_oss.models[-1])["fits"])
 
     def test_every_feasible_plan_model_add_fits_after_add_across_vendors(self):

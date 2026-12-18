@@ -68,8 +68,10 @@ def _lfm_text_model(
     speculative_profiles: tuple[SpeculativeProfile, ...] = (),
     moe_routed_experts: int = 0,
     moe_active_experts: int = 0,
+    max_context_tokens: int = 128_000,
 ) -> Model:
     conv_layers = max(layers - attention_layers, 0)
+    context = "128k" if max_context_tokens == 128_000 else f"{max_context_tokens:,}"
     head_dim = hidden_dim // max(num_heads, 1)
     return Model(
         key,
@@ -90,8 +92,8 @@ def _lfm_text_model(
         hidden_dim=hidden_dim,
         attention_layers=attention_layers,
         attention_query_heads=num_heads,
-        attention_label=f"{conv_layers} LIV conv + {attention_layers} GQA, ctx 128k",
+        attention_label=f"{conv_layers} LIV conv + {attention_layers} GQA, ctx {context}",
         capabilities_override=capabilities,
-        max_context_tokens=128000,
+        max_context_tokens=max_context_tokens,
         speculative_profiles=speculative_profiles,
     )

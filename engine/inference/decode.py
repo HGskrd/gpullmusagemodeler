@@ -201,7 +201,7 @@ def _compute_decode_core(
         return None
     if model_workload_kind(m) != "llm" or not context_supported(m, avg_in, avg_out):
         return None
-    mem = compute_memory(m, tp, pp, g, mu, profiled_non_kv_gb, prec, eff, spec)
+    mem = compute_memory(m, tp, pp, g, mu, profiled_non_kv_gb, prec, eff, spec, dp=dp)
     if mem is None:
         return None
 
@@ -238,7 +238,13 @@ def _compute_decode_core(
     avg_seq = avg_in + avg_out / 2.0
     # Prompt caches and rollback slots remain allocated at configured depth if a
     # short output truncates the work performed in the last verification.
-    max_slots = sequence_capacity(m, avg_seq, prec, pp, tp, spec, mem, eff)
+    # Some launchers admit against prompt + reply reservations. Average
+    # history remains the read-traffic proxy during generation.
+    recipe = m.spark_recipe
+    local = m.local_recipe
+    reserve_reply = (recipe and recipe.reserve_reply) or (local and local.full_window_cache)
+    residency = avg_in + avg_out if reserve_reply else avg_seq
+    max_slots = sequence_capacity(m, residency, prec, pp, tp, spec, mem, eff)
     if eff.sched_budget > 0:
         max_slots = min(max_slots, eff.sched_budget)
     if pr > max_slots:

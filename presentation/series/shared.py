@@ -43,7 +43,9 @@ def _fleet_hardware_label(deployed: list[tuple]) -> str:
 
 
 def _spec_chart_selection(state, am, model: Model) -> tuple[Optional[SpecRuntime], dict]:
-    method = getattr(am, "spec_method", "off") or "off"
+    # A previous checkpoint's saved draft choice is dormant while the
+    # deployment includes its own uncalibrated companion.
+    method = "off" if model.spark_recipe else getattr(am, "spec_method", "off") or "off"
     auto = method != "off" and getattr(am, "spec_k", 0) == 0
     if auto:
         # A series has no single effective depth or speedup. Points disclose both.
@@ -73,7 +75,9 @@ def _label(
 ) -> str:
     decode_label = strategy_label(am.tp, am.pp, am.dp)
     spec_suffix = ""
-    if spec_meta is not None:
+    if recipe := model.spark_recipe:
+        spec_suffix = f" · {recipe.runtime} estimate, no draft speedup"
+    elif spec_meta is not None:
         method = spec_meta["spec_method"]
         name = STANDALONE_DRAFT_LABELS.get(method, method.upper())
         if method == "off":
@@ -85,6 +89,8 @@ def _label(
         else:
             spec_suffix = " · Spec off"
     precision_label = model.weight_precision_display(am.prec, am.prec.upper())
+    if model.selected_artifact_id.startswith("estimate:"):
+        precision_label += " estimate"
     if include_prefill:
         prefill_label = strategy_label(am.prefill_tp, am.prefill_pp, am.prefill_dp)
         if prefill_label != decode_label:

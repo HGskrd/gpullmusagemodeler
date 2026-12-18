@@ -6,6 +6,7 @@ See docs/catalog-audit-2026-11-11.md for source semantics and validation.
 
 from dataclasses import replace
 
+from .checkpoints import bonsai_gguf_packs
 from .model_class import (
     DECISION_PROFILES,
     DecisionProfile,
@@ -982,7 +983,9 @@ _profile(
     21_553_247_662,
     None,
     shares={"nvfp4": 0.78, "fp8": 0.14, "bf16": 0.08},
-    note="Official ModelOpt NVFP4 checkpoint (21.553 GB indexed; mixed NVFP4/FP8/BF16 with retained BF16 encoder/head/gates).",
+    note="Official ModelOpt NVFP4 checkpoint (21.553 GB). Blackwell only. FP8 Mamba, audio "
+    "encoder and MTP layers. NVIDIA validates explicit FP8 KV with NeMo Speech and vLLM 0.32.0.",
+    runtime="Blackwell only. See the pinned ModelOpt model card, reviewed 2026-12-18.",
     captured_at=CAPTURED_AT_NOV22,
 )
 _source(_nt_key, _nt_repo, _nt_rev, _nt_note, captured_at=CAPTURED_AT_NOV22)
@@ -1579,9 +1582,10 @@ _bonsai25_repo = "prism-ml/Ternary-Bonsai-2.5-27B-GGUF"
 _bonsai25_rev = "28a7093cc25bc151cc2b284c5570f12ce343fdcf"
 _bonsai25_note = (
     "Qwen3.8-27B-based ternary/2-bit successor to Ternary Bonsai 2 27B. Default bf16 key selects "
-    "the exact PTQ1_0 GGUF file (5.994 GB; PQ2_0 is 7.253 GB and Q2_0 is 7.673 GB, each +0.239 GB "
-    "with optional MTP) with BF16 compute as a conservative proxy for custom ternary kernels; "
-    "no hardware-native FP4 speedup is assumed. Separate MLX 2-bit pack (8.595 GB) includes "
+    "the exact PTQ1_0 text GGUF file (5.994 GB; PQ2_0 is 7.253 GB and Q2_0 is 7.673 GB, each +0.239 GB "
+    "with optional MTP) with BF16 compute as a conservative proxy for custom ternary kernels. "
+    "PTQ1_0 requires the PrismML llama.cpp fork. Images require the separate Q8 projector "
+    "(0.629 GB) or the MLX 2-bit pack (8.595 GB) which includes "
     "an FP16 vision tower and signed Hadamard transforms. General quality and verbosity are uncalibrated."
 )
 NOVEMBER_MODELS[_bonsai25_key] = replace(
@@ -1589,30 +1593,20 @@ NOVEMBER_MODELS[_bonsai25_key] = replace(
     key=_bonsai25_key,
     name="Ternary Bonsai 2.5 27B",
     native_precision="bf16",
-    native_precision_label="Ternary PTQ1_0 GGUF · 5.99 GB",
+    native_precision_label="Ternary PTQ1_0 text",
     native_precision_note=_bonsai25_note,
     architecture_note=_bonsai25_note,
 )
-_profile(
+_bonsai25_text, _bonsai25_vision = bonsai_gguf_packs(
     _bonsai25_key,
-    "bf16",
     _bonsai25_repo,
     _bonsai25_rev,
     5_993_834_848,
-    None,
-    shares={"bf16": 1.0},
-    container="gguf",
-    scheme=QuantizationScheme("TERNARY PTQ1_0", (), "GGUF ternary packing; optional MTP excluded"),
-    label="Ternary PTQ1_0 GGUF (5.99 GB)",
-    note=(
-        "Exact Ternary-Bonsai-2.5-27B-PTQ1_0.gguf size (5,993,834,848 B; optional -mtp file is "
-        "6,232,818,944 B). Companion packings in the same repo: PQ2_0 (7,253,354,848 B) and "
-        "Q2_0 (7,673,194,848 B). Canonical bf16 key uses BF16 compute as a conservative proxy. "
-        + _bonsai25_note
-    ),
-    runtime="https://github.com/PrismML-Eng/Bonsai-demo",
-    captured_at=CAPTURED_AT_DEC06,
+    629_246_976,
+    original_includes_vision=False,
 )
+CHECKPOINTS[_bonsai25_key, "bf16"] = _bonsai25_text
+ARTIFACTS[_bonsai25_key, _bonsai25_vision.artifact_id] = _bonsai25_vision
 _profile(
     _bonsai25_key,
     "bf16",
@@ -1626,13 +1620,19 @@ _profile(
     label="MLX 2-bit + FP16 vision (8.60 GB)",
     note=(
         "Exact model.safetensors size (8,595,477,990 B) for Apple Silicon MLX 2-bit group-128 "
-        "language weights plus FP16 vision tower. Requires signed Hadamard loader; BF16 compute "
-        "is a conservative proxy."
+        "language weights plus FP16 vision tower. The bundled signed Hadamard loader pins "
+        "mlx==0.32.0, mlx-lm==0.31.3, mlx-vlm==0.6.3 and transformers==5.5.0. "
+        "BF16 compute is a conservative proxy."
     ),
-    runtime="https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit",
-    captured_at=CAPTURED_AT_DEC06,
+    runtime="https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit/blob/aa432fd0e17612f6684e728d4d3c42b6656bcabb/runtime/requirements.txt",
+    captured_at="2026-12-18",
 )
-_source(_bonsai25_key, _bonsai25_repo, _bonsai25_rev, _bonsai25_note, captured_at=CAPTURED_AT_DEC06)
+OPEN_MODEL_ARCHITECTURE_SOURCES[_bonsai25_key] = ModelArchitectureSource(
+    "https://huggingface.co/" + _bonsai25_repo,
+    _bonsai25_rev,
+    "Rechecked 2026-12-18. " + _bonsai25_note,
+    config_path="README.md",
+)
 
 _mcpm5_key = "minicpm5-15b-a2.5b"
 _mcpm5_repo = "openbmb/MiniCPM5-15B-A2.5B"

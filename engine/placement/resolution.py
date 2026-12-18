@@ -11,11 +11,17 @@ from deployment import Deployment, ParallelLayout, ResolvedAssignment
 from domain.assignments import ModelAssignment
 from domain.configuration import PlannerState
 from engine.inference.execution import ExecutionResolution, resolve_execution
-from engine.inference.memory import compute_memory
-from engine.inference.parallelism import tp_supported
+from engine.inference.memory import (
+    compute_memory,
+    host_bytes_by_stage,
+    peak_host_bytes,
+    spark_required_bytes,
+)
+from engine.inference.parallelism import pp_supported, tp_supported
 from engine.inference.results import MemoryResult
 from engine.inference.runtime import spec_runtime_for
 from engine.placement.feasibility import FitIssue, workload_issue
+from engine.placement.hosts import host_overflow
 
 
 @dataclass(frozen=True)
@@ -47,8 +53,14 @@ def evaluate_deployment(
         layout.gpu_count != am.gpu_count
         or layout != ParallelLayout.for_assignment(am, "prefill")
         or not tp_supported(model, layout.tp)
-        or not 1 <= layout.pp <= model.pipeline_blocks
+        or not pp_supported(model, layout.pp)
     ):
+        if recipe := model.spark_recipe:
+            return blocked(
+                "no layout",
+                f"{recipe.runtime} requires {recipe.tp} × DGX Spark per replica "
+                f"with TP{recipe.tp} and one pipeline stage.",
+            )
         return blocked(
             "no layout",
             "No compatible shared prefill and decode layout fits this allocation. Change the GPU count or weights.",
@@ -64,6 +76,7 @@ def evaluate_deployment(
         am.prec,
         state.prefill_efficiency,
         spec,
+        dp=am.prefill_dp,
     )
     decode_mem = compute_memory(
         model,
@@ -75,18 +88,43 @@ def evaluate_deployment(
         am.prec,
         state.decode_efficiency,
         spec,
+        dp=am.dp,
     )
     if decode_mem is None:
-        if recipe := model.tensorfold:
+        if recipe := model.spark_recipe:
+            required = spark_required_bytes(recipe, state.profiled_non_kv_gb)
             return blocked(
                 "doesn't fit",
                 f"Each Spark must fit the weights, runtime and a fixed "
-                f"{recipe.pool_bytes / 1e9:.2f} GB TensorFold KV pool under the memory cap.",
+                f"{recipe.pool_bytes / 1e9:.2f} GB {recipe.runtime} KV pool under the memory cap. "
+                f"Estimated allocation {required / 1e9:.2f} GB per Spark. {recipe.requirements}",
             )
+        if model.host_weight_bytes(am.prec):
+            stages = host_bytes_by_stage(model, am.prec, am.pp)
+            if gpu.unified_memory:
+                return blocked(
+                    "doesn't fit",
+                    "GPU weights, runtime and host tables must fit together in unified memory. "
+                    f"One device needs {max(stages) / 1e9:.3f} GB for tables alone.",
+                )
+            peak = peak_host_bytes(stages, am.tp, am.dp, gpu.node_size)
+            if gpu.system_memory_gb is not None and peak > gpu.system_memory_gb * 1e9:
+                return blocked(
+                    "doesn't fit",
+                    f"Host tables need {peak / 1e9:.3f} GB on the busiest machine, "
+                    f"which has {gpu.system_memory_gb:g} GB of system RAM.",
+                )
         return blocked(
             "doesn't fit",
             "Resident weights and runtime memory exceed the per-GPU budget. Change the weights, GPU count or memory cap.",
         )
+    if model.conditional_memory_on_host and (pool := state.find_gpu(am.gpu_uid)):
+        if peak := host_overflow(state, pool, model, am.prec, layout, am.uid):
+            return blocked(
+                "doesn't fit",
+                f"Co-located host tables need {peak / 1e9:.3f} GB on one machine, "
+                f"which has {gpu.system_memory_gb} GB of system RAM.",
+            )
     return DeploymentEvaluation(layout, execution, prefill_mem, decode_mem, None)
 
 

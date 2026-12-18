@@ -35,6 +35,9 @@ class GPU:
     price_note: str = "Planning estimate; replace with your hardware quote."
     # bytes/s per GPU between machines (scale-out NIC); 25 GB/s = 200 Gb/s per GPU.
     inter_node_bw: float = 25e9
+    # One physical CPU/GPU memory pool per SoC. The GPU-visible limit can
+    # be smaller than the installed RAM (e.g. Ryzen AI Max).
+    unified_memory: bool = False
 
     @property
     def mem_gb(self) -> float:
@@ -276,6 +279,7 @@ GPUS: dict[str, GPU] = {
         5e15,
         100e9,
         2,
+        system_memory_gb=496,
     ),
     # NVIDIA reference specs for one GPU in the rack-only 72-GPU NVLink 6 domain.
     "RUBIN_NVL72": GPU(
@@ -1134,7 +1138,7 @@ GPU_CARDS: list[GPUCard] = [
         "252 GB HBM3e + 496 GB LPDDR5X",
         "Deskside AI development, local fine-tuning, and large-model inference",
         (GPUPlannerOption("Add Station", "DGX_STATION_GB300"),),
-        "System-only GB300 desktop superchip profile. Planner capacity uses the 252GB GPU HBM pool; coherent CPU memory is noted but not counted for model weights or KV cache.",
+        "System-only GB300 desktop superchip profile. GPU weights and KV use 252 GB HBM. Host tables use separate CPU memory.",
     ),
     GPUCard(
         "GB200 NVL72",
@@ -1707,8 +1711,16 @@ for _key, _config in TINYBOX_GPU_CONFIGS.items():
 
 # Quote confidence and unified-memory capacity are independent of pool size.
 for _gpu in GPUS.values():
-    if _gpu.vendor == "apple" or _gpu.key in {"DGX_SPARK", "JETSON_AGX_THOR"}:
-        _gpu.system_memory_gb = _gpu.mem_gb
+    if _gpu.vendor == "apple" or _gpu.key in {
+        "DGX_SPARK",
+        "JETSON_AGX_THOR",
+        "RTX_SPARK_ASUS_GR1X_64",
+        "RTX_SPARK_MSI_EDGEMESA_128",
+        "RYZEN_AI_MAX_395_128",
+    }:
+        _gpu.unified_memory = True
+        if _gpu.system_memory_gb is None:
+            _gpu.system_memory_gb = _gpu.mem_gb
     if GPU_TCO_PRICE_USD[_gpu.key] <= 0:
         _gpu.price_note = (
             "Quote required for this configuration. Cost is excluded until you enter TCO."

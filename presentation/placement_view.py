@@ -22,9 +22,10 @@ from engine.inference.communication import (
     pp_boundary_counts,
 )
 from engine.inference.decode import compute_decode
-from engine.inference.memory import compute_memory
+from engine.inference.memory import compute_memory, host_bytes_by_stage
 from engine.inference.runtime import spec_runtime_for
 from engine.placement.feasibility import probe_batch_sizes
+from engine.placement.hosts import pack_copy
 from engine.placement.resolution import evaluate_deployment
 from engine.placement.strategies import preferred_strategy
 from presentation.formatting import layout_label, short_model_name
@@ -57,14 +58,15 @@ def _layout_row(
     spec = spec_runtime_for(state, am, m)
     machines = _machines(tp, pp, dp, g.node_size, am.gpu_count)
     copy_machines: dict[int, set[int]] = {}
-    first_stage_machine: dict[int, int] = {}
+    host_by_machine = [0.0] * len(machines)
+    host_stages = host_bytes_by_stage(m, am.prec, pp)
     for mi, machine in enumerate(machines):
         for slot in machine:
             if slot["rep"] is None:
                 continue
             copy_machines.setdefault(slot["rep"], set()).add(mi)
-            if slot["stage"] == 0 and slot["rank"] == 0:
-                first_stage_machine[slot["rep"]] = mi
+            if slot["rank"] == 0:
+                host_by_machine[mi] += host_stages[slot["stage"]]
     span = max((len(v) for v in copy_machines.values()), default=1)
     # Machines that share a split copy with each machine (network actually used).
     partner_sets: list[set[int]] = [set() for _ in machines]
@@ -74,13 +76,17 @@ def _layout_row(
     partners = [", ".join(f"M{p + 1}" for p in sorted(ps)) for ps in partner_sets]
     _, pp_cross = pp_boundary_counts(tp, pp, g)
     tp_cross = tp > g.node_size
-    host_per_copy = m.host_weight_bytes(am.prec)
-    host_by_machine = [0.0] * len(machines)
-    for mi in first_stage_machine.values():
-        host_by_machine[mi] += host_per_copy
-
     mem = compute_memory(
-        m, tp, pp, g, state.mu, state.profiled_non_kv_gb, am.prec, state.decode_efficiency, spec
+        m,
+        tp,
+        pp,
+        g,
+        state.mu,
+        state.profiled_non_kv_gb,
+        am.prec,
+        state.decode_efficiency,
+        spec,
+        dp=dp,
     )
     peak_tps, peak_bs, step_ms = 0, 0, 0.0
     for bs in probe_batch_sizes(dp):
@@ -162,20 +168,22 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
     capacities = [node_size] * full + ([rem] if rem else [])
     n_machines = len(capacities)
     slots_by_machine: list[list[Optional[dict]]] = [[None] * cap for cap in capacities]
-    free_idx = [0] * n_machines
+    host_by_machine = [0.0] * n_machines
+    free = capacities.copy()
     partner_sets: list[set[int]] = [set() for _ in range(n_machines)]
     models_summary: list[dict] = []
     any_span = False
     any_ep_cross = False
 
     def _assign_slot(mi: int, slot_data: dict) -> None:
-        pos = free_idx[mi]
+        if slot_data["rank"] == 0:
+            host_by_machine[mi] += host_stages[slot_data["stage"]]
+        pos = capacities[mi] - free[mi] - 1
         prev = slots_by_machine[mi][pos - 1] if pos > 0 else None
         slot_data["copy_start"] = bool(
             prev is not None and prev["uid"] == slot_data["uid"] and prev["rep"] != slot_data["rep"]
         )
         slots_by_machine[mi][pos] = slot_data
-        free_idx[mi] += 1
 
     active_models = [am for am in state.models if am.gpu_uid == gp.uid and am.gpu_count > 0]
     for am in active_models:
@@ -187,6 +195,7 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
         if tp <= 0 or pp <= 0 or dp <= 0 or tp * pp * dp != am.gpu_count:
             tp, pp, dp = 1, 1, am.gpu_count
 
+        host_stages = host_bytes_by_stage(m, am.prec, pp)
         evaluation = evaluate_deployment(state, am, g)
         mem = (
             evaluation.prefill_memory
@@ -194,93 +203,32 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
             else evaluation.decode_memory
         )
         kv_gb = (mem.kv_budget / 1e9) if mem else 0.0
-        copy_size = tp * pp
         sname = short_model_name(m.name)
         layout_str = layout_label(tp, pp, dp)
         model_max_span = 1
 
         for rep in range(dp):
             copy_machines: set[int] = set()
-            whole_mi = next(
-                (i for i in range(n_machines) if capacities[i] - free_idx[i] >= copy_size),
-                None,
-            )
-            if whole_mi is not None:
-                for stage in range(pp):
-                    for rank in range(tp):
-                        _assign_slot(
-                            whole_mi,
-                            {
-                                "uid": am.uid,
-                                "model_key": am.model_key,
-                                "name": m.name,
-                                "short_name": sname,
-                                "color": m.color,
-                                "rep": rep,
-                                "dp": dp,
-                                "stage": stage,
-                                "pp": pp,
-                                "rank": rank,
-                                "tp": tp,
-                                "layout": layout_str,
-                                "kv_gb": kv_gb,
-                            },
-                        )
-                copy_machines.add(whole_mi)
-            else:
-                for stage in range(pp):
-                    tp_mi = next(
-                        (i for i in range(n_machines) if capacities[i] - free_idx[i] >= tp),
-                        None,
-                    )
-                    if tp_mi is not None:
-                        for rank in range(tp):
-                            _assign_slot(
-                                tp_mi,
-                                {
-                                    "uid": am.uid,
-                                    "model_key": am.model_key,
-                                    "name": m.name,
-                                    "short_name": sname,
-                                    "color": m.color,
-                                    "rep": rep,
-                                    "dp": dp,
-                                    "stage": stage,
-                                    "pp": pp,
-                                    "rank": rank,
-                                    "tp": tp,
-                                    "layout": layout_str,
-                                    "kv_gb": kv_gb,
-                                },
-                            )
-                        copy_machines.add(tp_mi)
-                    else:
-                        for rank in range(tp):
-                            any_mi = next(
-                                (i for i in range(n_machines) if free_idx[i] < capacities[i]),
-                                None,
-                            )
-                            if any_mi is None:
-                                break
-                            _assign_slot(
-                                any_mi,
-                                {
-                                    "uid": am.uid,
-                                    "model_key": am.model_key,
-                                    "name": m.name,
-                                    "short_name": sname,
-                                    "color": m.color,
-                                    "rep": rep,
-                                    "dp": dp,
-                                    "stage": stage,
-                                    "pp": pp,
-                                    "rank": rank,
-                                    "tp": tp,
-                                    "layout": layout_str,
-                                    "kv_gb": kv_gb,
-                                },
-                            )
-                            copy_machines.add(any_mi)
+            for mi, stage, rank in pack_copy(free, tp, pp):
+                _assign_slot(
+                    mi,
+                    {
+                        "uid": am.uid,
+                        "model_key": am.model_key,
+                        "name": m.name,
+                        "short_name": sname,
+                        "color": m.color,
+                        "rep": rep,
+                        "dp": dp,
+                        "stage": stage,
+                        "pp": pp,
+                        "rank": rank,
+                        "tp": tp,
+                        "layout": layout_str,
+                        "kv_gb": kv_gb,
+                    },
+                )
+                copy_machines.add(mi)
 
             if len(copy_machines) > 1:
                 any_span = True
@@ -409,6 +357,7 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
                 "groups": groups,
                 "cols": min(len(slots), 8),
                 "used": used,
+                "host_gb": host_by_machine[mi] / 1e9,
                 "total": len(slots),
                 "partners": partners,
                 "hot_kind": mach_hot_kind,
@@ -446,7 +395,7 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
     else:
         display_machines = raw_machines
 
-    total_used = sum(free_idx)
+    total_used = gp.count - sum(free)
     return {
         "machines": display_machines,
         "n_machines": n_machines,

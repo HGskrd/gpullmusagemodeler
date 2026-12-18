@@ -3,8 +3,16 @@
 from dataclasses import replace
 from functools import lru_cache
 
+from .asr_artifacts import JAIS_WER, NEMO_IQ4, with_speech_recipe
 from .catalog import index_checkpoints
-from .deepseek_spark import TENSORFOLD_RECIPES
+from .deepseek_spark import SPARK_RECIPES
+from .local_deployments import (
+    LAGUNA_DRAFT,
+    LAGUNA_NVFP4,
+    LOCAL_RECIPES,
+    QWEN_PLE_BYTES,
+    QWEN_PLE_PARAMS,
+)
 from .model_class import MODEL_ARTIFACT_PROFILES, MODEL_QUANTIZATION_PROFILES, Model
 from .models import LEGACY_TEXT_NATIVE_PRECISIONS, MODELS
 from .specs import (
@@ -86,12 +94,16 @@ def configured_model(
     validate_settings(execution, kv, recurrent)
     validate_runtime(serving_runtime, runtime_version)
     precision = artifact_precision(model, artifact_id) if artifact_id else None
-    # Even a legacy precision assignment can request a specific verifier.
+    # A configured text pack must lose image eligibility even for legacy execution.
+    profile = MODEL_ARTIFACT_PROFILES.get((model_key, artifact_id))
     if (
         execution == kv == recurrent == "legacy"
         and serving_runtime == "generic"
         and not runtime_version
+        and artifact_id != NEMO_IQ4.artifact_id
         and (precision is None or artifact_id == default_artifact_id(model, precision))
+        and not (profile and profile.text_only)
+        and (model_key, artifact_id) not in LOCAL_RECIPES
     ):
         return model
     return _configured_model(
@@ -120,17 +132,55 @@ def _configured_model(
     # Catalog identity also prevents stale configured copies when tests or a
     # future catalog reload replace an immutable Model at the same key.
     model = MODELS[model_key]
-    if recipe := TENSORFOLD_RECIPES.get((model_key, artifact_id)):
+    if artifact_id == NEMO_IQ4.artifact_id:
+        model = with_speech_recipe(model, NEMO_IQ4.precision_key)
+    if artifact_id in JAIS_WER:
+        model = replace(
+            model, architecture_note=MODEL_ARTIFACT_PROFILES[(model_key, artifact_id)].notes
+        )
+    if local := LOCAL_RECIPES.get((model_key, artifact_id)):
+        # Both Laguna companions have the same six-layer BF16 geometry.
+        # Keep the draft identity and recommended depth specific to the target.
+        drafts = tuple(
+            replace(
+                draft,
+                label="DFlash · Laguna NVFP4",
+                source=LAGUNA_DRAFT,
+                evidence_url=LAGUNA_DRAFT,
+                downloads_30d=7_037,
+                default_k=7,
+                note="Matched NVFP4 target. BF16 drafter. Acceptance and speed are uncalibrated.",
+            )
+            for draft in model.speculative_profiles
+            if local is LAGUNA_NVFP4 and draft.method == "dflash"
+        )
+        model = replace(
+            model,
+            architecture_note=local.description,
+            max_context_tokens=local.context,
+            speculative_profiles=drafts,
+        )
+        if model_key == "qwen38-flash-next":
+            model = replace(
+                model,
+                conditional_memory_params=QWEN_PLE_PARAMS,
+                conditional_memory_weight_bytes=QWEN_PLE_BYTES,
+                conditional_memory_on_host=bool(local.profile.host_weight_bytes_override),
+                conditional_memory_lookup_bytes_per_token=2560 * 9 / 16,
+            )
+    if recipe := SPARK_RECIPES.get((model_key, artifact_id)):
         layout = model.shared_sparse_attention
-        assert layout is not None
-        if recipe.cache_precision == "fp8":
+        if layout is not None and recipe.cache_precision in {"fp8", "q5"}:
             # Read proxy for FP8 MLA: 448 FP8 + 64 BF16 RoPE + 8 scale bytes,
-            # and 128 FP8 + 4 scale bytes for index keys. The replicated pool
-            # is budgeted separately from per-query gathers and local scratch.
+            # and 128 FP8 + 4 scale bytes for index keys. Use the same
+            # conservative read proxy for Q5. Capacity uses the actual pool.
             layout = replace(layout, main_bytes_per_row=584, index_bytes_per_row=132)
         model = replace(
             model,
-            attention_label="CED / CSA2 · " + recipe.profile.kv_cache_format,
+            attention_label=("CED / CSA2 · " if layout else "") + recipe.profile.kv_cache_format,
+            max_context_tokens=min(recipe.context, model.max_context_tokens),
+            max_output_tokens=recipe.max_output or model.max_output_tokens,
+            moe_routed_experts=recipe.routed_experts or model.moe_routed_experts,
             architecture_note=recipe.description,
             shared_sparse_attention=layout,
             speculative_profiles=(),
@@ -168,6 +218,8 @@ def artifact_options(model: Model) -> list[dict]:
         )
     for profile in profiles:
         is_native = profile.artifact_id == native
+        recipe = SPARK_RECIPES.get((base.key, profile.artifact_id))
+        notes = recipe.description if recipe else profile.notes
         options.append(
             {
                 "key": profile.artifact_id,
@@ -175,7 +227,7 @@ def artifact_options(model: Model) -> list[dict]:
                 "label": f"Native · {base.native_precision_display}"
                 if is_native
                 else f"{profile.label} · artifact",
-                "description": f"{profile.source_repo}@{profile.source_revision[:12]}. {profile.notes}",
+                "description": f"{profile.source_repo}@{profile.source_revision[:12]}. {notes}",
                 "checkpoint_bytes": profile.total_weight_bytes,
                 "evidence": profile.storage_evidence,
                 "evidence_details": {
@@ -220,7 +272,9 @@ def artifact_options(model: Model) -> list[dict]:
             }
         )
     for prec in PRECISIONS:
-        if prec == base.native_precision_key or any(p.precision_key == prec for p in profiles):
+        # An alternative using a compatibility slot (EXL3, GGUF, etc.) must
+        # leave the same generic choices exposed here and in quick add.
+        if prec == base.native_precision_key or (base.key, prec) in MODEL_QUANTIZATION_PROFILES:
             continue
         options.append(
             {

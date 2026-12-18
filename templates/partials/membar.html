@@ -21,11 +21,11 @@
         <span class="memlab">{{ m.name }}</span><span class="mr-bad">{{ memory_info.issue.label }}</span>
       </div>
       {% else %}
-      {% set w = memory.weights %}
+      {% set w = memory.budgeted_weights %}
       {% set non_kv = memory.profiled_non_kv %}
       {% set kv = memory.kv_reserved %}
       {% set phase_letter = 'F' if m.is_decision_model else 'E' if is_embedding_workload and m.is_embedding_model else ('P' if mem_phase == 'prefill' else 'D') %}
-      <div class="memrow" title="{{ m.name }} ({{ phase_letter }} {{ strategy_label(phase_tp, phase_pp, am.prefill_dp if mem_phase == 'prefill' else am.dp) }}) · {{ am.gpu_count }}× {{ g.name }} · per GPU: weights {{ (w / 1e9)|round(1) }} GB, runtime {{ (non_kv / 1e9)|round(1) }} GB, {{ buffer_label }} {{ (kv / 1e9)|round(1) }} GB, budget {{ (g.mem * state.mu / 1e9)|round(1) }} of {{ (g.mem / 1e9)|round(0)|int }} GB">
+      <div class="memrow" title="{{ m.name }} ({{ phase_letter }} {{ strategy_label(phase_tp, phase_pp, am.prefill_dp if mem_phase == 'prefill' else am.dp) }}) · {{ am.gpu_count }}× {{ g.name }} · {% if memory.shared_host_charge %}limiting device: {{ (w / 1e9)|round(1) }} GB weights including {{ (memory.shared_host_charge / 1e9)|round(1) }} GB charged for shared host tables{% else %}per GPU: weights {{ (w / 1e9)|round(1) }} GB{% endif %}, runtime {{ (non_kv / 1e9)|round(1) }} GB, {{ buffer_label }} {{ (kv / 1e9)|round(1) }} GB, budget {{ (g.mem * state.mu / 1e9)|round(1) }} of {{ (g.mem / 1e9)|round(0)|int }} GB">
         <span class="memlab"><span class="dot" style="background:{{ m.color }};"></span><span class="ell">{{ m.name }}</span><span class="M">×{{ am.gpu_count }}</span></span>
         <span class="membar">
           <i style="width:{{ [w / g.mem * 100, 100]|min }}%;background:{{ m.color }};"></i>

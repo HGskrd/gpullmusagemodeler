@@ -107,7 +107,8 @@ def test_checkpoint_storage_and_reference_runtime_casts_are_independent():
 def test_bolt_q4_is_full_gguf_storage_with_bf16_compute():
     model = MODELS["nemotron35-bolt-e4b"]
     artifact = next(p for p in artifact_profiles(model.key) if p.container == "gguf")
-    assert artifact.total_weight_bytes == 6180446208
+    assert artifact.total_weight_bytes == 6_180_446_624
+    assert artifact.source_revision == "f42033d1f1cbbb6c01610ee05d33644e7a611f49"
     assert artifact.compute_precision_shares == {"bf16": 1.0}
     configured = replace(model, selected_artifact_id=artifact.artifact_id, execution_backend="auto")
     execution = resolve_execution(GPUS["H200"], configured, artifact.precision_key)

@@ -234,7 +234,7 @@ def model_add(s):
         return jsonify({"error": "Invalid model key"}), 400
 
     try:
-        add_model(s, model_key)
+        add_model(s, model_key, artifact_id=request.form.get("artifact_id", ""))
     except ValueError as error:
         # "Doesn't fit anywhere" is the clearest friction signal; log it.
         record_event(

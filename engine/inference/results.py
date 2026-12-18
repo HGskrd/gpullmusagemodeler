@@ -13,6 +13,13 @@ class MemoryResult:
     kv_reserved: float
     kv_budget: float
     kv_per_token: float
+    # Loss of GPU cache space to host tables after applying both the
+    # per-device and shared physical caps. Distinct from bytes per copy.
+    shared_host_charge: float = 0.0
+
+    @property
+    def budgeted_weights(self) -> float:
+        return self.weights + self.shared_host_charge
 
 
 @dataclass

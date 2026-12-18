@@ -102,6 +102,7 @@ class PartialRenderSmokeTests(unittest.TestCase):
                         "/use-cases",
                         "/picker/gpu?panel=A",
                         "/picker/model?panel=A&kind=text",
+                        "/picker/model/artifacts?panel=A&model_key=deepseek-v4.1-flash-1214",
                         "/picker/project?panel=A",
                         "/econ/supply",
                         "/econ/flow",

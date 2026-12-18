@@ -26,6 +26,10 @@
             {% if not has_gpus %}disabled title="Add a GPU first"{% else %}title="Dim models that do not fit on the free GPUs of the pool they would be added to"{% endif %}>
       Fits free GPUs
     </button>
+    <button type="button" class="sm model-picker-chip" data-model-filter="published"
+            aria-pressed="false" title="Prioritize rows with published weights. Runtime support is checked separately.">
+      Published weights
+    </button>
     {% if active_kind == "llm" %}
     <button type="button" class="sm model-picker-chip" data-model-filter="quality"
             aria-pressed="false"
@@ -41,25 +45,38 @@
     <div class="cat">{{ cat }}</div>
     {% for row in rows %}
     {% set m = row.model %}
+    <div class="model-picker-entry">
     <button type="button"
             class="item model-picker-row"
             data-model-row
             data-model-match="{{ row.search_text }}"
             data-pass-fit="{{ 1 if row.passes_fit else 0 }}"
+            data-pass-published="{{ 1 if row.published else 0 }}"
             data-pass-quality="{{ 1 if row.passes_quality else 0 }}"
-            hx-post="/model/add"
-            hx-target="#main-content"
-            hx-swap="innerHTML"
+            {% if row.fit == 'none' %}
+            data-show-weights title="See weight options and deployment requirements"
+            {% else %}
+            hx-post="/model/add" hx-target="#main-content" hx-swap="innerHTML"
+            {% endif %}
             hx-vals='{"panel":"{{ panel }}","model_key":"{{ m.key }}"}'>
       <span class="dot" style="background:{{ m.color }};"></span>
       <span class="model-picker-name">{{ m.name }}
-        <span class="model-picker-sub">{% if m.local_capacity_proxy %}Hypothetical local estimate · {% endif %}{% if active_kind == "asr" %}{{ m.asr_mode_label }} · {% endif %}{{ m.size_label }}{% if row.weights_gb is not none %} · {{ '%.1f'|format(row.weights_gb) }} GB {{ row.precision_label }}{% endif %}</span>
+        <span class="model-picker-sub">{% if active_kind == "asr" %}{{ m.asr_mode_label }} · {% endif %}{{ m.size_label }}{% if row.weights_gb is not none %} · {{ '%.1f'|format(row.weights_gb) }} GB {{ row.precision_label }}{% endif %}</span>
+        {% if row.conditions %}<span class="model-picker-sub{% if not row.published %} model-estimate{% endif %}">{{ row.conditions }}</span>{% endif %}
       </span>
       <span class="model-picker-fit fit-{{ row.fit }}" title="{{ row.fit_title }}">{{ row.fit_label }}</span>
       {% if row.quality is not none %}
       <span class="model-picker-q" title="General quality{% if m.quality_confidence == 0 %} (discounted placeholder){% endif %}.{% if row.quality_matches %} Meets quality and capability requirements for {{ row.quality_matches[:3]|join(', ') }}{% if row.quality_matches|length > 3 %} and {{ row.quality_matches|length - 3 }} more{% endif %}.{% elif row.quality_matches is not none %} No use case matches the task scores and capabilities.{% endif %}">q {{ '%.2f'|format(row.quality) }}</span>
       {% endif %}
     </button>
+    <details class="model-picker-more">
+      <summary aria-label="Compare weights for {{ m.name }}"
+               hx-get="/picker/model/artifacts?panel={{ panel }}&amp;model_key={{ m.key }}"
+               hx-trigger="click once" hx-target="next .model-picker-options"
+               hx-swap="innerHTML">Weights</summary>
+      <div class="model-picker-options"><span class="model-choice-note">Checking placements…</span></div>
+    </details>
+    </div>
     {% endfor %}
   </div>
 {% endfor %}

@@ -37,7 +37,7 @@
       </div>
       <div class="tsc-c">
         {% if r.info.mem %}
-        <span class="tsc-mem" title="Per GPU of {{ r.gpu_mem_gb|round|int }} GB: weights {{ '%.1f'|format(r.weights_gb) }} · runtime {{ '%.1f'|format(r.runtime_gb) }} · KV {{ '%.1f'|format(r.kv_gb) }} · budget {{ (st.mu * 100)|round|int }}%">
+        <span class="tsc-mem" title="Per GPU of {{ r.gpu_mem_gb|round|int }} GB: weights {{ '%.1f'|format(r.weights_gb) }}{% if r.info.mem and r.info.mem.shared_host_charge %} (includes {{ '%.1f'|format(r.info.mem.shared_host_charge / 1e9) }} for shared host tables){% endif %} · runtime {{ '%.1f'|format(r.runtime_gb) }} · KV {{ '%.1f'|format(r.kv_gb) }} · budget {{ (st.mu * 100)|round|int }}%">
           <i style="width:{{ ([r.weights_gb / r.gpu_mem_gb * 100, 100]|min)|round(2) }}%;background:{{ m.color }};"></i>
           <i style="width:{{ (r.runtime_gb / r.gpu_mem_gb * 100)|round(2) }}%;background:var(--amber);"></i>
           <i style="width:{{ (r.kv_gb / r.gpu_mem_gb * 100)|round(2) }}%;background:{{ m.color }};opacity:.35;"></i>

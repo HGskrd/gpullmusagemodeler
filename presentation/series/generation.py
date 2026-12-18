@@ -355,14 +355,14 @@ def chart_user_pareto(
                     # Short name for the label drawn at the line's end.
                     "short_label": (
                         model.name.removesuffix(" 552B + 196B Engram") + " · EXL3"
-                        if model.tensorfold
+                        if model.spark_recipe
                         else model.name
                     )
                     + (" (B)" if is_b else ""),
                     **({"draft_label": draft} if draft else {}),
                     **(
-                        {"stream_limit": model.tensorfold.streams * am.dp}
-                        if model.tensorfold
+                        {"stream_limit": model.spark_recipe.streams * am.dp}
+                        if model.spark_recipe
                         else {}
                     ),
                     "hardware": _hardware_label(am, gpu),

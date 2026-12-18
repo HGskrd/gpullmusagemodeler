@@ -155,6 +155,16 @@ def workload_issue(
     spec: SpecRuntime | None = None,
 ) -> FitIssue | None:
     """Explain a resident layout with no capacity at the current workload."""
+    if model.text_only_artifact and any(
+        p.workload_kind == "llm"
+        and "images" in p.requires
+        and (p.tokens_day > 0 or p.latent_jobs_day > 0)
+        for p in state.projects
+    ):
+        return FitIssue(
+            "needs vision",
+            "This text-only pack omits the projector. Select a vision pack to serve image requests.",
+        )
     if _sample_performance(state, model, gpu, prec, layout, 1, spec, "decode") is not None:
         if model_workload_kind(model) == "llm":
             prefill = prefill_probe(state, model, gpu, prec, layout, spec)

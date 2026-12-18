@@ -6,6 +6,7 @@ from typing import Optional
 
 from data import (
     EMBEDDING_DOC_BUCKETS,
+    GPU,
     INPUT_BUCKETS,
     OUTPUT_BUCKETS,
     PRECISIONS,
@@ -24,7 +25,7 @@ from engine.inference.embedding import (
     embedding_length_options,
     embedding_sequence_length,
 )
-from engine.inference.memory import hybrid_stage_weights
+from engine.inference.memory import host_bytes_by_stage, hybrid_stage_weights, peak_host_bytes
 from engine.inference.parallelism import strategy_label
 from engine.inference.runtime import required_spec_runtime, spec_optimization_for, spec_runtime_for
 from engine.inference.speculation import resolve_spec_runtime
@@ -54,6 +55,33 @@ from presentation.cards.options import (
     _precision_options,
     _quantization_profile_alerts,
 )
+
+
+def _host_memory_note(am: ModelAssignment, gpu: GPU | None) -> str:
+    m = am.model
+    host = m.host_weight_bytes(am.prec)
+    if not host:
+        return ""
+    name = "N-gram table" if "N-gram" in m.attention_label else "Engram"
+    note = f"System RAM for {name}: {host / 1e9:.3f} GB per model copy"
+    if not gpu or not am.gpu_count or min(am.tp, am.pp, am.dp) < 1:
+        return note + ". Check available RAM on the target machine."
+    stages = host_bytes_by_stage(m, am.prec, am.pp)
+    if gpu.unified_memory:
+        note += (
+            ". Tables share unified memory with GPU weights, runtime and KV. "
+            f"Up to {max(stages) / 1e9:.3f} GB per device."
+        )
+    else:
+        peak = peak_host_bytes(stages, am.tp, am.dp, gpu.node_size)
+        note += f", outside VRAM. Up to {peak / 1e9:.3f} GB per machine."
+        if gpu.system_memory_gb is None:
+            return (
+                note
+                + " Provision host RAM separately. Host capacity and transfer latency are not validated."
+            )
+        note += f" Installed host RAM is {gpu.system_memory_gb:g} GB per machine."
+    return note + " Loader overhead and lookup latency are unmeasured."
 
 
 def _speculation_details(state, am, model, gpu, spec_runtime, decode_max_slots):
@@ -394,12 +422,13 @@ def _build_model_info(
         "precision_options": precision_options,
         "artifact_options": artifact_options(model),
         "weight_memory": weight_memory,
+        "host_memory_note": _host_memory_note(am, gpu),
         "replica_weight_gb": replica_weight_gb,
         "weight_components": model.weight_components(am.prec),
         "execution": evaluation.execution,
         "kv_format": (
-            model.tensorfold.profile.kv_cache_format
-            if model.tensorfold
+            model.spark_recipe.profile.kv_cache_format
+            if model.spark_recipe
             else "fixed mixed runtime layout"
             if model.shared_sparse_attention
             else f"{model.kv_cache_bytes_per_elem(am.prec) * 8:.0f}-bit"
@@ -570,7 +599,7 @@ def tech_scorecard(state: PlannerState, econ: dict) -> list[dict]:
                 "speed_full": speed_full,
                 "slots": slots,
                 "gpu_mem_gb": gpu.mem / 1e9,
-                "weights_gb": (mem.weights / 1e9) if mem else 0.0,
+                "weights_gb": (mem.budgeted_weights / 1e9) if mem else 0.0,
                 "runtime_gb": (mem.profiled_non_kv / 1e9) if mem else 0.0,
                 "kv_gb": (mem.kv_reserved / 1e9) if mem else 0.0,
             }

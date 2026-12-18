@@ -10,8 +10,9 @@ from data.checkpoints import QUANTIZATION_CAPTURED_AT as QUANTIZATION_CAPTURED_A
 from data.checkpoints import _artifact_profile as _artifact_profile
 from data.checkpoints import _nvfp4_profile as _nvfp4_profile
 
-from .deepseek_spark import TENSORFOLD_RECIPES, TensorFoldRecipe
+from .deepseek_spark import SPARK_RECIPES, SparkRecipe
 from .hybrid_moe import HybridMoE
+from .local_deployments import LOCAL_RECIPES, LocalRecipe
 from .model_sources import UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES
 from .specs import (
     PRECISION_SPECS,
@@ -76,6 +77,10 @@ class RealtimeProfile:
     diarization: tuple[int, int, int] | None = None
     ssm_state_size: int = 0
     h100_reference_streams: int = 0
+    # Separate loader companion. It is never cast with the decoder or read
+    # once per output token. Its own preprocessing time needs calibration.
+    tokenizer_resident_bytes: int = 0
+    single_device: bool = False
 
     @property
     def output_unit(self) -> str:
@@ -101,6 +106,18 @@ class DecisionProfile:
     vocab_size: int = 0
     text_params: int = 0
     locate_params: int = 0  # additional resident adapter/head used only for spans
+    max_questions: int = 0  # zero means no published limit
+
+    def supports_request(self, primitive: str, questions: int, options: int) -> bool:
+        """Check the complete request before scheduling any forward passes."""
+        return (
+            primitive in self.task_primitives
+            and questions >= 1
+            and (not self.max_questions or questions <= self.max_questions)
+            and (primitive != "span_extraction" or questions <= 128)
+            and options >= max(2, self.min_options)
+            and (not self.max_options or options <= self.max_options)
+        )
 
 
 DECISION_PROFILES: dict[str, DecisionProfile] = {}
@@ -562,6 +579,10 @@ class Model:
     max_output_tokens: int = 0
 
     @property
+    def local_recipe(self) -> LocalRecipe | None:
+        return LOCAL_RECIPES.get((self.key, self.selected_artifact_id))
+
+    @property
     def local_capacity_proxy(self) -> bool:
         """True when a hosted release has no public local checkpoint."""
         return self.key in UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES
@@ -593,6 +614,8 @@ class Model:
             else DEFAULT_MODEL_CAPABILITIES
         )
         capabilities = (base | self.extra_capabilities) - {"ctx_128k"}
+        if self.text_only_artifact:
+            capabilities = capabilities - {"images"}
         if (
             not self.is_asr_model
             and not self.is_embedding_model
@@ -657,21 +680,20 @@ class Model:
 
     @property
     def size_label(self) -> str:
-        def fmt_b(params: float) -> str:
+        def fmt_params(params: float) -> str:
             b = params / 1e9
             if b >= 1000:
                 return f"{b / 1000:.1f}T"
             if b < 1:
-                return f"{b:.2f}".rstrip("0").rstrip(".")
+                return f"{b:.2f}".rstrip("0").rstrip(".") + "B"
             if b < 10:
-                return f"{b:.1f}".rstrip("0").rstrip(".")
-            return f"{b:.0f}"
+                return f"{b:.1f}".rstrip("0").rstrip(".") + "B"
+            return f"{b:.0f}B"
 
-        tp_b = fmt_b(self.total_params)
-        ap_b = fmt_b(self.active_params)
+        total = fmt_params(self.total_params)
         if self.is_moe:
-            return f"{tp_b}B-A{ap_b}B"
-        return f"{tp_b}B"
+            return f"{total}-A{fmt_params(self.active_params)}"
+        return total
 
     @property
     def hidden_size(self) -> int:
@@ -795,13 +817,19 @@ class Model:
         return self.total_params * self.weight_bytes_per_param(prec)
 
     @property
-    def tensorfold(self) -> TensorFoldRecipe | None:
-        return TENSORFOLD_RECIPES.get((self.key, self.selected_artifact_id))
+    def spark_recipe(self) -> SparkRecipe | None:
+        return SPARK_RECIPES.get((self.key, self.selected_artifact_id))
+
+    @property
+    def tensorfold(self) -> SparkRecipe | None:
+        """Compatibility accessor for TensorFold consumers."""
+        recipe = self.spark_recipe
+        return recipe if recipe and recipe.runtime == "TensorFold" else None
 
     @property
     def system_ram_weight_bytes(self) -> float:
         """Host table storage per model copy, excluding runtime/loader overhead."""
-        if self.tensorfold:
+        if self.spark_recipe:
             return 0.0
         return self.conditional_memory_weight_bytes if self.conditional_memory_on_host else 0.0
 
@@ -824,9 +852,15 @@ class Model:
 
     def gpu_weight_bytes(self, prec: str) -> float:
         """Resident GPU weights, excluding separately provisioned host tables."""
+        recipe = self.spark_recipe
+        if recipe and normalize_precision(prec) == recipe.profile.precision_key:
+            return recipe.weights_per_rank * recipe.tp
         if self.hybrid_moe:
             return self.hybrid_moe.stage_bytes(self.hidden_size, 1, 1, self.conversion_bpp(prec))[0]
-        resident = self.weight_bytes(prec) - self.host_weight_bytes(prec)
+        companion = self.realtime_profile.tokenizer_resident_bytes if self.realtime_profile else 0
+        resident = self.weight_bytes(prec) - self.host_weight_bytes(prec) + companion
+        if (local := self.local_recipe) and prec == local.profile.precision_key:
+            resident += local.repacked_bytes
         if (
             normalize_precision(prec) == self.native_precision_key
             and self.native_runtime_weight_bytes
@@ -840,15 +874,20 @@ class Model:
                     self.total_params
                     - (self.conditional_memory_params if self.conditional_memory_on_host else 0)
                 )
-                * 2.0,
+                * 2.0
+                + companion,
             )
+        profile = self.quantization_profile(prec)
+        if profile and profile.resident_weight_floor_bytes:
+            resident = max(resident, profile.resident_weight_floor_bytes)
         return resident
 
     def weight_memory(self, prec: str, *, gpu_bytes: float | None = None) -> WeightMemory:
         checkpoint = self.weight_bytes(prec)
         gpu = self.gpu_weight_bytes(prec) if gpu_bytes is None else gpu_bytes
         host = self.host_weight_bytes(prec)
-        repacking = max(0.0, gpu + host - checkpoint)
+        companion = self.realtime_profile.tokenizer_resident_bytes if self.realtime_profile else 0
+        repacking = max(0.0, gpu + host - companion - checkpoint)
         return WeightMemory(
             checkpoint,
             gpu,
@@ -996,17 +1035,33 @@ class Model:
                 return None
         return get_quantization_profile(self.key, prec)
 
+    @property
+    def text_only_artifact(self) -> bool:
+        # The unconfigured family still advertises all available modalities.
+        profile = MODEL_ARTIFACT_PROFILES.get((self.key, self.selected_artifact_id))
+        return bool(profile and profile.text_only)
+
     def weight_precision_display(self, prec: str, fallback: str = "") -> str:
         """Distinguish checkpoint storage from the compatibility precision slot."""
         profile = self.quantization_profile(prec)
+        if profile and self.local_recipe and profile.artifact_id == self.selected_artifact_id:
+            return profile.label
         if profile and (self.is_embedding_model or self.is_decision_model):
             if set(profile.storage_format_counts) == {"F32"}:
                 return "FP32"
             if set(profile.storage_format_counts) == {"F16"}:
                 return "FP16"
+        if profile and profile.format_scheme.encoding == "TERNARY PTQ1_0":
+            return "PTQ1_0 text" if profile.text_only else "PTQ1_0 + Q8 vision"
+        if profile and profile.format_scheme.encoding == "MLX 2-bit g128":
+            return "MLX 2-bit"
+        if profile and profile.format_scheme.encoding.startswith("Q4_K_M"):
+            return "Q4_K_M"
         if profile and profile.format_scheme.encoding == "EXL3":
             return profile.label
-        if profile and "INT" in profile.format_scheme.encoding:
+        if profile and (
+            "INT" in profile.format_scheme.encoding or profile.format_scheme.encoding == "IQ4_NL"
+        ):
             return profile.format_scheme.encoding
         return fallback or PRECISION_SPECS[normalize_precision(prec)].label
 

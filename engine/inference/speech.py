@@ -6,6 +6,18 @@ import math
 from dataclasses import dataclass
 
 from data import GPU, Model
+from data.asr_artifacts import (
+    JAIS_AWQ,
+    JAIS_FP8,
+    NEMO_DECODER_BYTES,
+    NEMO_ENCODER_BYTES,
+    NEMO_IQ4,
+    NEMO_MAX_SECONDS,
+    NEMO_POOL,
+    NEMO_ROUTED_BYTES,
+    NEMO_SEQUENCES,
+    with_speech_recipe,
+)
 from data.model_class import RealtimeProfile
 from data.text_geometry import LAYER_PATTERNS
 from domain.efficiency import EfficiencyParams
@@ -20,7 +32,7 @@ from engine.inference.geometry import (
     per_tp_linear_attention_state_bytes,
 )
 from engine.inference.hybrid import expected_experts
-from engine.inference.memory import compute_memory
+from engine.inference.memory import compute_memory, speech_pool_bytes
 from engine.inference.overheads import _moe_tail_multiplier, fixed_paged_oh
 from engine.inference.parallelism import kv_shards_for_heads
 from engine.inference.results import RealtimeCapacityResult
@@ -166,6 +178,7 @@ def speech_chunk_work(
     rollback. All costs grow monotonically with age, so the final update sets
     the deadline and memory bound. Each independent wrapper runs batch one.
     """
+    m = with_speech_recipe(m, prec)
     p = m.realtime_profile
     if not p or p.audio_chunk_seconds <= 0 or min(batch, tp, pp) < 1:
         raise ValueError("A speech chunk profile and positive layout are required")
@@ -191,7 +204,25 @@ def speech_chunk_work(
     text = sum(outputs) / len(outputs)
     history = max(0, p.decoder_window - prefix - max(outputs))
     context = history + prefix + max(outputs)
-    bpp = m.gpu_weight_bytes(prec) / m.total_params
+    # A separately loaded tokenizer is resident once per copy. Its weights
+    # do not change the bytes read by each main-model projection.
+    main_weights = m.gpu_weight_bytes(prec) - p.tokenizer_resident_bytes
+    bpp = main_weights / m.total_params
+    artifact = m.quantization_profile(prec)
+    if artifact is JAIS_AWQ or artifact is JAIS_FP8:
+        bpp = (main_weights - 2 * p.audio_encoder_params) / p.decoder_params
+
+    def decoder_bytes(positions: int) -> float:
+        if artifact is NEMO_IQ4 and positions:
+            # Only routed tensors scale with the union of selected experts.
+            # Conservatively charge all other decoder bytes, including auxiliaries.
+            fraction = (
+                expected_experts(m.moe_routed_experts, m.moe_active_experts, positions)
+                / m.moe_routed_experts
+            )
+            return NEMO_DECODER_BYTES - NEMO_ROUTED_BYTES * (1 - fraction)
+        return bpp * _decoder_read_params(m, p, positions)
+
     kv_size = m.kv_cache_bytes_per_elem(prec)
     width = p.audio_attention_heads * p.audio_attention_head_dim or m.hidden_size
     enc_linear, enc_attention, workspace = _encoder_work(p, duration, width)
@@ -228,10 +259,15 @@ def speech_chunk_work(
         per_layer = 2 * kv_width * cross_frames * kv_size / kv_shards_for_heads(m.kv_heads, tp)
         cross_cache = math.ceil(m.kv_layer_count / pp) * per_layer
         cross_reads = text * m.attention_layer_count * per_layer
+    encoder_bytes = main_weights * (enc_params / m.total_params)
+    if artifact is NEMO_IQ4:
+        encoder_bytes = NEMO_ENCODER_BYTES
+    elif artifact is JAIS_AWQ or artifact is JAIS_FP8:
+        encoder_bytes = 2 * enc_params
     encoder = _Phase(
         enc_linear,
         enc_attention,
-        m.gpu_weight_bytes(prec) * (enc_params / m.total_params),
+        encoder_bytes,
         enc_reads,
         frames + p.lookahead_frames,
     )
@@ -253,7 +289,7 @@ def speech_chunk_work(
     prefill = _Phase(
         2 * p.decoder_params * prefix,
         prefill_attention,
-        bpp * _decoder_read_params(m, p, batch * prefix),
+        decoder_bytes(batch * prefix),
         prefill_reads,
         prefix,
     )
@@ -273,7 +309,7 @@ def speech_chunk_work(
     decode = _Phase(
         2 * (p.decoder_params - cross_params) * text + joint_flops,
         decode_attention + cross_flops,
-        bpp * (_decoder_read_params(m, p, batch) - cross_params) * text + joint_weights,
+        (decoder_bytes(batch) - bpp * cross_params) * text + joint_weights,
         decode_reads,
         text + joint_steps,
         text + joint_steps,
@@ -368,6 +404,7 @@ def _compute_speech_chunk_capacity(
     prec: str,
     eff: EfficiencyParams,
 ) -> RealtimeCapacityResult | None:
+    m = with_speech_recipe(m, prec)
     p = m.realtime_profile
     tp, pp, dp = strat
     if not p or users < 1 or min(tp, pp, dp) < 1:
@@ -380,6 +417,16 @@ def _compute_speech_chunk_capacity(
     microbatch = math.ceil(batch / groups)
     work = speech_chunk_work(m, prec, batch=microbatch, tp=tp, pp=pp)
     slots = int(mem.kv_budget / max(work.scratch_bytes, 1))
+    if pool := speech_pool_bytes(m, prec):
+        if p.audio_chunk_seconds > NEMO_MAX_SECONDS:
+            return None
+        # The pool already contains KV, recurrent and convolution histories.
+        # Leave space for the actual microbatch workspace on top of it.
+        slots = min(
+            NEMO_SEQUENCES,
+            NEMO_POOL // max(work.context_positions, 1),
+            math.floor((mem.kv_budget - pool) / max(work.activation_bytes, 1)),
+        )
     if batch > slots or work.context_positions > m.max_context_tokens:
         return None
     if p.streaming and eff.sched_budget > 0 and microbatch > eff.sched_budget:

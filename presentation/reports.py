@@ -80,19 +80,20 @@ def _append_deployments(lines, state):
             if info["issue"]:
                 issue = info["issue"]
                 lines.append(f"  {model.name} · {issue.label}. {issue.detail}")
-            if am.execution_backend != "legacy":
+            if am.execution_backend != "legacy" or model.spark_recipe:
                 weights = info["weight_memory"]
                 execution = info["execution"]
                 profile = info["quant_profile"]
                 lines.append(f"  Artifact for {model.name}: {am.artifact_id}")
                 runtime = execution.runtime if execution else am.serving_runtime
+                version = execution.runtime_version if execution else am.runtime_version
                 lines.append(
-                    f"  Execution: {execution.path if execution else 'unassigned'} ({runtime} {am.runtime_version or 'version unspecified'}); "
+                    f"  Execution: {execution.path if execution else 'unassigned'} ({runtime} {version or 'version unspecified'}); "
                     + (
                         "no KV cache or generated tokens."
                         if model.is_decision_model or model.is_embedding_model
                         else f"KV {info['kv_format']}."
-                        if model.tensorfold
+                        if model.spark_recipe
                         else f"KV {info['kv_format']}; recurrent {info['recurrent_format']}."
                     )
                 )
@@ -102,6 +103,8 @@ def _append_deployments(lines, state):
                 lines.append(
                     f"  Evidence: {profile.storage_evidence if profile else 'catalog estimate'} storage; active traffic and throughput are estimates, not benchmarks."
                 )
+                if execution and execution.recipe_source and not model.spark_recipe:
+                    lines.append(f"  {runtime} setup: {execution.recipe_source}")
             if model.is_decision_model:
                 decision = info["decision"]
                 profile = model.decision_profile
@@ -220,16 +223,24 @@ def _append_deployments(lines, state):
                     lines.append(
                         f"  GPU-resident checkpoint: {model.gpu_weight_bytes(am.prec) / 1e9:.3f} GB"
                     )
-            if model.tensorfold:
-                lines.append(f"  TensorFold recipe: {model.tensorfold.source}")
-            host_bytes = model.host_weight_bytes(am.prec)
-            if host_bytes:
-                table_name = "N-gram table" if "N-gram" in model.attention_label else "Engram"
+            if recipe := model.spark_recipe:
+                if memory := info["mem"]:
+                    lines.append(
+                        f"  Per Spark: {memory.weights / 1e9:.2f} GB weights, "
+                        f"{memory.profiled_non_kv / 1e9:.2f} GB runtime and fixed state, "
+                        f"{memory.kv_reserved / 1e9:.2f} GB target KV reserved within "
+                        f"{memory.requested / 1e9:.2f} GB."
+                    )
                 lines.append(
-                    f"  System RAM for {table_name}: {host_bytes / 1e9:.3f} GB "
-                    "per model copy, outside VRAM; excludes host runtime/loader overhead. "
-                    "Provision host RAM separately; capacity and transfer latency are not validated."
+                    f"  {recipe.runtime} recipe (reviewed {recipe.profile.captured_at}): {recipe.source}"
                 )
+            if info["host_memory_note"]:
+                lines.append(f"  {info['host_memory_note']}")
+                if (mem := info["decode_mem"]) and mem.shared_host_charge:
+                    lines.append(
+                        f"  Shared tables reduce KV space by {mem.shared_host_charge / 1e9:.3f} GB. "
+                        f"Effective KV budget on the limiting device is {mem.kv_budget / 1e9:.3f} GB."
+                    )
                 lines.append(f"  Complete checkpoint: {model.weight_gb(am.prec):.3f} GB")
             spec_info = info.get("spec")
             if spec_info is not None:

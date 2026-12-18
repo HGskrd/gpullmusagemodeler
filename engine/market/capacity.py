@@ -8,7 +8,6 @@ from typing import Optional
 from data import (
     GPU,
 )
-from data.task_primitives import supports_task
 from data.use_case_modalities import model_workload_kind
 from engine.inference.constants import DATA_BATCH_SIZES
 from engine.inference.decision import compute_decision
@@ -46,10 +45,12 @@ def native_deployment_capacity(state, am, gpu: GPU, profile: dict) -> tuple[floa
         if profile.get("streaming_required") and not model.realtime_profile.streaming:
             return 0.0, 0.0
         return users * 86400.0, float(users)
-    if model.is_decision_model and not supports_task(
-        model, profile.get("task_primitive", "choice")
-    ):
-        return 0.0, 0.0
+    if model.decision_profile:
+        primitive = str(profile.get("task_primitive", "choice"))
+        questions = int(profile.get("questions_per_request", 1))
+        options = int(profile.get("options_per_question", 4))
+        if not model.decision_profile.supports_request(primitive, questions, options):
+            return 0.0, 0.0
     seq = max(1, math.ceil(profile["in_len"]))
     native_profile = model.decision_profile if model.is_decision_model else model.embedding_profile
     if native_profile is None:
@@ -64,7 +65,7 @@ def native_deployment_capacity(state, am, gpu: GPU, profile: dict) -> tuple[floa
         return 0.0, 0.0
     best_rps = 0.0
     for bs in DATA_BATCH_SIZES:
-        if model.is_decision_model:
+        if model.decision_profile:
             decision = compute_decision(
                 model,
                 strat,
@@ -75,9 +76,9 @@ def native_deployment_capacity(state, am, gpu: GPU, profile: dict) -> tuple[floa
                 state.profiled_non_kv_gb,
                 am.prec,
                 state.prefill_efficiency,
-                task_primitive=str(profile.get("task_primitive", "choice")),
-                questions_per_request=int(profile.get("questions_per_request", 1)),
-                options_per_question=int(profile.get("options_per_question", 4)),
+                task_primitive=primitive,
+                questions_per_request=questions,
+                options_per_question=options,
             )
             rps = decision.rps if decision else 0.0
         else:
@@ -106,8 +107,8 @@ def deployment_fits_request(state, me, prefix):
     draft_limit = spec.profile.draft_max_context if spec else 0
     args = (m, tp, pp, gpu, state.mu, state.profiled_non_kv_gb, prec)
     pre, dec = state.prefill_efficiency, state.decode_efficiency
-    pf_mem = compute_memory(*args, pre, spec)
-    dec_mem = compute_memory(*args, dec, spec)
+    pf_mem = compute_memory(*args, pre, spec, dp=am.dp)
+    dec_mem = compute_memory(*args, dec, spec, dp=am.dp)
     prompts: dict[int, bool] = {}
 
     def fits(shape):

@@ -1,0 +1,35 @@
+<div class="model-choice-note">Resident weights per copy · {{ '%.0f'|format(state.mu * 100) }}% memory cap · {{ '%g'|format(state.profiled_non_kv_gb) }} GB base runtime per GPU</div>
+{% for reference in references %}
+<div class="model-choice" data-conditional-setup>
+  <div class="model-choice-body">
+    <strong>{{ reference.label }}</strong>
+    <span class="model-choice-tag">Reference only</span>
+    <a href="{{ reference.artifact_url }}" target="_blank" rel="noopener noreferrer">Weights ↗</a>
+    <a href="{{ reference.source }}" target="_blank" rel="noopener noreferrer">Setup ↗</a>
+    <div>{{ reference.description }}</div>
+  </div>
+</div>
+{% endfor %}
+{% for choice in choices %}
+<div class="model-choice" data-choice-id="{{ choice.artifact_id }}">
+  <div class="model-choice-body">
+    <strong>{{ choice.label }}</strong>
+    {% if choice.default %}<span class="model-choice-tag">Default</span>{% endif %}
+    {% if choice.source %}<a href="{{ choice.source }}" target="_blank" rel="noopener noreferrer">Source ↗</a>{% endif %}
+    <div>{{ choice.residency }}{% if not choice.published %} · <span class="model-estimate">Estimated weights</span>{% endif %}</div>
+    <div class="model-choice-note">{{ choice.explanation }}</div>
+    {% if choice.setup %}
+    <div class="model-choice-note">{{ choice.setup }}
+      {% if choice.setup_source %}<a href="{{ choice.setup_source }}" target="_blank" rel="noopener noreferrer">Setup ↗</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% if choice.fits %}
+    <button type="button" class="sm" hx-post="/model/add" hx-target="#main-content" hx-swap="innerHTML"
+            aria-label="Add {{ model.name }} with {{ choice.label }}"
+            hx-vals='{{ {"panel": panel, "model_key": model.key, "artifact_id": choice.artifact_id} | tojson }}'>+ Add</button>
+  {% else %}
+    <span class="model-choice-note">{{ choice.status }}</span>
+  {% endif %}
+</div>
+{% endfor %}

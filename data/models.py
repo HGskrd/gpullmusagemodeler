@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from .asr_artifacts import CHECKPOINTS as SPEECH_ARTIFACTS
 from .asr_support import (
     GEMMA_4_12B_ASR_PROFILE,
     GEMMA_4_E2B_ASR_PROFILE,
@@ -10,8 +11,11 @@ from .asr_support import (
     INKLING_SMALL_ASR_PROFILE,
 )
 from .catalog import collect_models, index_checkpoints, packaged_checkpoints, validate_catalog
+from .decision_artifacts import ARTIFACTS as DECISION_ARTIFACTS
+from .decision_artifacts import CHECKPOINTS as DECISION_CONVERSIONS
 from .draft_catalog import reviewed_profiles
 from .hardware import GPUS
+from .local_deployments import LAGUNA_NVFP4, LOCAL_RECIPES
 from .model_archive import ARCHIVED_MODELS
 from .model_class import MODEL_ARTIFACT_PROFILES, MODEL_QUANTIZATION_PROFILES, Model
 from .models_asr import ASR_MODELS
@@ -58,7 +62,10 @@ index_checkpoints(
     (
         packaged_checkpoints(_INITIAL_MODELS),
         ASR_CHECKPOINTS,
+        SPEECH_ARTIFACTS,
+        {("laguna-s-2-1", "nvfp4"): LAGUNA_NVFP4.profile},
         DECISION_CHECKPOINTS,
+        DECISION_CONVERSIONS,
         EMBEDDING_CHECKPOINTS,
         LFM3_CHECKPOINTS,
         RELEASES_202610_CHECKPOINTS,
@@ -67,6 +74,8 @@ index_checkpoints(
         STARTLUX_CHECKPOINTS,
     ),
     (
+        DECISION_ARTIFACTS,
+        {key: recipe.profile for key, recipe in LOCAL_RECIPES.items()},
         RELEASES_202611_ARTIFACTS,
         RELEASES_202612_ARTIFACTS,
     ),
@@ -360,6 +369,17 @@ _old_bolt = replace(
     notes="The historical pin could not be retrieved on 2026-12-18. Its recorded footprint matches the current release, but tensor equivalence is unverified.",
 )
 MODEL_ARTIFACT_PROFILES["nemotron35-bolt-e4b", _old_bolt.artifact_id] = _old_bolt
+_old_bolt_q4 = replace(
+    MODEL_QUANTIZATION_PROFILES["nemotron35-bolt-e4b", "mxfp4"],
+    label="Historical Q4_K_M text GGUF (unverified)",
+    source_revision="1db54d5b12533ff1bcaa8e42cf4c667988a1f1be",
+    captured_at="2026-10-27",
+    source_kind="historical",
+    total_weight_bytes_override=6_180_446_208,
+    storage_evidence="Historical estimate. The original GGUF revision is unavailable.",
+    notes="Unavailable on 2026-12-18. Preserves the recorded text file size, 416 bytes below the replacement. Tensor equivalence is unverified.",
+)
+MODEL_ARTIFACT_PROFILES["nemotron35-bolt-e4b", _old_bolt_q4.artifact_id] = _old_bolt_q4
 
 # Attach only to exact targets, after variant creation and the target inventory
 # pass. An ASR alias or derivative must never inherit an instruction drafter.

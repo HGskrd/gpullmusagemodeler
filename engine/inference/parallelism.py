@@ -26,7 +26,11 @@ def strategy_label(tp: int, pp: int, dp: int) -> str:
 
 
 def pp_supported(m: Model, pp: int) -> bool:
-    if m.tensorfold:
+    if (
+        m.local_recipe
+        or m.spark_recipe
+        or (m.realtime_profile and m.realtime_profile.single_device)
+    ):
         return pp == 1
     # vLLM 5d3e67d5 mistral_large4/nvidia/model.py:261-275 requires
     # every KV source on its consumer stage. Layer 71 reuses layer 35.
@@ -36,8 +40,12 @@ def pp_supported(m: Model, pp: int) -> bool:
 
 
 def tp_supported(m: Model, tp: int) -> bool:
-    if m.tensorfold and tp != 2:
-        return False
+    if m.local_recipe or (m.realtime_profile and m.realtime_profile.single_device):
+        return tp == 1
+    if recipe := m.spark_recipe:
+        # The patched GLM three-rank partition supports uneven head counts.
+        # Only the published rank layout gets this exception.
+        return tp == recipe.tp
     if tp < 1 or m.num_heads % tp != 0:
         return False
     # The hidden-width quotient need not equal the query projection. Both

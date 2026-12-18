@@ -133,8 +133,10 @@
   <h3>Memory cap</h3>
   <dl class="kv">
     <dt>gpu_mem_util</dt>
-    <dd>Requested fraction of device memory (HBM or unified memory) the runtime can use (0.50–0.98). Weights and profiled non-KV runtime
-      memory are subtracted from this to determine the KV budget.</dd>
+    <dd>Requested fraction of device memory the runtime can use (0.50–0.98, default 0.90).
+      Weights and runtime allocations reduce the remaining KV budget. On machines with
+      unified memory, resident CPU tables also share this limit. A deployment with a
+      fixed cache must fit the whole allocation at startup.</dd>
     <dt>Profiled non-KV</dt>
     <dd>GB reserved per GPU for activations, CUDA graphs, NCCL scratch, sampler state, and other
       runtime memory not captured by the static weight footprint. Larger → less KV headroom.</dd>
@@ -147,9 +149,18 @@
   <h3>Adding a model</h3>
   <p>
     <kbd>+ Add model</kbd> opens a picker grouped by category (dense, MoE, reasoning, …).
-    On add, the planner picks the smallest GPU count on the best-fitting pool that has a valid
-    topology in BF16 (falling back through the lower-memory precision options if BF16 doesn't fit), then tunes TP/PP/DP to whichever
-    valid strategy maximizes peak throughput.
+    The planner checks each checkpoint against your GPU pools and workload. Quick add prefers
+    a usable published native format on free GPUs. When comparing alternatives that use
+    the same number of GPUs, it prefers published weights over a hypothetical conversion.
+    <kbd>Published weights</kbd> prioritizes models with a pinned checkpoint. Its runtime
+    and speed may still be estimates.
+  </p>
+  <p>
+    Open <kbd>Weights</kbd> to inspect memory per copy, compatible runtimes, source links
+    and setup requirements. Use <kbd>+ Add</kbd> beside a specific build to keep that choice.
+    If a Spark setup needs a higher cap, review the launch conditions and free memory
+    before adjusting <kbd>gpu_mem_util</kbd>. Reference-only SSD or CPU offload setups
+    have no calculated capacity.
   </p>
 
   <h3>Speculative decoding</h3>

@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from data import (
     GPU,
     Model,
 )
+from data.asr_artifacts import NEMO_IQ4, NEMO_POOL, NEMO_SEQUENCES, TRANSCRIBE, with_speech_recipe
+from data.deepseek_spark import SparkRecipe
 from domain.efficiency import EfficiencyParams
 from engine.inference.execution import gpu_flops, model_gpu_flops, resolve_execution
 from engine.inference.geometry import (
     _peak_layer_work,
     _pp_peak_fraction,
+    linear_attention_state_bytes,
     per_replica_kv_cache_bytes,
     per_replica_token_kv_cache_bytes,
 )
@@ -28,6 +31,35 @@ def profiled_non_kv_bytes(tp: int, profiled_non_kv_gb: float) -> float:
         return base
     # Wider TP tends to need more per-GPU scratch and collective buffering.
     return base * (1.0 + 0.12 * math.log2(tp))
+
+
+def spark_runtime_bytes(recipe: SparkRecipe, profiled_non_kv_gb: float) -> float:
+    # The published startup overhead is a lower bound on the same runtime
+    # allowance. Explicit draft, prompt and fixed slot allocations are extra.
+    runtime = profiled_non_kv_bytes(recipe.tp, profiled_non_kv_gb)
+    return max(runtime, recipe.runtime_floor_bytes) + recipe.fixed_bytes
+
+
+def spark_required_bytes(recipe: SparkRecipe, profiled_non_kv_gb: float) -> float:
+    """Minimum working allocation on each rank, excluding the free OS floor."""
+    return (
+        recipe.weights_per_rank
+        + spark_runtime_bytes(recipe, profiled_non_kv_gb)
+        + recipe.pool_bytes
+    )
+
+
+def spark_budget(recipe: SparkRecipe, g: GPU, mu: float) -> float:
+    # The OS reserve remains free outside the allocation. The fixed SparkInfer
+    # launcher cannot use extra memory even if the scenario cap is higher.
+    if recipe.min_utilization:
+        mu = min(mu, recipe.min_utilization)
+    return min(g.mem * mu, g.mem - recipe.free_floor_bytes)
+
+
+def spark_fits(recipe: SparkRecipe, g: GPU, mu: float, profiled_non_kv_gb: float) -> bool:
+    required = spark_required_bytes(recipe, profiled_non_kv_gb)
+    return mu >= recipe.min_utilization and required <= spark_budget(recipe, g, mu)
 
 
 def per_gpu_weight_budget(g: GPU, mu: float, profiled_non_kv_gb: float, tp: int = 1) -> float:
@@ -174,6 +206,16 @@ def sequence_capacity(
     """Concurrent sequences per replica, limited by the first stage to fill."""
     if spec and not spec.supports_context(seq):
         return 0
+    if recipe := m.spark_recipe:
+        # Fixed slot state and tiled prefill scratch are outside this pool.
+        # Reserve complete pages for prompt plus generation, once per stream.
+        if seq > recipe.context:
+            return 0
+        if seq <= 0:
+            return min(empty_capacity, recipe.streams)
+        demand = math.ceil(seq / recipe.page_tokens) * recipe.page_tokens
+        usable = math.floor(mem.kv_budget / recipe.pool_bytes * recipe.pool_tokens)
+        return min(usable // demand, recipe.streams)
     if m.hybrid_moe:
         caches = hybrid_stage_cache_bytes(m, seq, prec, pp, tp, spec)
         weights = hybrid_stage_weights(m, tp, pp, prec, spec)
@@ -190,7 +232,11 @@ def sequence_capacity(
     if spec:
         cache += draft_cache_bytes(spec, seq, pp, tp, cache)
     capacity = int(mem.kv_budget / (cache + scratch)) if cache + scratch > 0 else empty_capacity
-    return min(capacity, recipe.streams) if (recipe := m.tensorfold) else capacity
+    if local := m.local_recipe:
+        capacity = min(capacity, local.streams)
+        if local.pool_tokens and seq > 0:
+            capacity = min(capacity, math.floor(local.pool_tokens / seq))
+    return capacity
 
 
 def resident_weights_per_gpu(
@@ -209,6 +255,90 @@ def resident_weights_per_gpu(
     return resident / tp
 
 
+def speech_pool_bytes(m: Model, prec: str) -> float:
+    """NeMo-Speech.cpp preallocates shared KV and one fixed state per slot."""
+    if m.key != TRANSCRIBE or m.quantization_profile(prec) is not NEMO_IQ4:
+        return 0
+    return per_replica_token_kv_cache_bytes(m, NEMO_POOL, prec, 1, 1) + (
+        NEMO_SEQUENCES * linear_attention_state_bytes(m, prec)
+    )
+
+
+def host_bytes_by_stage(m: Model, prec: str, pp: int) -> tuple[float, ...]:
+    """One copy, owned by TP rank zero of each table's pipeline stage.
+
+    The catalog gives a total, so assume equal-sized tables as for device
+    placement. Invert the contiguous [i * layers // pp, (i+1) * layers // pp)
+    boundaries used by _peak_layer_work, including uneven stages.
+    """
+    host = m.host_weight_bytes(prec)
+    if not host:
+        return (0.0,) * pp
+    tables = m.conditional_memory_layers or (0,)
+    stages = [0.0] * pp
+    for layer in tables:
+        stages[((layer + 1) * pp - 1) // m.layers] += host / len(tables)
+    return tuple(stages)
+
+
+def peak_host_bytes(stages: tuple[float, ...], tp: int, dp: int, node_size: int) -> float:
+    """Busiest host under physical_placement, without enumerating all DP copies."""
+    per_node = max(1, node_size // tp)
+    if len(stages) <= per_node:
+        return sum(stages) * min(dp, per_node // len(stages))
+    # A spanning replica starts on a fresh machine. If TP itself spans
+    # machines, only rank zero owns the tables for that stage.
+    return max(sum(stages[i : i + per_node]) for i in range(0, len(stages), per_node))
+
+
+class LayoutMemory(NamedTuple):
+    gpu_weights: float
+    shared_host_charge: float
+    kv_reserved: float
+
+
+def layout_memory(
+    m: Model,
+    tp: int,
+    pp: int,
+    dp: int,
+    g: GPU,
+    mu: float,
+    profiled_non_kv_gb: float,
+    prec: str,
+    spec: Optional[SpecRuntime],
+) -> LayoutMemory | None:
+    """Check all physical caps before reserving KV, for both search and execution."""
+    budget = per_gpu_weight_budget(g, mu, profiled_non_kv_gb, tp)
+    weights = resident_weights_per_gpu(m, tp, pp, prec, spec)
+    if budget <= 0 or weights > budget:
+        return None
+    shared_charge = 0.0
+    if m.conditional_memory_on_host and m.host_weight_bytes(prec):
+        stages = host_bytes_by_stage(m, prec, pp)
+        if g.unified_memory:
+            # Each catalog SoC has its own physical pool, even when grouped
+            # for communication. Charge full tables only on the owning rank.
+            # Use that stage's actual backbone share, not the largest stage's.
+            per_layer = m.gpu_weight_bytes(prec) / (m.layers * tp)
+            peak_backbone = math.ceil(m.layers / pp) * per_layer
+            shared_peak = max(
+                host + ((i + 1) * m.layers // pp - i * m.layers // pp) * per_layer
+                for i, host in enumerate(stages)
+            )
+            # The GPU cap and the physical cap must both hold. Extra RAM
+            # outside a smaller GPU aperture can hold tables but never KV.
+            physical = (g.system_memory_gb or g.mem_gb) * 1e9
+            shared_charge = max(0.0, shared_peak - peak_backbone - (physical - g.mem) * mu)
+        elif g.system_memory_gb is not None:
+            if peak_host_bytes(stages, tp, dp, g.node_size) > g.system_memory_gb * 1e9:
+                return None
+    kv_reserved = budget - weights - shared_charge
+    if kv_reserved < speech_pool_bytes(m, prec):
+        return None
+    return LayoutMemory(weights, shared_charge, kv_reserved)
+
+
 def compute_memory(
     m: Model,
     tp: int,
@@ -219,26 +349,33 @@ def compute_memory(
     prec: str,
     eff: EfficiencyParams,
     spec: Optional[SpecRuntime] = None,
+    *,
+    dp: int = 1,
 ) -> Optional[MemoryResult]:
+    m = with_speech_recipe(m, prec)
     if not pp_supported(m, pp) or not tp_supported(m, tp):
         return None
     if resolve_execution(g, m, prec).status == "unsupported":
         return None
-    requested = g.mem * mu
-    weights = resident_weights_per_gpu(m, tp, pp, prec, spec)
-    profiled_non_kv = profiled_non_kv_bytes(tp, profiled_non_kv_gb)
-    available = requested - profiled_non_kv
-    if available <= 0 or weights > available:
-        return None
-    kv_reserved = available - weights
-    kv_budget = kv_reserved * (1 - eff.kv_slack)
-    if recipe := m.tensorfold:
-        # The full pool must load even for one short request. Apply the
-        # scenario's safety margin to available space before capping capacity.
-        if kv_reserved < recipe.pool_bytes:
+    if recipe := m.spark_recipe:
+        if spec is not None or not spark_fits(recipe, g, mu, profiled_non_kv_gb):
             return None
-        kv_reserved = recipe.pool_bytes
-        kv_budget = min(kv_budget, kv_reserved)
+        requested = spark_budget(recipe, g, mu)
+        runtime = spark_runtime_bytes(recipe, profiled_non_kv_gb)
+        budget = (requested - runtime - recipe.weights_per_rank) * (1 - eff.kv_slack)
+        return MemoryResult(
+            requested=requested,
+            weights=recipe.weights_per_rank,
+            profiled_non_kv=runtime,
+            kv_reserved=recipe.pool_bytes,
+            kv_budget=min(recipe.pool_bytes, budget),
+            kv_per_token=recipe.bytes_per_token,
+        )
+    allocation = layout_memory(m, tp, pp, dp, g, mu, profiled_non_kv_gb, prec, spec)
+    if allocation is None:
+        return None
+    kv_reserved = allocation.kv_reserved
+    kv_budget = kv_reserved * (1 - eff.kv_slack)
     if m.hybrid_moe:
         kv_per_token = max(hybrid_stage_cache_bytes(m, 1, prec, pp, tp, spec, tokens_only=True))
     else:
@@ -248,9 +385,10 @@ def compute_memory(
                 spec, pp, tp
             )
     return MemoryResult(
-        requested=requested,
-        weights=weights,
-        profiled_non_kv=profiled_non_kv,
+        requested=g.mem * mu,
+        weights=allocation.gpu_weights,
+        shared_host_charge=allocation.shared_host_charge,
+        profiled_non_kv=profiled_non_kv_bytes(tp, profiled_non_kv_gb),
         kv_reserved=kv_reserved,
         kv_budget=kv_budget,
         kv_per_token=kv_per_token,

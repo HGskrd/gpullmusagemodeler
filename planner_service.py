@@ -48,15 +48,15 @@ def change_gpu_qty(state: PlannerState, gpu_uid: int, delta: int) -> None:
         retune_model(state, assignment)
 
 
-def add_model(state: PlannerState, model_key: str) -> None:
+def add_model(state: PlannerState, model_key: str, *, artifact_id: str = "") -> None:
     if not state.gpus:
         raise ValueError("Add a GPU pool before adding a model.")
     if model_key not in MODELS or MODELS[model_key].hidden:
         raise ValueError("Invalid model key.")
     model = MODELS[model_key]
-    plan = plan_model_add(state, model)
+    plan = plan_model_add(state, model, artifact_id=artifact_id)
     if plan is None:
-        raise ValueError(no_fit_reason(state, model))
+        raise ValueError(no_fit_reason(state, model, artifact_id))
 
     plan.apply(state)
 

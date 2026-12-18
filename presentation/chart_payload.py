@@ -81,9 +81,9 @@ def _chart_data(sa: PlannerState, sb: PlannerState | None) -> dict:
     if mode == "decision":
         use_cases = decision_use_cases(sa)
         lengths = sorted(set(DECISION_LENGTHS) | {u["len"] for u in use_cases})
-        datasets = chart_decision_latency(sa, lengths=lengths)
+        datasets = chart_decision_latency(sa, lengths=lengths, use_cases=use_cases)
         if sb:
-            datasets += chart_decision_latency(sb, " (B)", lengths)
+            datasets += chart_decision_latency(sb, " (B)", lengths, use_cases)
         return {"type": "line", "datasets": datasets, "mode": mode, "use_cases": use_cases}
 
     if mode == "asrquality":

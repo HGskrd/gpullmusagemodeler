@@ -431,7 +431,9 @@ def _checkpoint(key: str, counts: dict[str, int], note: str = "") -> None:
             model,
             native_precision_label=label,
             native_precision_note=note,
-            native_runtime_weight_bytes=model.total_params * 2 + counts.get("I64", 0) * 8,
+            native_runtime_weight_bytes=model.total_params * 2
+            + counts.get("I64", 0) * 8
+            + (model.realtime_profile.tokenizer_resident_bytes if model.realtime_profile else 0),
         )
     elif "F32" in counts:
         label = "BF16 + FP32 auxiliary tensors"
@@ -477,7 +479,10 @@ for _key in (
     _checkpoint(
         _key,
         {"F32": int(ASR_MODELS[_key].total_params)},
-        "Header count includes the scalar log_k."
+        "Main FP32 checkpoint only. Xiaomi's loader also places the separate "
+        "MiMo-Audio-Tokenizer@37314e0b198c in BF16 on this GPU (+2.592 GB)."
+        if _key == "mimo-v2.5-asr"
+        else "Header count includes the scalar log_k."
         if "moonshine" in _key
         else "FP32 tensor payload.",
     )

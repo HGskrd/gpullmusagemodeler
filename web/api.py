@@ -4,7 +4,7 @@ from math import isfinite
 
 from flask import Blueprint, current_app, jsonify, render_template, request
 
-from data import GPUS, MODEL_KINDS, models_by_kind
+from data import GPUS, MODEL_KINDS, MODELS, models_by_kind
 from data.hardware import normalize_gpu_count
 from data.hardware_picker import picker_vendors, purchasable_gpu_keys
 from data.tinybox import (
@@ -20,7 +20,8 @@ from domain.projects import get_use_case_defs
 from domain.settings import CHART_MODES
 from presentation.chart_payload import _build_chart_payload
 from presentation.frontier import frontier_rows
-from presentation.model_picker import panel_quality_floor, picker_rows
+from presentation.model_picker import panel_quality_floor, picker_rows, reference_setups
+from presentation.picker_artifacts import artifact_choices
 from presentation.reports import format_projection_report
 from web.analytics import record_event
 from web.cache import CachedJson, ScopedRevisionCache, scenario_fingerprint
@@ -129,6 +130,23 @@ def picker_model():
         # on open; start with the filter off in that case.
         has_free_gpus=any(state.free_gpu_for_pool(pool.uid) > 0 for pool in state.gpus),
         quality_floor=panel_quality_floor(state) if active_kind == "llm" else None,
+    )
+
+
+@api_bp.route("/picker/model/artifacts")
+def picker_artifacts():
+    model = MODELS.get(request.args.get("model_key", ""))
+    if model is None or model.hidden:
+        return jsonify({"error": "Invalid model key"}), 400
+    panel = request.args.get("panel", "A")
+    state = _state(panel) or get_state(_scope_id())
+    return render_template(
+        "partials/picker_artifacts.html",
+        model=model,
+        panel=panel,
+        state=state,
+        choices=artifact_choices(state, model),
+        references=reference_setups(state, model),
     )
 
 
