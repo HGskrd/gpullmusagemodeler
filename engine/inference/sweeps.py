@@ -107,7 +107,8 @@ def get_decode_bs(
                     state.in_dist,
                     state.out_dist,
                     eff,
-                    spec_runtime_for(state, am, am.model),
+                    # Auto can fall back to Off through the last target-only KV slot.
+                    spec_runtime_for(state, am, am.model) if am.spec_k else None,
                 )
             )
     return batch_axis_sweep(capacities, BATCH_SIZES)

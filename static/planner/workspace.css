@@ -70,8 +70,26 @@
 
 /* Model rows: one shared grid, so every column lines up across models. */
 /* Fixed tracks: a click that changes a control's content never shifts the row. */
-.mrows { display: grid; grid-template-columns: minmax(130px, 1fr) 88px 74px 104px 48px 64px minmax(54px, 72px) 14px; column-gap: 6px; align-items: center; font-size: 11px; }
-.mrows.multi-pool { grid-template-columns: minmax(122px, 1fr) 78px 88px 74px 104px 48px 64px minmax(54px, 72px) 14px; }
+.model-panel { container-type: inline-size; }
+.mrows { display: grid; grid-template-columns: minmax(130px, 1fr) 84px 68px 94px 134px 64px minmax(54px, 72px) 14px; column-gap: 6px; align-items: center; font-size: 11px; }
+.mrows.multi-pool { grid-template-columns: minmax(122px, 1fr) 78px 84px 68px 94px 134px 64px minmax(54px, 72px) 14px; }
+.mr-spec { gap: 3px; }
+.mr-spec .spec-depth { flex: none; background: var(--bg0); border-color: var(--b1); }
+@container (max-width: 765px) {
+  .mrows { grid-template-columns: minmax(112px, 1fr) 78px 64px 86px 78px 64px 54px 14px; }
+  .mrows.multi-pool { grid-template-columns: minmax(112px, 1fr) 68px 78px 64px 86px 78px 64px 54px 14px; }
+  .mr-c.mr-spec { flex-direction: column; align-items: flex-start; gap: 0; }
+}
+/* Keep the draft and depth controls together on narrow panels. */
+@container (max-width: 670px) {
+  .mrows, .mrows.multi-pool { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0 4px; }
+  .mrows .mr-h { display: none; }
+  .mrows .mr-name { grid-column: 1 / -1; }
+  .mrows .mr-c[data-field] { grid-column: span 3; flex-wrap: wrap; align-self: stretch; align-content: start; }
+  .mrows:not(.multi-pool) .mr-c.mr-setting { grid-column: span 4; }
+  .mrows .mr-c[data-field]::before { content: attr(data-field); flex-basis: 100%; color: var(--fg2); font-size: 10px; }
+  .mrows .mr-c.mr-spec[data-field] { grid-column: span 5; flex-direction: row; align-items: center; }
+}
 .mr-h { font-size: 10px; color: var(--fg2); font-weight: 500; padding: 1px 0 2px; border-bottom: 1px solid var(--b2); white-space: nowrap; }
 .mr-h-blank { border-bottom-color: transparent; }
 .mr-c { padding: 2px 0; border-bottom: 1px solid var(--b0); min-width: 0; display: flex; align-items: center; min-height: 22px; overflow: clip; overflow-clip-margin: 3px; }

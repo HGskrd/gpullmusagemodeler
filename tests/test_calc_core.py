@@ -1367,7 +1367,7 @@ class SpeculativeDecodingMathTests(unittest.TestCase):
 
         self.assertGreater(charged, without_fixed_cost)
 
-    def test_user_pareto_discloses_fixed_auto_spec_configuration(self):
+    def test_user_pareto_selects_supported_depths_independently_at_each_load(self):
         assignment = ModelAssignment(
             2,
             "l8",
@@ -1381,15 +1381,20 @@ class SpeculativeDecodingMathTests(unittest.TestCase):
         )
         state = PlannerState(gpus=[GpuPool(1, "H100", 1)], models=[assignment])
         retune_models(state, preserve_existing=True)
-        datasets = chart_user_pareto(state, [1, 4], deployment=resolve_deployment(state))
+        datasets = chart_user_pareto(state, [1, 4, 32], deployment=resolve_deployment(state))
 
         self.assertEqual(len(datasets), 1)
         dataset = datasets[0]
         self.assertIn("Auto", dataset["label"])
         self.assertTrue(dataset["spec_auto"])
-        self.assertGreater(dataset["spec_k"], 0)
-        self.assertIn("spec_alpha", dataset)
-        self.assertTrue(all(point["spec_k"] == dataset["spec_k"] for point in dataset["data"]))
+        self.assertEqual(dataset["spec_k"], 0)
+        self.assertEqual([p["spec_probe_concurrency"] for p in dataset["data"]], [1, 4, 32])
+        self.assertEqual([p["spec_k"] for p in dataset["data"]], [4, 2, 0])
+        for point in dataset["data"]:
+            self.assertEqual(point["spec_beneficial"], point["spec_k"] > 0)
+            self.assertEqual(point["spec_alpha"] > 0, point["spec_k"] > 0)
+            self.assertGreaterEqual(point["spec_speedup"], 1.0)
+        self.assertEqual(assignment.spec_k, 0)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ try {
   userView.targetOn = localStorage.getItem('userChartTargetOn') === '1';
   userView.target = Number(localStorage.getItem('userChartTarget')) || 50;
 } catch (e) { /* storage unavailable */ }
-// The label column is laid out in pixels, so a resize must redraw it.
+// Label columns and the compact legend must be laid out again on resize.
 let chartRerenderOnResize = false;
 
 function saveUserView() {
@@ -111,7 +111,7 @@ function userLabelColumn(theme, datasets, xMax, gridIndex, f) {
     {
       type: 'text', silent: true, x: colX, y: ly - 14,
       style: {
-        text: `{n|${ds.short_label || ds.label}}\n{s|${userEndText(ds, end, f.fmtBatch, f.fmtUserTok)}}`,
+        text: `{n|${echarts.format.truncateText(ds.short_label || ds.label, 208, '600 11.5px ' + theme.fontFamily, '…')}}\n{s|${userEndText(ds, end, f.fmtBatch, f.fmtUserTok)}}`,
         rich: {
           n: { fill: ds.borderColor, fontFamily: theme.fontFamily, fontSize: 11.5, fontWeight: 600, lineHeight: 15 },
           s: { fill: theme.tc, fontFamily: theme.fontFamily, fontSize: 10.5, lineHeight: 13 },
@@ -184,8 +184,40 @@ function bindUserReadoutHover(datasets) {
   });
 }
 
+// Keep duplicate checkpoints distinguishable when their draft settings differ.
+// A and B share a color for the same setting, with dashes reserved for B.
+function userDraftSeries(datasets, theme) {
+  if (!datasets.some(ds => ds.draft_label)) return datasets;
+  const colors = theme.dk ? ['#6fb3ff', '#f9b85c', '#58ceae'] : ['#245db9', '#995700', '#087967'];
+  const used = new Set(datasets.map(ds => ds.borderColor.toLowerCase()));
+  const alternatives = new Map();
+  return datasets.map(ds => {
+    const name = ds.short_label || ds.label;
+    const mode = ds.draft_label || 'Off';
+    let borderColor = ds.borderColor;
+    if (ds.draft_label && datasets.some(other => other.borderColor === borderColor && other.draft_label !== ds.draft_label)) {
+      const key = borderColor + mode;
+      if (!alternatives.has(key)) {
+        const color = colors.find(c => !used.has(c)) || colors[alternatives.size % colors.length];
+        alternatives.set(key, color);
+        used.add(color);
+      }
+      borderColor = alternatives.get(key);
+    }
+    return { ...ds, short_label: `${mode} · ${name}`, borderColor };
+  });
+}
+
+function userDraftCaption(datasets) {
+  return datasets.some(ds => ds.spec_auto)
+    ? ' Auto chooses a depth or Off at each sampled load. Hover to see which.'
+    : '';
+}
+
 function renderUserChart(data, el, theme, datasets, f) {
+  datasets = userDraftSeries(datasets, theme);
   if (data.mode === 'usercapacity') {
+    chartRerenderOnResize = true;
     renderUserCapacityChart(data, theme, datasets, f);
     return;
   }
@@ -195,7 +227,7 @@ function renderUserChart(data, el, theme, datasets, f) {
   const sideLabels = labels === 'chart' && !narrowChart;
   renderUserControls(data);
   renderUserReadout('');
-  chartRerenderOnResize = sideLabels;
+  chartRerenderOnResize = labels === 'chart';
 
   const axisFmt = v => Math.round(Number(v)).toLocaleString();
   const yRange = userYRange(datasets);
@@ -254,7 +286,7 @@ function renderUserChart(data, el, theme, datasets, f) {
     series: [...datasets.map(ds => userSeries(ds, xMax)), ...targetSeries],
   });
   if (sideLabels) chart.setOption({ graphic: userLabelColumn(theme, datasets, xMax, 0, f) });
-  setChartCaption('A bar marks the most simultaneous users allowed by the KV cache or runtime stream limit.');
+  setChartCaption('A bar marks the most simultaneous users allowed by the KV cache or runtime stream limit.' + userDraftCaption(datasets));
 
   if (labels === 'table') {
     const byIndex = new Map(hits.map(h => [h.i, h]));
@@ -298,14 +330,16 @@ function renderUserCapacityChart(data, theme, datasets, f) {
   const yRange = userYRange(datasets);
   const order = datasets.map(ds => ({ ds, end: userEnd(ds, xMax) })).filter(r => r.end)
     .sort((a, b) => b.end.x - a.end.x);
-  const cats = order.map(r => r.ds.short_label || r.ds.label);
+  const cats = order.map(({ ds }) => echarts.format.truncateText(
+    ds.short_label || ds.label, narrowChart ? 104 : 320, '11px ' + theme.fontFamily, '…'
+  ));
   const lo = Math.log(yRange.min || 1), hi = Math.log(yRange.max || 2);
   const alpha = y => 0.14 + 0.86 * Math.min(1, Math.max(0, (Math.log(y) - lo) / (hi - lo || 1)));
   const segData = (ds, c) => {
     const pts = userPoints(ds);
     return pts.map((p, k) => ({
       value: [k ? Number(pts[k - 1].x) : Number(p.x), Number(p.x), c, Number(p.y)],
-      raw: p, hardware: ds.hardware || '', specDisclosure: ds.spec_disclosure || '', lineColor: ds.borderColor,
+      raw: p, hardware: ds.hardware || '', draftLabel: ds.draft_label, lineColor: ds.borderColor,
       itemStyle: { color: echarts.color.modifyAlpha(ds.borderColor, alpha(Number(p.y))) },
     })).filter(d => d.value[1] > d.value[0]);
   };
@@ -358,5 +392,5 @@ function renderUserCapacityChart(data, theme, datasets, f) {
       },
     ],
   });
-  setChartCaption('Each strip runs from 1 user to the cache or stream limit (bar). Darker means faster per user. Hover a stretch for its numbers.');
+  setChartCaption('Each strip runs from 1 user to the cache or stream limit (bar). Darker means faster per user.' + userDraftCaption(datasets));
 }

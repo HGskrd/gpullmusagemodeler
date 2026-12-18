@@ -9,7 +9,6 @@ from data import (
     Model,
 )
 from engine.inference.parallelism import strategy_label
-from engine.inference.runtime import spec_optimization_for
 from engine.inference.speculation import SpecRuntime, resolve_spec_runtime
 from presentation.cards.labels import STANDALONE_DRAFT_LABELS
 
@@ -46,32 +45,21 @@ def _fleet_hardware_label(deployed: list[tuple]) -> str:
 def _spec_chart_selection(state, am, model: Model) -> tuple[Optional[SpecRuntime], dict]:
     method = getattr(am, "spec_method", "off") or "off"
     auto = method != "off" and getattr(am, "spec_k", 0) == 0
-    selection = spec_optimization_for(state, am, model) if auto else None
-    runtime = (
-        selection.runtime
-        if selection is not None and selection.beneficial
-        else None
-        if selection is not None
-        else resolve_spec_runtime(
-            model,
-            method,
-            getattr(am, "spec_k", 0),
-            getattr(state, "spec_acceptance", 0.0),
-            am.prec,
-        )
+    if auto:
+        # A series has no single effective depth or speedup. Points disclose both.
+        return None, {"spec_method": method, "spec_auto": True, "spec_k": 0}
+    runtime = resolve_spec_runtime(
+        model, method, getattr(am, "spec_k", 0), getattr(state, "spec_acceptance", 0.0), am.prec
     )
-    disclosed_runtime = selection.runtime if selection is not None else runtime
     meta = {
         "spec_method": method,
-        "spec_k": disclosed_runtime.k if disclosed_runtime is not None else 0,
-        "spec_alpha": disclosed_runtime.alpha if disclosed_runtime is not None else 0.0,
-        "spec_auto": auto,
-        "spec_speedup": selection.speedup
-        if selection is not None
-        else (disclosed_runtime.probe_speedup if disclosed_runtime is not None else 1.0),
-        "spec_beneficial": selection.beneficial if selection is not None else runtime is not None,
-        "spec_probe_concurrency": selection.probe_concurrency if selection is not None else 0,
-        "spec_reason": selection.reason if selection is not None else "",
+        "spec_k": runtime.k if runtime is not None else 0,
+        "spec_alpha": runtime.alpha if runtime is not None else 0.0,
+        "spec_auto": False,
+        "spec_speedup": runtime.probe_speedup if runtime is not None else 1.0,
+        "spec_beneficial": runtime is not None,
+        "spec_probe_concurrency": 0,
+        "spec_reason": "",
     }
     return runtime, meta
 
@@ -90,18 +78,12 @@ def _label(
         name = STANDALONE_DRAFT_LABELS.get(method, method.upper())
         if method == "off":
             spec_suffix = " · Spec off"
-        elif spec_meta["spec_beneficial"]:
-            auto = " Auto→" if spec_meta["spec_auto"] else " "
-            spec_suffix = f" · {name}{auto}k={spec_meta['spec_k']} α={spec_meta['spec_alpha']:.0%}"
+        elif spec_meta["spec_auto"]:
+            spec_suffix = f" · {name} Auto per load"
+        elif spec_meta["spec_k"]:
+            spec_suffix = f" · {name} k={spec_meta['spec_k']} α={spec_meta['spec_alpha']:.0%}"
         else:
-            candidate = (
-                f"best k={spec_meta['spec_k']}"
-                if spec_meta["spec_k"] > 0
-                else "no feasible candidate"
-            )
-            spec_suffix = (
-                f" · Spec off (Auto {name} @{spec_meta['spec_probe_concurrency']}, {candidate})"
-            )
+            spec_suffix = " · Spec off"
     precision_label = model.weight_precision_display(am.prec, am.prec.upper())
     if include_prefill:
         prefill_label = strategy_label(am.prefill_tp, am.prefill_pp, am.prefill_dp)

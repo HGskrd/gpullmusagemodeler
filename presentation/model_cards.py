@@ -42,6 +42,7 @@ from engine.placement.formats import (
 from engine.placement.resolution import DeploymentEvaluation, assignment_issue, evaluate_deployment
 from engine.placement.strategies import preferred_strategy
 from presentation.benchmark_reference import runtime_reference
+from presentation.cards.drafts import acceptance_source
 from presentation.cards.labels import short_artifact_label as short_artifact_label
 from presentation.cards.labels import short_gpu_label as short_gpu_label
 from presentation.cards.labels import short_note as short_note
@@ -82,20 +83,7 @@ def _speculation_details(state, am, model, gpu, spec_runtime, decode_max_slots):
                 state.decode_efficiency,
                 spec_runtime,
             )
-        if state.spec_acceptance > 0:
-            alpha_source = "user override"
-            unmeasured_prior = False
-        elif dict(getattr(spec_runtime.profile, "prefix_survival_by_k", ())).get(
-            spec_runtime.proposed_tokens
-        ):
-            alpha_source = "measured prefix survival"
-            unmeasured_prior = False
-        elif spec_runtime.profile.measured_at(spec_runtime.k):
-            alpha_source = "published workload fit"
-            unmeasured_prior = False
-        else:
-            alpha_source = "unmeasured profile prior"
-            unmeasured_prior = True
+        alpha_source, unmeasured_prior = acceptance_source(spec_runtime, state.spec_acceptance)
         spec_info = {
             "profile": spec_runtime.profile,
             "k": spec_runtime.k,

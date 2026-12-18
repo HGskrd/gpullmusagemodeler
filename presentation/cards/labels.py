@@ -30,6 +30,7 @@ STANDALONE_DRAFT_LABELS = {
     "llama32-1b": "Llama 1B",
     "eagle3-nvidia": "E3 NV",
     "eagle3-v3": "E3 v3",
+    "dspark": "DSpark",
     "dspark-stable": "DSpark GQA",
     "dflash2": "DFlash 2",
     "mtp-v2": "MTP v2",

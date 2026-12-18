@@ -30,6 +30,7 @@ function makeSeries(ds, showPoints) {
       raw: point,
       hardware: ds.hardware || '',
       specDisclosure: ds.spec_disclosure || '',
+      draftLabel: ds.draft_label,
     })),
     connectNulls: Boolean(ds.spanGaps),
     showSymbol: Boolean(showPoints),
@@ -62,12 +63,20 @@ function makeSeries(ds, showPoints) {
 
 function specDisclosure(p) {
   const raw = p?.data?.raw || {};
+  if (raw.spec_method === 'off') return 'Off';
+  if (raw.spec_auto && !raw.spec_k) {
+    const candidate = raw.spec_candidate_k
+      ? `k=${raw.spec_candidate_k} gives ${Number(raw.spec_candidate_speedup).toFixed(2)}×`
+      : 'no feasible depth';
+    return `${p.data.draftLabel || 'Auto'} → Off · ${candidate}`;
+  }
   if (raw.spec_method && raw.spec_k) {
-    const autoOff = raw.spec_auto && raw.spec_beneficial === false;
-    const auto = autoOff ? `Auto→off (best ${raw.spec_method} k=${raw.spec_k})` : raw.spec_auto ? `Auto→${raw.spec_k}` : raw.spec_k;
+    const choice = p.data.draftLabel || raw.spec_method;
+    const depth = raw.spec_auto ? ` → k=${raw.spec_k}` : '';
     const alpha = raw.spec_alpha == null ? '' : ` · α ${(Number(raw.spec_alpha) * 100).toFixed(0)}%`;
-    const speedup = raw.spec_speedup == null ? '' : ` · ${Number(raw.spec_speedup).toFixed(2)}×`;
-    return `${raw.spec_method} · k ${auto}${alpha}${speedup}`;
+    const source = raw.spec_alpha_source ? ` (${raw.spec_alpha_source})` : '';
+    const speedup = raw.spec_speedup == null ? '' : ` · ${Number(raw.spec_speedup).toFixed(2)}× vs Off`;
+    return `${choice}${depth}${alpha}${source}${speedup}`;
   }
   return p?.data?.specDisclosure || '';
 }
@@ -75,7 +84,7 @@ function specDisclosure(p) {
 function specDisclosureHtml(p, theme) {
   const disclosure = specDisclosure(p);
   return disclosure
-    ? `<div style="margin:0 0 3px 17px;color:${theme.tc};font-size:9px;">Spec: ${disclosure}</div>`
+    ? `<div style="margin:0 0 3px 17px;color:${theme.tc};font-size:9px;">Spec: ${escapeTooltipHtml(disclosure)}</div>`
     : '';
 }
 

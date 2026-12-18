@@ -23,7 +23,7 @@
   <b title="{{ m.name }}">{{ m.name }}</b>
 </div>
 {% if state.gpus|length > 1 %}
-<div class="mr-c">
+<div class="mr-c" data-field="On">
   {% set cur_pool = state.find_gpu(am.gpu_uid) %}
   <label class="pick" title="Deployed on {{ GPUS[cur_pool.gpu_type].name if cur_pool else 'no pool' }}">
     <span class="lbl">{{ short_gpu_label(GPUS[cur_pool.gpu_type].name) if cur_pool else '—' }}</span><span class="car">▾</span>
@@ -38,7 +38,7 @@
   </label>
 </div>
 {% endif %}
-<div class="mr-c">
+<div class="mr-c mr-setting" data-field="Weights">
   {% set cur = info.artifact_options|selectattr('key', 'equalto', am.artifact_id)|first %}
   <label class="pick" title="{{ cur.label if cur else '' }}">
     <span class="lbl">{{ 'EXL3' if m.tensorfold else short_artifact_label(m, cur) if cur else '—' }}</span><span class="car">▾</span>
@@ -51,7 +51,7 @@
     </select>
   </label>
 </div>
-<div class="mr-c">
+<div class="mr-c mr-setting" data-field="GPUs">
   {% set opts = info.gpu_count_options %}
   {% if opts|length <= 4 %}
   <span class="seg">
@@ -75,7 +75,7 @@
   </label>
   {% endif %}
 </div>
-<div class="mr-c">
+<div class="mr-c mr-setting" data-field="Layout">
   {% set layout_labels = [] %}{% for tp_val, pp_val, dp_val in info.strats %}{% set _ = layout_labels.append(layout_label(tp_val, pp_val, dp_val)) %}{% endfor %}
   {% if am.gpu_count > 0 and (info.strats|length > 3 or (layout_labels|map('length')|max if layout_labels else 0) > 4) %}
   {# Many layouts: one dropdown so the column keeps a fixed width; ★ = planner pick. #}
@@ -114,7 +114,7 @@
   <span class="T">not deployed</span>
   {% endif %}
 </div>
-<div class="mr-c">
+<div class="mr-c mr-spec" data-field="Spec. dec.">
   {% set cur_spec = m.spec_profile(am.spec_method) %}
   {% if is_llm and (m.available_spec_profiles or cur_spec) %}
   {% set comparison = draft_comparison(state, am, info) %}
@@ -127,15 +127,28 @@
       {% if cur_spec and cur_spec not in m.available_spec_profiles %}<option value="{{ cur_spec.method }}" selected>{{ cur_spec.label }} · saved scenario</option>{% endif %}
       {% for choice in comparison.choices %}
       {% set sp = choice.profile %}
-      <option value="{{ sp.method }}" {{ 'selected' if sp == cur_spec else '' }}>{{ sp.label }}{% if choice.probe %} · {% if choice.probe.runtime %}k={{ choice.probe.selected_k }} · {{ "%.2f"|format(choice.probe.speedup) }}× vs Off{% if not choice.probe.beneficial %} · Auto keeps Off{% endif %}{% else %}no fit on current layout{% endif %}{% endif %} · {{ choice.basis }}</option>
+      <option value="{{ sp.method }}" {{ 'selected' if sp == cur_spec else '' }}>{{ sp.label }}{% if choice.probe %} · {% if choice.probe.runtime %}k={{ choice.probe.selected_k }} · {{ "%.2f"|format(choice.probe.speedup) }}× vs Off at {{ choice.probe.probe_concurrency }} users{% else %}no fit at {{ choice.probe.probe_concurrency }} users{% endif %}{% endif %} · {{ choice.basis }}</option>
       {% endfor %}
     </select>
   </label>
+  {% if cur_spec and not m.tensorfold %}
+  <label class="pick spec-depth" title="Draft tokens per step. Auto chooses a depth or Off at each point on the user charts. Select a number to hold the depth fixed.">
+    <span class="lbl">k {{ am.spec_k or 'Auto' }}</span><span class="car">▾</span>
+    <select name="spec_k" aria-label="Draft-token depth for {{ m.name }}"
+            hx-post="/model/spec" hx-target="#main-content" hx-trigger="change" hx-include="this"
+            hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}","method":"{{ cur_spec.method }}"}'>
+      <option value="0" {{ 'selected' if am.spec_k == 0 else '' }}>k Auto</option>
+      {% for k_option in cur_spec.supported_ks or range(1, 33) %}
+      <option value="{{ k_option }}" {{ 'selected' if am.spec_k == k_option else '' }}>k {{ k_option }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
   {% elif is_llm %}<span class="T" title="{{ draft_note }}">Off only</span>
   {% elif m.speculative_profiles %}<span class="T" title="{{ m.speculative_profiles[0].label }} is unavailable for this workload">Unavailable</span>
   {% else %}<span class="T">—</span>{% endif %}
 </div>
-<div class="mr-c">
+<div class="mr-c" data-field="Quality">
   {% if is_llm %}
   {% set q = effective_quality(m) %}
   <span class="mr-q" title="Quality {{ '%.2f'|format(q) }} on a 0–1 scale, confidence-adjusted (raw {{ '%.2f'|format(m.quality) }}, benchmark confidence {{ '%.0f'|format(m.quality_confidence * 100) }}%{% if m.quality_confidence > 0 %}, AA {{ '%.1f'|format(aa_score) }}{% endif %}). A use case is served only by models at or above its quality floor. Token efficiency {{ '%.2f'|format(m.token_efficiency) }}×.">
@@ -143,7 +156,7 @@
   </span>
   {% else %}<span class="T">—</span>{% endif %}
 </div>
-<div class="mr-c">
+<div class="mr-c" data-field="Warnings">
   {% if am.gpu_count > 0 and info.issue and info.strats %}
   <span class="mr-bad" title="{{ info.issue.detail }}">{{ info.issue.label }}</span>
   {% elif notes.items %}
@@ -163,14 +176,14 @@
   <details class="draft-comparison" data-persist-key="spec-compare-{{ panel }}-{{ am.uid }}">
     <summary>Compare drafters · {{ comparison.choices|length }} for {{ m.name }}</summary>
     {% if comparison.deployed %}
-    <p>Modeled decode throughput vs Off at {{ comparison.choices[0].probe.probe_concurrency }} users on this layout. Auto compares supported depths and keeps Off below a {{ comparison.threshold }}% gain.</p>
+    <p>Modeled decode throughput vs Off at {{ comparison.choices[0].probe.probe_concurrency }} users on this layout. Auto compares supported depths at each point on the user charts and keeps Off below a {{ comparison.threshold }}% gain.</p>
     {% else %}<p>Assign a feasible GPU layout to compare modeled throughput.</p>{% endif %}
     <div class="draft-list">
       {% for choice in comparison.choices %}
       {% set sp = choice.profile %}{% set probe = choice.probe %}
       <div class="draft-row">
         <div><b>{{ sp.label }}</b> · {{ choice.basis }}
-          {% if probe and probe.runtime %} · k={{ probe.selected_k }} · <b>{{ "%.2f"|format(probe.speedup) }}×</b>{% if not probe.beneficial %} · Auto keeps Off{% endif %}
+          {% if probe and probe.runtime %} · k={{ probe.selected_k }} · <b>{{ "%.2f"|format(probe.speedup) }}×</b>{% if not probe.beneficial %} · Off at {{ probe.probe_concurrency }} users{% endif %}
           {% elif probe %} · {{ probe.reason }}{% else %} · default k={{ sp.default_k }}{% endif %}
           <br>{{ "%.2f"|format(choice.weight_gb) }} GB extra weights/copy{% if sp.shares_target_kv %} · shared KV{% endif %}
           {% if sp.downloads_30d is not none %} · {{ "{:,}".format(sp.downloads_30d) }} downloads{% endif %}
@@ -178,10 +191,8 @@
           {% if sp.evidence_url %} · <a href="{{ sp.evidence_url }}" target="_blank" rel="noopener noreferrer">Runtime evidence</a>{% endif %}
           <div class="T">{{ sp.note }}</div>
         </div>
-        {% if not probe or probe.runtime %}
         <button type="button" class="ghost sm" aria-label="Use {{ sp.label }} with Auto depth" hx-post="/model/spec" hx-target="#main-content"
                 hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}","method":"{{ sp.method }}","spec_k":"0"}'>Use Auto</button>
-        {% endif %}
       </div>
       {% endfor %}
     </div>
@@ -199,22 +210,6 @@
            hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}"}' name="count" />
       </div>
   {% if is_llm and not m.tensorfold %}
-  <div class="flex" style="margin-bottom:3px;gap:3px;"{% if am.spec_method == 'off' %} hidden{% endif %}>
-    <span class="T" style="min-width:28px;" title="Draft-token depth">k</span>
-    <input type="hidden" name="method" value="{{ am.spec_method }}">
-    {% if am.spec_method != 'off' %}
-    {% set k_options = info.spec.profile.supported_ks if info.spec and info.spec.profile.supported_ks else range(1, 33) %}
-    <select class="prec-select" name="spec_k" aria-label="Draft-token depth for {{ m.name }}"
-            title="Auto selects the k with the highest modeled generated-token throughput at the card's stated user concurrency. Manual values hold k fixed."
-            hx-post="/model/spec" hx-target="#main-content" hx-trigger="change" hx-include="closest .flex"
-            hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}"}' style="width:78px;">
-      <option value="0" {{ 'selected' if am.spec_k == 0 else '' }}>k Auto</option>
-      {% for k_option in k_options %}
-      <option value="{{ k_option }}" {{ 'selected' if am.spec_k == k_option else '' }}>k {{ k_option }}</option>
-      {% endfor %}
-    </select>
-    {% endif %}
-  </div>
   {% if info.spec %}
   <div class="T" style="margin-bottom:3px;" title="{{ info.spec.profile.note }} Source: {{ info.spec.profile.source }}.">
     {{ info.spec.profile.label }} · {% if am.spec_k == 0 %}Auto {{ 'chose' if info.spec.active else ('tested' if info.spec.candidate_feasible else 'cannot fit; profile') }} {% endif %}k={{ info.spec.k }} · α={{ "%.0f"|format(info.spec.alpha * 100) }}% ({{ info.spec.alpha_source }}) · τ≈{{ "%.2f"|format(info.spec.tau) }} tok/cycle
@@ -229,7 +224,7 @@
     {% if info.spec.speedup > 0 %}· {{ "%.2f"|format(info.spec.speedup) }}× decode @{{ info.spec.probe_bs }} users{% endif %}
   </div>
   <details class="T" style="margin-bottom:6px;" data-persist-key="spec-assumptions-{{ panel }}-{{ am.uid }}">
-    <summary>Speculative decoding assumptions · {{ 'active' if info.spec.active else 'off; candidate estimate' }}</summary>
+    <summary>Speculative decoding assumptions · {{ 'active' if info.spec.active else 'off' }}{% if am.spec_k == 0 %} at {{ info.spec.probe_bs }} users{% endif %}</summary>
     <div style="margin-top:4px;">
       <p>Draft: {{ info.spec.proposed_tokens }} proposed tokens in {{ info.spec.draft_passes }} pass{{ 'es' if info.spec.draft_passes != 1 else '' }} per cycle.
         {% if info.spec.bundled %}
@@ -251,7 +246,7 @@
     </div>
   </details>
   {% if am.spec_k == 0 %}
-  <div class="T" style="margin-bottom:3px;">Auto optimizes modeled generated tok/s at {{ info.spec.probe_bs }} concurrent users. {% if info.spec.active %}The effective k can change with workload and hardware.{% else %}It kept speculative decoding off; {% if info.spec.candidate_feasible %}k={{ info.spec.k }} is the best speculative candidate, shown for comparison.{% else %}no candidate is feasible at this operating point. The default profile assumptions are shown for reference.{% endif %}{% endif %}</div>
+  <div class="T" style="margin-bottom:3px;">The deployment summary uses {{ info.spec.probe_bs }} concurrent users. Auto chose {{ 'k=' ~ info.spec.k if info.spec.active else 'Off' }} there. User Pareto and User Capacity choose a depth or Off separately at each load.</div>
   {% endif %}
   {% if state.spec_acceptance > 0 %}
   <div class="warn">Using the scenario acceptance override for every drafter and depth.</div>

@@ -22,9 +22,8 @@ from presentation.series.speech import chart_asr_quality, chart_realtime_capacit
 def _annotate_chart_spec(state: PlannerState, datasets: list[dict]) -> list[dict]:
     """Attach backend-derived speculative assumptions for chart tooltips.
 
-    Processing Pareto is an aggregate across deployed models, so its disclosure
-    intentionally summarizes every enabled drafter. Model-specific chart points
-    may provide more precise per-load fields, which the client prefers.
+    Processing Pareto aggregates deployed models, so its disclosure
+    summarizes every enabled drafter at the deployment operating point.
     """
     if not any(
         am.gpu_count > 0 and am.spec_method and am.spec_method != "off" for am in state.models
@@ -122,14 +121,11 @@ def _chart_data(sa: PlannerState, sb: PlannerState | None) -> dict:
         }
 
     batch_sizes = get_decode_bs(states, deployments=deployments)
-    datasets = _annotate_chart_spec(
-        sa, chart_user_pareto(sa, batch_sizes, deployment=deployments[0])
-    )
+    # Decode points already carry the choice at their own load. A fleet-wide
+    # disclosure from the deployment probe would mislabel Off and Auto rows.
+    datasets = chart_user_pareto(sa, batch_sizes, deployment=deployments[0])
     if sb:
-        datasets += _annotate_chart_spec(
-            sb,
-            chart_user_pareto(sb, batch_sizes, " (B)", deployment=deployments[1]),
-        )
+        datasets += chart_user_pareto(sb, batch_sizes, " (B)", deployment=deployments[1])
     return {"type": "line", "datasets": datasets, "mode": mode, "x_max": batch_sizes[-1]}
 
 

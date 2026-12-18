@@ -9,16 +9,92 @@ from data import (
     GPU,
     Model,
 )
-from deployment import Deployment
+from deployment import Deployment, ResolvedAssignment
 from domain.efficiency import EfficiencyParams
 from engine.inference.constants import USER_EXP_SWEEP
-from engine.inference.decode import compute_decode
+from engine.inference.decode import choose_spec_decode, compute_decode, spec_decode_candidates
 from engine.inference.processing import compute_user_experience
+from engine.inference.results import DecodeResult
 from engine.inference.runtime import spec_runtime_for
 from engine.inference.speculation import SpecRuntime
 from engine.inference.sweeps import is_decode_pareto_model, iter_resolved_models
 from engine.placement.feasibility import workload_issue
+from presentation.cards.drafts import acceptance_source
+from presentation.cards.labels import short_spec_label
 from presentation.series.shared import _hardware_label, _label, _spec_chart_selection, _style
+
+
+def _decode_curve(
+    state,
+    am: ResolvedAssignment,
+    model: Model,
+    batch_sizes: list[int],
+    *,
+    check_workload: bool = False,
+) -> tuple[dict, list[tuple[int, DecodeResult | None, dict]]]:
+    """Evaluate every load independently without changing the saved deployment."""
+    fixed, meta = _spec_chart_selection(state, am, model)
+    gpu = am.gpu_spec
+    eff = state.decode_efficiency
+
+    def decode(users: int, spec: SpecRuntime | None) -> DecodeResult | None:
+        return compute_decode(
+            model,
+            am.tp,
+            am.pp,
+            users,
+            am.dp,
+            gpu,
+            state.mu,
+            state.profiled_non_kv_gb,
+            am.prec,
+            state.in_dist,
+            state.out_dist,
+            eff,
+            spec,
+        )
+
+    if check_workload and workload_issue(state, model, gpu, am.prec, am.layout, fixed):
+        return meta, []
+    candidates: tuple[SpecRuntime, ...] = ()
+    reason = ""
+    if meta["spec_auto"]:
+        candidates, reason = spec_decode_candidates(
+            model, am.spec_method, state.spec_acceptance, am.prec, state.out_dist
+        )
+        if check_workload:
+            candidates = tuple(
+                spec
+                for spec in candidates
+                if not workload_issue(state, model, gpu, am.prec, am.layout, spec)
+            )
+
+    points = []
+    for users in batch_sizes:
+        result = decode(users, fixed)
+        point = dict(meta)
+        active = fixed
+        if meta["spec_auto"] and result is not None:
+            result, selection = choose_spec_decode(
+                users, result, ((spec, decode(users, spec)) for spec in candidates)
+            )
+            active = selection.runtime if selection.beneficial else None
+            point.update(
+                spec_k=active.k if active else 0,
+                spec_alpha=active.alpha if active else 0.0,
+                spec_speedup=round(selection.speedup, 2) if active else 1.0,
+                spec_beneficial=selection.beneficial,
+                spec_probe_concurrency=users,
+                spec_reason=reason or selection.reason,
+                spec_candidate_k=selection.selected_k,
+                spec_candidate_speedup=round(selection.speedup, 2) if selection.runtime else None,
+            )
+        elif result is not None:
+            point["spec_speedup"] = result.spec_speedup
+        if active is not None:
+            point["spec_alpha_source"] = acceptance_source(active, state.spec_acceptance)[0]
+        points.append((users, result, point))
+    return meta, points
 
 
 def chart_aggregate(
@@ -29,79 +105,18 @@ def chart_aggregate(
     deployment: Deployment,
 ) -> list[dict]:
     datasets = []
-    eff = state.decode_efficiency
     is_b = panel_suffix != ""
-    deployed = deployment.decode
     batch_sizes = batch_sizes or BATCH_SIZES
-
-    agg = []
-    for bs in batch_sizes:
-        total = 0
-        for am in deployed:
-            model = am.model
-            if not is_decode_pareto_model(model):
-                continue
-            gpu = am.gpu_spec
-            if gpu is None:
-                continue
-            result = compute_decode(
-                model,
-                am.tp,
-                am.pp,
-                bs,
-                am.dp,
-                gpu,
-                state.mu,
-                state.profiled_non_kv_gb,
-                am.prec,
-                state.in_dist,
-                state.out_dist,
-                eff,
-                spec_runtime_for(state, am, model),
-            )
-            if result:
-                total += result.tps
-        agg.append({"x": bs, "y": total or None})
-    datasets.append(
-        {
-            "label": f"Node total{panel_suffix}",
-            "data": agg,
-            "borderColor": "#ddd",
-            "backgroundColor": "rgba(255,255,255,0.04)",
-            "borderWidth": 2.5,
-            "borderDash": [5, 3] if is_b else [],
-            "fill": not is_b,
-            "tension": 0.3,
-            "pointRadius": 2.5,
-            "spanGaps": False,
-            "_isAggregate": True,
-        }
-    )
-
-    for am in deployed:
+    totals = [0] * len(batch_sizes)
+    for am in deployment.decode:
         model = am.model
-        if not is_decode_pareto_model(model):
+        if not is_decode_pareto_model(model) or am.gpu_spec is None:
             continue
-        gpu = am.gpu_spec
-        if gpu is None:
-            continue
+        _, curve = _decode_curve(state, am, model, batch_sizes)
         pts = []
-        for bs in batch_sizes:
-            result = compute_decode(
-                model,
-                am.tp,
-                am.pp,
-                bs,
-                am.dp,
-                gpu,
-                state.mu,
-                state.profiled_non_kv_gb,
-                am.prec,
-                state.in_dist,
-                state.out_dist,
-                eff,
-                spec_runtime_for(state, am, model),
-            )
+        for i, (bs, result, _) in enumerate(curve):
+            if result:
+                totals[i] += result.tps
             pts.append({"x": bs, "y": result.tps if result else None})
         datasets.append(
             {
@@ -116,6 +131,25 @@ def chart_aggregate(
                 "spanGaps": False,
             }
         )
+
+    agg = [{"x": bs, "y": total or None} for bs, total in zip(batch_sizes, totals)]
+    datasets.insert(
+        0,
+        {
+            "label": f"Node total{panel_suffix}",
+            "data": agg,
+            "borderColor": "#ddd",
+            "backgroundColor": "rgba(255,255,255,0.04)",
+            "borderWidth": 2.5,
+            "borderDash": [5, 3] if is_b else [],
+            "fill": not is_b,
+            "tension": 0.3,
+            "pointRadius": 2.5,
+            "spanGaps": False,
+            "_isAggregate": True,
+        },
+    )
+
     return datasets
 
 
@@ -127,7 +161,6 @@ def chart_decode(
     deployment: Deployment,
 ) -> list[dict]:
     datasets = []
-    eff = state.decode_efficiency
     is_b = panel_suffix != ""
     batch_sizes = batch_sizes or BATCH_SIZES
 
@@ -138,32 +171,10 @@ def chart_decode(
         gpu = am.gpu_spec
         if gpu is None:
             continue
-        spec, spec_meta = _spec_chart_selection(state, am, model)
-        pts = []
-        for bs in batch_sizes:
-            result = compute_decode(
-                model,
-                am.tp,
-                am.pp,
-                bs,
-                am.dp,
-                gpu,
-                state.mu,
-                state.profiled_non_kv_gb,
-                am.prec,
-                state.in_dist,
-                state.out_dist,
-                eff,
-                spec,
-            )
-            pts.append(
-                {
-                    "x": bs,
-                    "y": result.tps if result else None,
-                    **spec_meta,
-                    "spec_speedup": result.spec_speedup if result else spec_meta["spec_speedup"],
-                }
-            )
+        spec_meta, curve = _decode_curve(state, am, model, batch_sizes)
+        pts = [
+            {"x": bs, "y": result.tps if result else None, **point} for bs, result, point in curve
+        ]
         datasets.append(
             {
                 "label": _label(am, model, panel_suffix, include_prefill=True, spec_meta=spec_meta),
@@ -219,7 +230,6 @@ def chart_user_experience(state, panel_suffix: str = "") -> list[dict]:
 
 def chart_pareto(state, panel_suffix: str = "", *, deployment: Deployment) -> list[dict]:
     datasets = []
-    eff = state.decode_efficiency
     is_b = panel_suffix != ""
 
     for am in deployment.decode:
@@ -229,34 +239,12 @@ def chart_pareto(state, panel_suffix: str = "", *, deployment: Deployment) -> li
         gpu = am.gpu_spec
         if gpu is None:
             continue
-        spec, spec_meta = _spec_chart_selection(state, am, model)
-        pts = []
-        for bs in BATCH_SIZES:
-            result = compute_decode(
-                model,
-                am.tp,
-                am.pp,
-                bs,
-                am.dp,
-                gpu,
-                state.mu,
-                state.profiled_non_kv_gb,
-                am.prec,
-                state.in_dist,
-                state.out_dist,
-                eff,
-                spec,
-            )
-            if result:
-                pts.append(
-                    {
-                        "x": result.lat,
-                        "y": result.tps,
-                        "bs": bs,
-                        **spec_meta,
-                        "spec_speedup": result.spec_speedup,
-                    }
-                )
+        spec_meta, curve = _decode_curve(state, am, model, BATCH_SIZES)
+        pts = [
+            {"x": result.lat, "y": result.tps, "bs": bs, **point}
+            for bs, result, point in curve
+            if result
+        ]
         if pts:
             datasets.append(
                 {
@@ -334,7 +322,6 @@ def chart_user_pareto(
     deployment: Deployment,
 ) -> list[dict]:
     datasets = []
-    eff = state.decode_efficiency
     is_b = panel_suffix != ""
     batch_sizes = batch_sizes or BATCH_SIZES
 
@@ -345,39 +332,23 @@ def chart_user_pareto(
         gpu = am.gpu_spec
         if gpu is None:
             continue
-        spec, spec_meta = _spec_chart_selection(state, am, model)
-        if workload_issue(state, model, gpu, am.prec, (am.tp, am.pp, am.dp), spec):
-            continue
-        pts = []
-        for users in batch_sizes:
-            result = compute_decode(
-                model,
-                am.tp,
-                am.pp,
-                users,
-                am.dp,
-                gpu,
-                state.mu,
-                state.profiled_non_kv_gb,
-                am.prec,
-                state.in_dist,
-                state.out_dist,
-                eff,
-                spec,
-            )
-            if result:
-                pts.append(
-                    {
-                        "x": users,
-                        "y": round((result.tps / users) * 100) / 100,
-                        "users": users,
-                        "total_tps": result.tps,
-                        "lat": result.lat,
-                        "spec_speedup": result.spec_speedup,
-                        **{k: v for k, v in spec_meta.items() if k != "spec_speedup"},
-                    }
-                )
+        spec_meta, curve = _decode_curve(state, am, model, batch_sizes, check_workload=True)
+        pts = [
+            {
+                "x": users,
+                "y": round((result.tps / users) * 100) / 100,
+                "users": users,
+                "total_tps": result.tps,
+                "lat": result.lat,
+                **point,
+            }
+            for users, result, point in curve
+            if result
+        ]
         if pts:
+            profile = model.spec_profile(am.spec_method)
+            mode = "Auto" if spec_meta["spec_auto"] else f"k={am.spec_k}"
+            draft = f"{short_spec_label(profile.label, am.spec_method)} {mode}" if profile else ""
             datasets.append(
                 {
                     "label": _label(am, model, panel_suffix, spec_meta=spec_meta),
@@ -388,6 +359,7 @@ def chart_user_pareto(
                         else model.name
                     )
                     + (" (B)" if is_b else ""),
+                    **({"draft_label": draft} if draft else {}),
                     **(
                         {"stream_limit": model.tensorfold.streams * am.dp}
                         if model.tensorfold

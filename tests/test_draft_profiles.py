@@ -135,6 +135,48 @@ def test_qwen_selector_and_scenario_replay_distinguish_all_standalone_drafts():
         assert f"tau ~{tau}" in result.get_json()["report"]
 
 
+@pytest.mark.parametrize("mode", ["userpareto", "usercapacity"])
+def test_dspark_auto_matches_the_best_feasible_choice_at_each_user_count(mode):
+    from presentation.chart_payload import _build_chart_payload
+    from presentation.model_cards import get_model_info
+
+    am = ModelAssignment(2, "deepseek-v4.1-flash", 1, 8, 8, 1, "mxfp4", spec_method="dspark")
+    state = PlannerState(
+        mode=mode,
+        gpus=[GpuPool(1, "H100", 16)],
+        models=[am, replace(am, uid=3, spec_method="off")],
+    )
+    fixed = replace(state, models=[replace(am, spec_k=5)])
+    auto, off, forced = _build_chart_payload(state, fixed)["datasets"]
+    assert auto["draft_label"] == "DSpark Auto"
+    assert forced["draft_label"] == "DSpark k=5"
+    assert "spec_disclosure" not in off
+    assert not get_model_info(state, am)["spec"]["active"]
+    assert (am.spec_method, am.spec_k) == ("dspark", 0)
+
+    drafts = {p["users"]: p for p in forced["data"]}
+    assert all(p["spec_k"] == 5 and not p["spec_auto"] for p in drafts.values())
+    assert len(auto["data"]) == len(off["data"])
+    for point, base in zip(auto["data"], off["data"]):
+        users = point["users"]
+        assert users == base["users"] == point["spec_probe_concurrency"]
+        draft = drafts.get(users)
+        use_draft = draft is not None and draft["total_tps"] >= 1.01 * base["total_tps"]
+        expected = draft if use_draft else base
+        assert point["spec_k"] == (5 if use_draft else 0)
+        assert point["spec_beneficial"] == use_draft
+        for key in ("total_tps", "y", "lat"):
+            assert point[key] == expected[key]
+    by_users = {p["users"]: p for p in auto["data"]}
+    assert by_users[1]["spec_k"] == by_users[128]["spec_k"] == 5
+    assert by_users[128]["spec_alpha_source"] == "unmeasured profile prior"
+    assert by_users[32]["spec_k"] == 0
+    assert by_users[32]["spec_candidate_k"] == 5
+    assert by_users[32]["spec_candidate_speedup"] < 1
+    assert max(by_users) > max(drafts)
+    assert by_users[max(by_users)]["spec_candidate_k"] == 0
+
+
 def test_asr_dflash_is_unavailable_in_card_imports_and_api():
     am = ModelAssignment(2, "sov-transcribe-1", 1, 1, 1, 1, "bf16")
     payload = serialize_scenario(PlannerState(gpus=[GpuPool(1, "B300", 1)], models=[am]), None)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import replace
 from typing import Optional
 
@@ -327,122 +328,81 @@ def optimize_spec_k(
     eff: EfficiencyParams,
     probe_concurrency: int = SPEC_AUTO_K_PROBE_CONCURRENCY,
 ) -> SpecOptimization:
-    """Select a fixed deployment k at a declared concurrency probe.
-
-    Auto is a deployment decision, not a per-chart-point trick: the returned k
-    is selected once and should be held across the workload curve. The search
-    includes speculative decoding off, bounds k by both 32 and finite output
-    length, and ignores candidates that do not fit the selected topology.
-    """
-    profile_runtime = resolve_spec_runtime(m, method, 1, alpha_override, prec)
+    """Choose one operating point for the deployment summary, capped at its capacity."""
     requested_probe = max(int(probe_concurrency), 1)
-    if profile_runtime is None:
-        return SpecOptimization(None, 0, 1.0, False, "method unavailable", requested_probe)
+    candidates, reason = spec_decode_candidates(m, method, alpha_override, prec, out_dist)
+    if not candidates:
+        return SpecOptimization(None, 0, 1.0, False, reason, requested_probe)
 
+    def decode(users: int, spec: SpecRuntime | None = None) -> DecodeResult | None:
+        return compute_decode(
+            m, tp, pp, users, dp, g, mu, profiled_non_kv_gb, prec, in_dist, out_dist, eff, spec
+        )
+
+    baseline_one = decode(1)
+    if baseline_one is None or baseline_one.max_slots < 1:
+        return SpecOptimization(None, 0, 1.0, False, "baseline topology is infeasible", 1)
+    users = min(requested_probe, baseline_one.max_slots)
+    baseline = baseline_one if users == 1 else decode(users)
+    if baseline is None:
+        return SpecOptimization(None, 0, 1.0, False, "baseline probe is infeasible", users)
+    _, selection = choose_spec_decode(
+        users, baseline, ((spec, decode(users, spec)) for spec in candidates)
+    )
+    return selection
+
+
+def spec_decode_candidates(
+    m: Model, method: str, alpha_override: float, prec: str, out_dist: list[int]
+) -> tuple[tuple[SpecRuntime, ...], str]:
+    """Resolve eligible depths once for a workload, independent of concurrent users."""
+    profile = m.spec_profile(method)
+    if profile is None:
+        return (), "method unavailable"
     output_tokens = max(int(round(avg_dist(out_dist, OUTPUT_BUCKETS))), 1)
     max_k = min(32, output_tokens - 1)
     if max_k < 1:
-        return SpecOptimization(None, 0, 1.0, False, "output is too short for drafting", 1)
+        return (), "output is too short for drafting"
+    depths = sorted({k for k in profile.supported_ks if 1 <= k <= max_k})
+    if profile.supported_ks and not depths:
+        return (), "no calibrated k fits the output length"
+    return tuple(
+        runtime
+        for k in depths or range(1, max_k + 1)
+        if (runtime := resolve_spec_runtime(m, method, k, alpha_override, prec)) is not None
+    ), ""
 
-    # Discover capacity at one user first so an Auto @ 32 probe degrades to the
-    # largest feasible declared operating point rather than failing wholesale.
-    baseline_one = compute_decode(
-        m,
-        tp,
-        pp,
-        1,
-        dp,
-        g,
-        mu,
-        profiled_non_kv_gb,
-        prec,
-        in_dist,
-        out_dist,
-        eff,
-    )
-    if baseline_one is None or baseline_one.max_slots < 1:
-        return SpecOptimization(None, 0, 1.0, False, "baseline topology is infeasible", 1)
-    effective_probe = min(requested_probe, baseline_one.max_slots)
-    baseline = compute_decode(
-        m,
-        tp,
-        pp,
-        effective_probe,
-        dp,
-        g,
-        mu,
-        profiled_non_kv_gb,
-        prec,
-        in_dist,
-        out_dist,
-        eff,
-    )
-    if baseline is None or baseline.tps <= 0:
-        return SpecOptimization(
-            None, 0, 1.0, False, "baseline probe is infeasible", effective_probe
+
+def choose_spec_decode(
+    users: int,
+    baseline: DecodeResult,
+    candidates: Iterable[tuple[SpecRuntime, DecodeResult | None]],
+) -> tuple[DecodeResult, SpecOptimization]:
+    """Compare at exactly this load. Keep the winning result and the best draft for disclosure."""
+    if baseline.tps <= 0:
+        return baseline, SpecOptimization(
+            None, 0, 1.0, False, "baseline probe is infeasible", users
+        )
+    best = None
+    for runtime, result in candidates:
+        if result is not None and (best is None or result.tps > best[1].tps):
+            best = runtime, result
+    if best is None:
+        return baseline, SpecOptimization(
+            None, 0, 1.0, False, "no speculative k fits the topology", users
         )
 
-    best_runtime: Optional[SpecRuntime] = None
-    best_speedup = 0.0
-    profile_supported_ks = tuple(getattr(profile_runtime.profile, "supported_ks", ()))
-    supported_ks = tuple(sorted({int(k) for k in profile_supported_ks if 1 <= int(k) <= max_k}))
-    if profile_supported_ks and not supported_ks:
-        return SpecOptimization(
-            None,
-            0,
-            1.0,
-            False,
-            "no calibrated k fits the output length",
-            effective_probe,
-        )
-    candidate_ks = supported_ks or tuple(range(1, max_k + 1))
-    for k in candidate_ks:
-        runtime = resolve_spec_runtime(m, method, k, alpha_override, prec)
-        candidate = compute_decode(
-            m,
-            tp,
-            pp,
-            effective_probe,
-            dp,
-            g,
-            mu,
-            profiled_non_kv_gb,
-            prec,
-            in_dist,
-            out_dist,
-            eff,
-            runtime,
-        )
-        if candidate is None:
-            continue
-        speedup = candidate.tps / baseline.tps
-        if best_runtime is None or speedup > best_speedup:
-            best_runtime = runtime
-            best_speedup = speedup
-
-    if best_runtime is None:
-        return SpecOptimization(
-            None, 0, 1.0, False, "no speculative k fits the topology", effective_probe
-        )
-
-    beneficial = best_speedup >= SPEC_MIN_BENEFICIAL_SPEEDUP
-    selected = replace(
-        best_runtime,
-        auto_selected=True,
-        probe_speedup=best_speedup,
-    )
+    runtime, result = best
+    speedup = result.tps / baseline.tps
+    beneficial = speedup >= SPEC_MIN_BENEFICIAL_SPEEDUP
+    selected = replace(runtime, auto_selected=True, probe_speedup=speedup)
     reason = (
-        f"best k at {effective_probe} users"
+        f"best k at {users} users"
         if beneficial
-        else f"spec off is faster at {effective_probe} users"
+        else f"spec off at {users} users because the gain is below {SPEC_MIN_BENEFICIAL_SPEEDUP - 1:.0%}"
     )
-    return SpecOptimization(
-        selected,
-        selected.k,
-        best_speedup,
-        beneficial,
-        reason,
-        effective_probe,
+    return result if beneficial else baseline, SpecOptimization(
+        selected, selected.k, speedup, beneficial, reason, users
     )
 
 

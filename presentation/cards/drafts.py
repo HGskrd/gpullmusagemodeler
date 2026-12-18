@@ -5,7 +5,18 @@ from dataclasses import replace
 from data.draft_catalog import DRAFT_REVIEW_DATE
 from engine.inference.constants import SPEC_MIN_BENEFICIAL_SPEEDUP
 from engine.inference.runtime import spec_optimization_for
-from engine.inference.speculation import resolve_spec_runtime
+from engine.inference.speculation import SpecRuntime, resolve_spec_runtime
+
+
+def acceptance_source(spec: SpecRuntime, override: float) -> tuple[str, bool]:
+    """Describe the evidence for the specific depth selected at this load."""
+    if override > 0:
+        return "user override", False
+    if dict(spec.profile.prefix_survival_by_k).get(spec.proposed_tokens):
+        return "measured prefix survival", False
+    if spec.profile.measured_at(spec.k):
+        return "published workload fit", False
+    return "unmeasured profile prior", True
 
 
 def draft_comparison(state, assignment, info):

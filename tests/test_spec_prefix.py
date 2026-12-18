@@ -109,6 +109,7 @@ def test_mistral5_nano_spark_auto_and_manual_mtp():
     from domain.hardware import add_gpu
     from engine.placement.resolution import resolve_deployment
     from planner_service import add_model, set_model_spec
+    from presentation.chart_payload import _build_chart_payload
     from presentation.model_cards import get_model_info
     from presentation.reports import format_projection_report
     from presentation.series.generation import chart_user_pareto
@@ -141,6 +142,17 @@ def test_mistral5_nano_spark_auto_and_manual_mtp():
             "1.73 GB read for one draft token, 1.80 GB optional MTP weights (allocated)"
             in format_projection_report(state, None)
         )
+
+    # Even when the summary picks MTP, the Auto plot can reclaim the
+    # target-only cache beyond the last point available to a fixed depth.
+    manual = _build_chart_payload(state, None)["datasets"][0]
+    assert manual["data"][-1]["users"] == 263
+    set_model_spec(state, am.uid, "mtp", 0)
+    auto = _build_chart_payload(state, None)["datasets"][0]
+    assert auto["data"][-1]["users"] == 636
+    assert auto["data"][-1]["spec_k"] == 0
+    assert get_model_info(state, am)["decode_max_slots"] == 263
+    set_model_spec(state, am.uid, "mtp", 3)
 
     # A workload with low acceptance can lose the entire speedup.
     state.spec_acceptance = 0.1
