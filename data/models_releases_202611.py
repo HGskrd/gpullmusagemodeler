@@ -9,6 +9,7 @@ from dataclasses import replace
 from .model_class import (
     DECISION_PROFILES,
     DecisionProfile,
+    DraftRecurrentState,
     EmbeddingProfile,
     Model,
     RealtimeProfile,
@@ -385,7 +386,6 @@ for size_label, rev, params, size, dim in (
         prefill_active_params=params,
         active_weight_params=params,
         max_context_tokens=262_144,
-        bf16_weight_bytes_per_param=4.0,
         quality_confidence=0.0,
         architecture_note=note,
         native_precision_label="FP32 checkpoint / BF16 compute proxy",
@@ -402,6 +402,9 @@ for size_label, rev, params, size, dim in (
             storage_format="FP32 (INT8-valued)",
             pooling="joint-document chunk pooling",
             contextual_chunk_tokens=512,
+            vocab_size=248_320,
+            # Exclude the resident visual tower, retain the contextual projection.
+            text_params=params - (100_592_896 if size_label == "0.6b" else 456_010_480),
         ),
     )
     _profile(
@@ -507,6 +510,8 @@ DECISION_PROFILES[decider_key] = DecisionProfile(
     causal_attention=False,
     forward_per_question=False,
     max_options=255,
+    vocab_size=248_320,
+    text_params=25_625_905_664,
 )
 _profile(
     decider_key,
@@ -773,6 +778,9 @@ DECISION_PROFILES[_decider13_key] = DecisionProfile(
     forward_per_question=True,
     max_options=255,
     task_primitives=("choice", "boolean", "score", "span_extraction"),
+    vocab_size=248_320,
+    text_params=25_625_905_664,
+    locate_params=470_209_189,
 )
 _profile(
     _decider13_key,
@@ -799,10 +807,10 @@ _sov_rev = "505d8fae243924c0d8acdc622f7f0abab344eba3"
 _sov_note = (
     "Non-streaming multilingual ASR combining Whisper large-v3 audio encoder (32L, d=1280, "
     "20 heads, ~637M params) + projector + Gemma 4 26B-A4B MoE decoder (30L: 25 SWA-1024 + "
-    "5 global, 8/128 routed experts, shared K=V on global layers). 16 kHz audio yields 375 "
-    "audio tokens per 30 s window (12.5 tok/s, 80 ms/tok); tested up to 30 min. Companion "
-    "5-layer BF16 DFlash drafter (859.4 MB) uses an explicit conservative unmeasured acceptance "
-    "prior (publisher reports ~2-3x wall-clock speedup on single requests, not a measured tau). "
+    "5 global, 8/128 routed experts, tied K/V projections on global layers). 16 kHz audio yields 375 "
+    "audio tokens per 30 s window. Assume independently 12.5 transcript tokens/s. "
+    "Companion DFlash is unavailable for ASR. Saved draft selections are disabled and "
+    "capacity uses target-only execution. "
     "No comparable inline WER score published in card; capacity-only surface."
 )
 NOVEMBER_MODELS[_sov_key] = Model(
@@ -860,30 +868,6 @@ NOVEMBER_MODELS[_sov_key] = Model(
         audio_embedding_rate=12.5,
         decoder_params=4.0e9,
     ),
-    speculative_profiles=(
-        SpeculativeProfile(
-            label="SOV-Transcribe-1 DFlash (430M, prior)",
-            method="dflash",
-            draft_params=429_689_088,
-            draft_layers=5,
-            parallel_draft=True,
-            default_k=15,
-            acceptance_alpha=0.6,
-            kv_overhead=0.0,
-            source="https://huggingface.co/salesforce-sovereign-intelligence/SOV-Transcribe-1-DFlash/tree/8c0b3f3a98507d2e3dd35b1bee0f147fa3bded05",
-            note="Captured 2026-11-22. Official 5-layer BF16 DFlash drafter (859,378,176 B, block_size=16, 15 drafted tokens). Publisher reports ~2-3x single-request wall-clock speedup without a measured mean acceptance length; alpha=0.60 is an explicitly conservative unmeasured planning prior.",
-            exact_weight_bytes=859_378_176,
-            active_params=429_689_088,
-            supported_ks=(15,),
-            proposed_tokens=15,
-            verify_anchor_positions=1,
-            draft_compute_precision="bf16",
-            draft_kv_heads=8,
-            draft_head_dim=128,
-            draft_kv_bytes=2.0,
-            draft_window=2048,
-        ),
-    ),
 )
 _profile(
     _sov_key,
@@ -907,7 +891,10 @@ _nt_note = (
     "23 MoE 6/128 routed + 1 shared). 33.70B total / 4.3B active (3.5B LLM + ~0.8B encoder); "
     "65,536-token context, recordings up to 1 hour in 30 s encoder chunks. Released in BF16 "
     "(67.495 GB), ModelOpt FP8 (34.667 GB), and NVFP4 (21.553 GB). Bundled 2-layer MTP "
-    "speedup is left disabled pending measured acceptance calibration."
+    "speedup is left disabled pending measured acceptance calibration. Charge 100 Hz "
+    "frontend work and 12.5 Hz ASR and diarization encoders after 8× subsampling. "
+    "Assume 12.5 generated tokens/s independently. Reserve 128-wide FP32 Mamba state "
+    "and convolution history. Timestamp inference is excluded."
 )
 NOVEMBER_MODELS[_nt_key] = Model(
     key=_nt_key,
@@ -929,8 +916,8 @@ NOVEMBER_MODELS[_nt_key] = Model(
     linear_attention_layers=23,
     linear_attention_heads=64,
     linear_attention_head_dim=64,
-    linear_attention_k_heads=64,
-    linear_attention_k_head_dim=64,
+    linear_attention_k_heads=8,
+    linear_attention_k_head_dim=128,
     linear_attention_conv_kernel=4,
     moe_intermediate_dim=1856,
     moe_routed_experts=128,
@@ -952,13 +939,16 @@ NOVEMBER_MODELS[_nt_key] = Model(
         state_tokens=375,
         source=_nt_repo,
         note=_nt_note,
-        audio_encoder_params=800e6,
+        audio_encoder_params=733_629_504,
+        audio_encoder_stages=((33_296, 100, 0), (634_333_312, 12.5, 32)),
+        diarization=(99_262_896, 31, 512),
+        ssm_state_size=128,
         audio_attention_layers=32,
         audio_attention_heads=10,
         audio_attention_head_dim=128,
         streaming=False,
         audio_chunk_seconds=30.0,
-        audio_frame_rate=100.0,
+        audio_frame_rate=12.5,
         audio_embedding_rate=12.5,
         decoder_params=3.5e9,
     ),
@@ -1024,16 +1014,21 @@ _profile(
     label="NVIDIA NVFP4 (QAD)",
 )
 
-# Official NVIDIA external draft models for Qwen 3.8 27B (released Nov 17, 2026)
+# Official NVIDIA external draft models for Qwen 3.8 27B (released Nov 17, 2026).
+# Pinned configs rechecked 2026-12-18. Qwen has one full layer per four,
+# FP32 state matrices (mamba_ssm_dtype) and assumed BF16 convolution history.
 NOVEMBER_MODELS["qwen38-27b"] = replace(
     TEXT_MODELS["qwen38-27b"],
     speculative_profiles=(
         *TEXT_MODELS["qwen38-27b"].speculative_profiles,
         SpeculativeProfile(
             label="NVIDIA Qwen3.5-4B Draft (SPEED-Bench)",
-            method="draft_model",
+            method="qwen35-4b",
+            draft_output_params=248_320 * 2560,
             draft_params=4_205_751_296,
-            draft_layers=32,
+            draft_layers=8,
+            draft_query_heads=16,
+            draft_recurrent=DraftRecurrentState(24, 32, 16, 128, 4),
             parallel_draft=False,
             default_k=15,
             acceptance_alpha=0.8298540648911450,
@@ -1052,9 +1047,12 @@ NOVEMBER_MODELS["qwen38-27b"] = replace(
         ),
         SpeculativeProfile(
             label="NVIDIA Qwen3.5-0.8B Draft (SPEED-Bench)",
-            method="draft_model",
+            method="qwen35-08b",
+            draft_output_params=248_320 * 1024,
             draft_params=752_393_024,
-            draft_layers=24,
+            draft_layers=6,
+            draft_query_heads=8,
+            draft_recurrent=DraftRecurrentState(18, 16, 16, 128, 4),
             parallel_draft=False,
             default_k=15,
             acceptance_alpha=0.7473120036366827,
@@ -1073,9 +1071,12 @@ NOVEMBER_MODELS["qwen38-27b"] = replace(
         ),
         SpeculativeProfile(
             label="NVIDIA Llama-3.2-1B Draft (SPEED-Bench)",
-            method="draft_model",
+            method="llama32-1b",
+            draft_max_context=131_072,
+            draft_output_params=248_320 * 2048,
             draft_params=1_481_705_472,
             draft_layers=16,
+            draft_query_heads=32,
             parallel_draft=False,
             default_k=15,
             acceptance_alpha=0.7087887720283081,
@@ -1513,6 +1514,7 @@ NOVEMBER_MODELS[_ergo_key] = Model(
             proposed_tokens=7,
             verify_anchor_positions=1,
             draft_compute_precision="bf16",
+            draft_query_heads=64,
             draft_kv_heads=8,
             draft_head_dim=128,
             draft_kv_bytes=2.0,
@@ -1687,13 +1689,16 @@ _bolt2_repo = "nvidia/NVIDIA-Nemotron-3.5-Bolt-E2B-BF16"
 _bolt2_rev = "a72c56a64fbff24246ca8ffb44e7e445c1d08631"
 _bolt2_note = (
     "Gemma-4 E2B geometry (35 layers: 28 SWA-512 + 7 full; 15 KV producers: 12 local + 3 global; "
-    "hidden=1536, Q8/KV1/d=256, 131,072 context). 5.123B total resident parameters including "
+    "hidden=1536, Q8/KV1/d=256, 131,072 positions, up to 65,536 tokens each for input and output). 5.123B total resident parameters including "
     "2.349B PLE/token-lookup table (4.698 GB BF16) and vision/audio towers; 2.30B effective "
     "active compute parameters. Official Q4_K_M GGUF (NVIDIA-Nemotron-3.5-Bolt-E2B-2GB) is "
     "4.094 GB on disk; the '2GB' active envelope requires table offload not credited by default."
 )
 NOVEMBER_MODELS[_bolt2_key] = Model(
     key=_bolt2_key,
+    # NVIDIA BF16 model card a72c56a, checked 2026-12-18.
+    max_input_tokens=65_536,
+    max_output_tokens=65_536,
     name="Nemotron 3.5 Bolt E2B",
     cat="Nemotron",
     color="#537C88",
@@ -1736,10 +1741,11 @@ _profile(
     _bolt2_repo,
     _bolt2_rev,
     10_246_357_958,
-    {"BF16": 5_123_178_051},
+    {"BF16": 5_123_178_051 + 928},
     shares={"bf16": 1.0},
+    active_bytes=2 * 2_298_639_651,
     label="Official BF16 (10.25 GB)",
-    note="10,246,357,958 indexed bytes across 2 shards (full resident model incl. PLE). "
+    note="2026-12-18 header check. 10,246,357,958 bytes across 2 shards including PLE and 928 BF16 calibration scalars. "
     + _bolt2_note,
     runtime="https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E2B-BF16",
     captured_at=CAPTURED_AT_DEC06,

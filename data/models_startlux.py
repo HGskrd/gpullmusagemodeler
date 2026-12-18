@@ -62,6 +62,17 @@ _GEOMETRY = {
     "35B-A3B": (40, 2048, 16, 2, 32),
 }
 
+# 2026-12-18. Sum language_model tensors from the pinned Instant headers.
+# Use the same text torso for matching v1 / AutoThink geometries. Omit media,
+# stored MTP and vocabulary-logit heads. The 35B uses the existing MoE proxy.
+_TEXT_PARAMS = {
+    "0.8B": 752_393_024,
+    "2B": 1_881_825_088,
+    "4B": 4_205_751_296,
+    "9B": 7_936_684_544,
+    "27B": 25_624_600_064,
+}
+
 STARTLUX_MODELS: dict[str, Model] = {}
 for _checkpoint in _CHECKPOINTS:
     _suffix = f"{_checkpoint.version}-{_checkpoint.size}"
@@ -93,7 +104,7 @@ for _checkpoint in _CHECKPOINTS:
         _mode_note
         + "One complete prompt forward per question, at most 26 listed options; group rounds "
         "unmodeled. Text-only closed-form estimate, not a benchmark; vision and stored MTP "
-        "weights stay resident, encoder execution and MTP speedups unmodeled. Native mixed "
+        "weights stay resident. The text estimate uses input lookups and a matching text torso, without vocabulary-wide output logits. Native mixed "
         "BF16/FP32 tensor bytes retained; other precisions are hypothetical conversions. "
         "Quality uncalibrated; no generation economics. Weights: CC BY-NC 4.0; commercial "
         "use requires a separate StartLux license."
@@ -142,6 +153,8 @@ for _checkpoint in _CHECKPOINTS:
         causal_attention=not _instant,
         forward_per_question=True,
         max_options=26,
+        vocab_size=248_320,
+        text_params=_TEXT_PARAMS.get(_checkpoint.size, 0),
     )
     OPEN_MODEL_ARCHITECTURE_SOURCES[_key] = ModelArchitectureSource(
         _source,

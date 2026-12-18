@@ -11,7 +11,7 @@
   {% set dist = state.embedding_doc_dist %}
   {% set buckets = EMBEDDING_DOC_BUCKETS %}
   {% set norm = normalize_dist(dist) %}
-  <div class="seg-ctl" style="margin-bottom:6px;" role="group" aria-label="Document length preset">
+  <div class="seg-ctl" style="margin-bottom:6px;flex-wrap:wrap;" role="group" aria-label="Document length preset">
     {% for tk in EMBEDDING_DOC_PRESETS.keys() %}
     <button type="button" aria-pressed="{{ 'true' if state.embedding_doc_pre == tk else 'false' }}"
             hx-post="/task/preset" hx-target="#main-content"
@@ -19,6 +19,9 @@
     {% endfor %}
   </div>
 
+  {% if state.embedding_doc_pre == 'Extended' %}
+  <p class="T">Requests 32,768 tokens using each model’s extended document limit where available. Custom shares restore the default limits.</p>
+  {% endif %}
   {% for b in buckets %}
     {% set i = loop.index0 %}
     <div style="display:flex;align-items:center;gap:4px;margin-bottom:1px;">

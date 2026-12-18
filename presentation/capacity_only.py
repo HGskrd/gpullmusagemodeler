@@ -2,7 +2,7 @@
 
 from data import EMBEDDING_DOC_BUCKETS, PUBLISHED_ASR_WER, PUBLISHED_EMBEDDING_QUALITY
 from engine.inference.constants import EMBEDDING_BATCH_SIZES
-from engine.inference.embedding import compute_embedding_distribution
+from engine.inference.embedding import compute_embedding_distribution, embedding_length_options
 from engine.inference.speech import compute_realtime_max_users
 from engine.inference.sweeps import embedding_doc_dist_for_state, iter_resolved_models
 
@@ -42,6 +42,7 @@ def capacity_without_quality(state, mode: str, suffix: str = "") -> list[dict]:
                     state.profiled_non_kv_gb,
                     am.prec,
                     state.prefill_efficiency,
+                    **embedding_length_options(state),
                 )
                 for batch in EMBEDDING_BATCH_SIZES
             ]

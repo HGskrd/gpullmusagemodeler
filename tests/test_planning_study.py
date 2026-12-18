@@ -43,10 +43,18 @@ def test_portfolio_mean_cannot_disable_short_work():
     )
     after = run()
     assert after["models"][0]["runnable"]
-    assert (
-        after["projects"][0]["served"] == pytest.approx(before["projects"][0]["served"]) == 100000
-    )
-    assert after["projects"][1]["served"] == 0
+    assert after["projects"][0]["served"] == pytest.approx(before["projects"][0]["served"])
+    model = s.models[0].model
+    for project, row in zip(s.projects, after["projects"]):
+        fits = sum(
+            share
+            for profile, share in shapes(project)
+            if profile["in_len"] + profile["out_len"] / model.token_efficiency
+            <= model.max_context_tokens
+        )
+        assert 0 < fits < 1
+        assert row["served"] == pytest.approx(project.tokens_day * fits)
+        assert row["destroyed"] == pytest.approx(project.tokens_day * (1 - fits))
 
 
 def test_request_mass_context_and_accounting():
@@ -446,3 +454,105 @@ def test_study_response_cache_eviction_failure_and_deletion():
 
     assert cache.compute(a, deleted_during_search, release) == b"aa"
     assert cache.get(a) is cache.get(b) is None
+
+
+def test_output_expansion_gates_each_local_bucket_in_both_projections(monkeypatch):
+    from dataclasses import replace
+
+    from data import MODELS
+
+    # A 256 + 2,048 request fits as written but exceeds 8K after expansion.
+    model = replace(MODELS["mi7"], token_efficiency=0.25, max_context_tokens=8192)
+    monkeypatch.setitem(MODELS, "mi7", model)
+    state = portfolio()
+    state.cloud_enabled = False
+    project = state.projects[0]
+    fraction = sum(
+        share for shape, share in shapes(project) if shape["in_len"] + 4 * shape["out_len"] <= 8192
+    )
+    assert 0 < fraction < 1
+    assert compute_revenue_projection(state, False)["projects"][0]["served"] == pytest.approx(
+        project.tokens_day * fraction
+    )
+    assert report(state, {})["current"]["rows"][0]["served"] == pytest.approx(
+        project.tokens_day * fraction
+    )
+
+
+@pytest.mark.parametrize(
+    "method,limit", [("llama32-1b", 131072), ("qwen35-4b", 262144), ("off", 262144)]
+)
+def test_draft_context_checked_after_output_expansion_in_each_bucket(method, limit):
+    state = portfolio()
+    state.cloud_enabled = False
+    state.gpus = [GpuPool(1, "B300", 1, cost_per_gpu_hour=1)]
+    am = ModelAssignment(
+        2, "qwen38-27b", 1, 1, 1, 1, "bf16", spec_method=method, spec_k=15 if method != "off" else 0
+    )
+    state.models = [am]
+    project = state.projects[0]
+    project.in_pre = project.out_pre = "Long doc"
+    _sync_aggregate_distribution(state)
+    fraction = sum(
+        share
+        for shape, share in shapes(project)
+        if shape["in_len"] + shape["out_len"] / am.model.token_efficiency <= limit
+    )
+    assert fraction == pytest.approx(0.53046531 if method == "llama32-1b" else 1)
+    expected = project.tokens_day * fraction
+    assert compute_revenue_projection(state, False)["projects"][0]["served"] == pytest.approx(
+        expected
+    )
+    assert report(state, {})["current"]["rows"][0]["served"] == pytest.approx(expected)
+
+
+def test_expanded_outputs_can_exhaust_memory_even_within_the_context_limit():
+    s = PlannerState(
+        gpus=[GpuPool(1, "H100", 1, cost_per_gpu_hour=1)],
+        models=[ModelAssignment(2, "laguna-xs-2-1", 1, 1, 1, 1, "bf16")],
+        projects=[
+            Project(
+                4,
+                "Long outputs",
+                0.1,
+                100000,
+                100,
+                in_pre="Chat",
+                out_pre="Long doc",
+                min_success_rate=0.5,
+            )
+        ],
+        cloud_enabled=False,
+        mu=0.9,
+        profiled_non_kv_gb=4,
+    )
+    from engine.inference.processing import compute_data_capacity
+
+    m = s.models[0].model
+    from data import GPUS
+
+    fits = 0
+    for shape, share in shapes(s.projects[0]):
+        i = shape["in_len"]
+        o = shape["out_len"] * 10
+        assert i + o <= m.max_context_tokens
+        if compute_data_capacity(
+            m,
+            (1, 1, 1),
+            (1, 1, 1),
+            i,
+            o,
+            GPUS["H100"],
+            0.9,
+            4,
+            "bf16",
+            0,
+            s.prefill_efficiency,
+            s.decode_efficiency,
+        ):
+            fits += share
+    assert fits == pytest.approx(0.3639006574)
+    assert compute_revenue_projection(s, False)["projects"][0]["served"] == pytest.approx(
+        1e5 * fits
+    )
+    assert report(s, {})["current"]["rows"][0]["served"] == pytest.approx(1e5 * fits)

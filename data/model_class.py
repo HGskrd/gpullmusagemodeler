@@ -11,6 +11,7 @@ from data.checkpoints import _artifact_profile as _artifact_profile
 from data.checkpoints import _nvfp4_profile as _nvfp4_profile
 
 from .hybrid_moe import HybridMoE
+from .model_sources import UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES
 from .specs import (
     PRECISION_SPECS,
     QuantizationProfile,
@@ -20,6 +21,17 @@ from .specs import (
     kv_cache_bytes_per_elem,
     normalize_precision,
 )
+
+
+@dataclass(frozen=True)
+class TransducerProfile:
+    """Recurrent predictor and joint head following a subsampled acoustic encoder."""
+
+    predictor_params: int
+    joint_params: int
+    hidden: int
+    layers: int
+    vocabulary: int
 
 
 @dataclass(frozen=True)
@@ -38,17 +50,37 @@ class RealtimeProfile:
     audio_attention_head_dim: int = 0
     audio_attention_window: int = 0
     streaming: bool = True
-    # Explicit chunk roofline for encoder-only / encoder-decoder ASR. Zero keeps
-    # the legacy streaming-token estimator. Rates are positions per audio second.
+    # Rates are positions per audio second. Output steps include any padding.
     audio_chunk_seconds: float = 0.0
     audio_frame_rate: float = 0.0
     audio_embedding_rate: float = 0.0
     decoder_params: float = 0.0
     cross_attention: bool = False
-    audio_replay_factor: float = 1.0
-    prefill_replay_factor: float = 1.0
     # (parameter-equivalent work, input frames/s, attention layers), before subsampling.
     audio_encoder_stages: tuple[tuple[float, float, int], ...] = ()
+    # Streaming caches are independent of decoder history and current chunk size.
+    encoder_cache_frames: int = 0
+    encoder_conv_frames: int = 0
+    lookahead_frames: int = 0
+    decoder_window: int = 0
+    cross_cache_frames: int = 0
+    transducer: TransducerProfile | None = None
+    # An accumulated-audio wrapper reruns the prefix at every update.
+    update_seconds: float = 0.0
+    rollback_tokens: int = 0
+    # Equal-weight transcript lengths for uncertain offline workloads (tokens/s).
+    transcript_rates: tuple[float, ...] = ()
+    audio_codebooks: int = 0
+    # Separate parallel diarization encoder (parameters, layers, width).
+    diarization: tuple[int, int, int] | None = None
+    ssm_state_size: int = 0
+    h100_reference_streams: int = 0
+
+    @property
+    def output_unit(self) -> str:
+        if self.transducer:
+            return "emitted symbols/s"
+        return "transcript tokens/s" if self.decoder_params else "encoder frames/s"
 
 
 @dataclass(frozen=True)
@@ -63,6 +95,11 @@ class DecisionProfile:
     forward_per_question: bool = False
     min_options: int = 2
     max_options: int = 0
+    # Text-only active parameters include the input table. Zero falls back to
+    # the model's active inventory when no finer component split is published.
+    vocab_size: int = 0
+    text_params: int = 0
+    locate_params: int = 0  # additional resident adapter/head used only for spans
 
 
 DECISION_PROFILES: dict[str, DecisionProfile] = {}
@@ -85,6 +122,19 @@ class EmbeddingProfile:
     causal_attention: bool = False
     # Explicit workload chunk-size assumption for one full-document contextual pass.
     contextual_chunk_tokens: int = 0
+    vocab_size: int = 0
+    text_params: int = 0  # active text inventory including input table and projections
+    pooled_projection_params: int = 0  # applied once per input, after pooling
+    # Serving defaults remain in max_sequence_length for placement and economics.
+    extended_sequence_length: int = 0
+    eager_attention: bool = False
+
+    def input_limit(self, *, query: bool = False, extended_context: bool = False) -> int:
+        if query and self.query_length:
+            return self.query_length
+        if extended_context and self.extended_sequence_length:
+            return self.extended_sequence_length
+        return min(self.max_sequence_length, self.document_length or self.max_sequence_length)
 
     @property
     def supports_single_vector(self) -> bool:
@@ -119,15 +169,43 @@ SPEC_METHODS: tuple[str, ...] = (
     "dflash",
     "dspark",
     "dspine",
-    "draft_model",
+    "qwen35-4b",
+    "qwen35-08b",
+    "llama32-1b",
     "ngram",
 )
 
 
 @dataclass(frozen=True)
+class DraftRecurrentState:
+    """Gated DeltaNet layers in a standalone drafter, independent of the target."""
+
+    layers: int
+    value_heads: int
+    key_heads: int
+    head_dim: int
+    conv_kernel: int
+    matrix_bytes: int = 4
+    conv_bytes: int = 2
+
+
+@dataclass(frozen=True)
+class DraftTensorGroups:
+    """DSpark matrix subsets. Lookup tables and the shared BF16 head are distinct."""
+
+    shared_head_params: int
+    lookup_params: int
+    lookup_width: int
+    prefill_params: int
+    prefill_bytes: int
+    routed_params: int = 0
+    routed_bytes: int = 0
+
+
+@dataclass(frozen=True)
 class SpeculativeProfile:
     label: str
-    method: str  # one of SPEC_METHODS
+    method: str  # persistent ID, unique among the target’s available profiles
     draft_params: float  # parameters in the drafter, excluding shared target tensors
     draft_layers: int  # draft KV layers; 0 for ngram
     parallel_draft: bool  # True: whole block in one pass (DFlash); False: k autoregressive passes
@@ -150,8 +228,8 @@ class SpeculativeProfile:
     # Optional per-depth alpha fits prevent extrapolating one measured accept
     # length across structurally different draft depths.
     acceptance_alpha_by_k: tuple[tuple[int, float], ...] = ()
-    # Bytes read per pass by target precision. For separate draft checkpoints
-    # this is also the resident size. Bundled heads can share target weights.
+    # Resident bytes by precision for separate modules. Hybrid MTP instead
+    # records its single-token reads here and derives residency from topology.
     exact_weight_bytes_by_precision: tuple[tuple[str, float], ...] = ()
     # Optional measured prefix survival, indexed by proposed candidate count.
     # Each curve excludes the anchor and includes P(first j candidates survive).
@@ -170,6 +248,12 @@ class SpeculativeProfile:
     # Sparse attention keeps the full history and reads the index plus top-k KV.
     draft_sparse_top_k: int = 0
     draft_index_bytes_per_token: int = 0
+    draft_query_heads: int = 0
+    draft_output_params: int = 0
+    draft_max_context: int = 0
+    draft_recurrent: DraftRecurrentState | None = None
+    draft_joint_kv: bool = False
+    draft_tensors: DraftTensorGroups | None = None
 
 
 def _mtp_profile(
@@ -299,8 +383,8 @@ NGRAM_SPECULATIVE_PROFILE = SpeculativeProfile(
     0.35,
     0.0,
     "https://specdecode-bench.github.io/",
-    "Zero extra memory. Acceptance is workload-dependent: wins on high prompt-output overlap "
-    "(code editing, BLEU-4 > 0.6, up to ~2.75x), modest elsewhere. Conservative alpha.",
+    "No draft weights or KV. Acceptance is an unmeasured workload prior. Repeated prompt "
+    "spans can help, but runtime support and actual overlap need verification.",
 )
 
 # Capability flags. Projects can require one or more; models must supply them to be eligible.
@@ -467,6 +551,14 @@ class Model:
     # one rectangular recurrent matrix across all updates for a token.
     linear_attention_delta_steps: int = 0
     hybrid_moe: HybridMoE | None = None
+    # Some releases specify separate served limits below the positional ceiling.
+    max_input_tokens: int = 0
+    max_output_tokens: int = 0
+
+    @property
+    def local_capacity_proxy(self) -> bool:
+        """True when a hosted release has no public local checkpoint."""
+        return self.key in UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES
 
     @property
     def pipeline_blocks(self) -> int:
@@ -500,6 +592,7 @@ class Model:
             and not self.is_embedding_model
             and not self.is_decision_model
             and self.max_context_tokens >= 131072
+            and (not self.max_input_tokens or self.max_input_tokens >= 131072)
         ):
             capabilities = capabilities | {"ctx_128k"}
         return capabilities
@@ -535,10 +628,17 @@ class Model:
 
     @property
     def available_spec_profiles(self) -> tuple[SpeculativeProfile, ...]:
-        # N-gram needs no drafter and is always available to plain text models.
+        # Text-only estimate. A runtime may lack a compatible proposer.
         if self.is_asr_model or self.is_embedding_model or self.is_decision_model:
             return ()
         return self.speculative_profiles + (NGRAM_SPECULATIVE_PROFILE,)
+
+    def spec_profile(self, selection: str) -> SpeculativeProfile | None:
+        """Resolve the same persistent choice in the UI, imports, API and engine."""
+        if self.key == "qwen38-27b" and selection == "draft_model":
+            # Old scenarios always executed the first standalone drafter.
+            selection = "qwen35-4b"
+        return next((p for p in self.available_spec_profiles if p.method == selection), None)
 
     @property
     def size_label(self) -> str:
@@ -615,6 +715,12 @@ class Model:
         return self.linear_attention_k_head_dim or self.linear_attention_head_size
 
     @property
+    def linear_attention_state_width(self) -> int:
+        if self.realtime_profile and self.realtime_profile.ssm_state_size:
+            return self.realtime_profile.ssm_state_size
+        return self.linear_attention_k_head_size
+
+    @property
     def linear_attention_kernel_size(self) -> int:
         return max(self.linear_attention_conv_kernel, 1)
 
@@ -667,6 +773,10 @@ class Model:
         profile = self.quantization_profile(prec)
         if profile is not None:
             return profile.total_weight_bytes
+        if self.hybrid_moe:
+            return self.hybrid_moe.stage_bytes(
+                self.hidden_size, 1, 1, self.weight_bytes_per_param(prec)
+            )[0]
         return self.total_params * self.weight_bytes_per_param(prec)
 
     @property
@@ -699,6 +809,7 @@ class Model:
         if (
             normalize_precision(prec) == self.native_precision_key
             and self.native_runtime_weight_bytes
+            and self.selected_artifact_id != f"estimate:{self.native_precision_key}"
         ):
             resident = self.native_runtime_weight_bytes
         if self.execution_backend == "expanded":
@@ -840,11 +951,19 @@ class Model:
         return kv_cache_bytes_per_elem(prec)
 
     def recurrent_bytes_per_elem(self, prec: str) -> float:
+        if (
+            self.recurrent_precision == "legacy"
+            and self.realtime_profile
+            and self.realtime_profile.ssm_state_size
+        ):
+            return 4.0
         if self.recurrent_precision == "legacy":
             return self.kv_cache_bytes_per_elem(prec)
         return 2.0 if self.recurrent_precision == "bf16" else 4.0
 
     def convolution_bytes_per_elem(self, prec: str) -> float:
+        if self.realtime_profile and self.realtime_profile.ssm_state_size:
+            return 2.0
         return self.kv_cache_bytes_per_elem(prec) if self.recurrent_precision == "legacy" else 2.0
 
     def quantization_profile(self, prec: str) -> QuantizationProfile | None:
@@ -857,8 +976,13 @@ class Model:
         return get_quantization_profile(self.key, prec)
 
     def weight_precision_display(self, prec: str, fallback: str = "") -> str:
-        """Keep integer checkpoint formats distinct from their legacy float slot."""
+        """Distinguish checkpoint storage from the compatibility precision slot."""
         profile = self.quantization_profile(prec)
+        if profile and (self.is_embedding_model or self.is_decision_model):
+            if set(profile.storage_format_counts) == {"F32"}:
+                return "FP32"
+            if set(profile.storage_format_counts) == {"F16"}:
+                return "FP16"
         if profile and "INT" in profile.format_scheme.encoding:
             return profile.format_scheme.encoding
         return fallback or PRECISION_SPECS[normalize_precision(prec)].label

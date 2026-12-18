@@ -28,7 +28,7 @@ def chart_data_processing(
 
     for am, gpu in iter_resolved_models(state):
         model = am.model
-        if model.is_decision_model or getattr(model, "embedding_profile", None) is not None:
+        if not is_decode_pareto_model(model):
             continue
         pts = []
         for bs in batch_sizes:
@@ -64,7 +64,7 @@ def chart_data_processing(
         total = 0
         for am, gpu in iter_resolved_models(state):
             model = am.model
-            if model.is_decision_model or getattr(model, "embedding_profile", None) is not None:
+            if not is_decode_pareto_model(model):
                 continue
             result = compute_data(
                 model,

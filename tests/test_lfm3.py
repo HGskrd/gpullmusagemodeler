@@ -34,8 +34,12 @@ def test_pinned_family_geometry_storage_context_and_picker(
     m = MODELS[key]
     assert m.key == key
     assert m.hidden == (key == "lfm3-1.7b-base")
-    assert m.total_params == m.active_params == params
-    assert m.prefill_active_params == params
+    assert m.total_params == params
+    if kind == "llm":
+        assert m.prefill_active_params == m.active_params == 1_728_801_536
+        assert m.active_weight_bytes("bf16") == 3_457_603_072
+    else:
+        assert m.active_params == m.prefill_active_params == params
     assert not m.is_moe
     assert (m.layers, m.hidden_size, m.num_heads, m.kv_heads, m.head_dim) == (24, 2048, 16, 4, 128)
     assert m.attention_layer_count == m.kv_layer_count == 11
@@ -79,7 +83,12 @@ def test_global_local_and_fixed_convolution_cache_are_counted_once():
         kv = (6 * seq + 5 * min(seq, 256)) * 2 * 4 * 128 * 2
         assert kv_cache_bytes_for_sequence(m, seq, "bf16") == kv
         assert per_replica_kv_cache_bytes(m, seq, "bf16", 1, 1) == kv + state_bytes
-        assert per_replica_kv_cache_bytes(m, seq, "bf16", 2, 2) == (kv + state_bytes) / 4
+        # PP2 has (3 full, 2 local, 7 conv) and (3 full, 3 local, 6 conv).
+        stages = [
+            (3 * seq + local * min(seq, 256)) * 2 * 4 * 128 * 2 + conv * 2048 * 7 * 2
+            for local, conv in ((2, 7), (3, 6))
+        ]
+        assert per_replica_kv_cache_bytes(m, seq, "bf16", 2, 2) == max(stages) / 2
     assert per_tp_linear_attention_state_bytes(m, "bf16", 2) == state_bytes / 2
     # Four KV heads replicate beyond TP=4; conv channels can continue to shard.
     assert per_tp_linear_attention_state_bytes(m, "bf16", 8) == state_bytes / 8
@@ -93,7 +102,7 @@ def test_global_local_and_fixed_convolution_cache_are_counted_once():
     )
     # Other hybrid architectures still retain their existing recurrent state.
     hybrid = MODELS["rwkv7-g1d-01b"]
-    augmented = replace(hybrid, short_conv_state_elements=100)
+    augmented = replace(hybrid, short_conv_state_elements=hybrid.short_conv_state_elements + 100)
     assert linear_attention_state_bytes(augmented, "bf16") == (
         linear_attention_state_bytes(hybrid, "bf16") + 200
     )

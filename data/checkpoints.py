@@ -6,6 +6,7 @@ from .model_archive import ARCHIVED_MODELS
 from .specs import QuantizationProfile, QuantizationScheme, normalize_precision
 
 QUANTIZATION_CAPTURED_AT = "2026-05-22"
+DEEPSEEK_FLASH_DSPARK_BYTES = 10_862_838_300
 
 
 def _nvfp4_profile(
@@ -68,6 +69,21 @@ def _artifact_profile(
     scheme: QuantizationScheme | None = None,
     storage_evidence: str = "exact tensor bytes",
 ) -> tuple[tuple[str, str], QuantizationProfile]:
+    inactive_expert_bytes = active_bpp = None
+    if model_key in {"deepseek-v4-pro", "deepseek-v4-flash"}:
+        # Pinned 0813/0731 configs. Every target block has three routed
+        # projections per expert, including the three hash-routing layers.
+        # MXFP4 and NVFP4 add a scale byte per 32 and 16 weights respectively.
+        layers, experts, hidden, width = (
+            (43, 256, 4096, 2048) if model_key == "deepseek-v4-flash" else (61, 384, 7168, 3072)
+        )
+        packed_bpp = 0.5 + 1 / (16 if precision_key == "nvfp4" else 32)
+        inactive_expert_bytes = layers * (experts - 6) * 3 * hidden * width * packed_bpp
+        if model_key == "deepseek-v4-flash":
+            # The checkpoint includes the three DSpark layers. The target
+            # reads one input row and keeps the full output projection.
+            text = total_weight_bytes - DEEPSEEK_FLASH_DSPARK_BYTES - 2 * (129280 - 1) * hidden
+            active_bpp = (text - inactive_expert_bytes) / 13e9
     return (
         (model_key, precision_key),
         QuantizationProfile(
@@ -87,6 +103,8 @@ def _artifact_profile(
             quantized=quantized,
             retained=retained,
             total_weight_bytes_override=total_weight_bytes,
+            inactive_expert_bytes=inactive_expert_bytes,
+            active_weight_bytes_per_param_override=active_bpp,
             notes=notes,
             container=container,
             scheme=scheme,
@@ -150,8 +168,11 @@ MODEL_QUANTIZATION_PROFILES: dict[tuple[str, str], QuantizationProfile] = dict(
             storage_format_counts={
                 "BF16": 35_470_849_920,
                 "U8": 1_185_410_973_696,
-                "F8_E4M3": 39_889_928_192,
+                # FP8 projections and NVFP4 block scales respectively.
+                "F8_E4M3": 39_889_928_192 + 148_176_371_712,
+                "F32": 283_498,
             },
+            captured_at="2026-12-18",
             compute_precision_shares={"nvfp4": 0.88, "fp8": 0.10, "bf16": 0.02},
             quantized=("MoE experts NVFP4", "attention and GDN projections FP8"),
             retained=("embeddings, norms, routers, and MTP tensors BF16",),
@@ -165,12 +186,18 @@ MODEL_QUANTIZATION_PROFILES: dict[tuple[str, str], QuantizationProfile] = dict(
             label="Official FP8",
             source_repo="Qwen/Qwen3.8-Flash-Next-FP8",
             source_revision="236dfdf285828023ca3bcd3f37366c58a3469b13",
-            total_weight_bytes=185_487_179_488,
-            storage_format_counts={"BF16": 5_487_198_064, "F8_E4M3": 174_512_783_360},
+            total_weight_bytes=185_502_232_570,
+            captured_at="2026-12-18",
+            storage_format_counts={
+                "BF16": 5_487_198_064 + 7_526_401,
+                "F8_E4M3": 174_512_783_360,
+                "I64": 35,
+            },
             compute_precision_shares={"fp8": 0.97, "bf16": 0.03},
             quantized=("main, N-gram embedding, and supported linear tensors FP8",),
             retained=("excluded tensors BF16",),
             quant_algo="official block FP8",
+            scheme=QuantizationScheme("E4M3", (128, 128), "BF16"),
             notes="Exact official FP8 inventory, including the 51B N-gram table and bundled MTP tensors.",
         ),
         _artifact_profile(
@@ -270,13 +297,15 @@ MODEL_QUANTIZATION_PROFILES: dict[tuple[str, str], QuantizationProfile] = dict(
             label="NVIDIA NVFP4 compatibility",
             source_repo="nvidia/DeepSeek-V4-Pro-0813-NVFP4",
             source_revision="a6ed51e09c9f9ae455c424cc7b83a322d6744485",
-            total_weight_bytes=892_727_580_904,
+            total_weight_bytes=941_084_273_896,
+            captured_at="2026-12-18",
+            storage_evidence="Tensor payload from 66 converted shards minus safetensors headers.",
             compute_precision_shares={"nvfp4": 0.85, "fp8": 0.14, "bf16": 0.01},
             quantized=("routed MoE operators NVFP4",),
             retained=("attention, shared experts, head, and DSpark unquantized",),
             quant_algo="NVIDIA MXFP4-to-NVFP4 compatibility cast",
             group_size=16,
-            notes="Indexed metadata matches the source footprint; NVIDIA notes the served artifact is slightly larger, so this is a compatibility/performance option rather than a smaller quant.",
+            notes="Includes converted NVFP4 scale storage. Residency assumes packed tensors. Kernel repacking and loading workspace are unmeasured.",
         ),
         _artifact_profile(
             model_key="deepseek-v4-flash",
@@ -284,13 +313,15 @@ MODEL_QUANTIZATION_PROFILES: dict[tuple[str, str], QuantizationProfile] = dict(
             label="NVIDIA NVFP4 compatibility",
             source_repo="nvidia/DeepSeek-V4-Flash-0731-NVFP4",
             source_revision="f1caa71142bd0be02f728c79f75042ac1e461579",
-            total_weight_bytes=166_878_536_440,
+            total_weight_bytes=175_535_844_088,
+            captured_at="2026-12-18",
+            storage_evidence="Tensor payload from 48 converted shards minus safetensors headers.",
             compute_precision_shares={"nvfp4": 0.84, "fp8": 0.15, "bf16": 0.01},
             quantized=("routed experts losslessly cast from MXFP4 to NVFP4",),
             retained=("DSpark and unsupported tensors at source precision",),
             quant_algo="NVIDIA MXFP4-to-NVFP4 compatibility cast",
             group_size=16,
-            notes="Compatibility/performance artifact; the source checkpoint was already four-bit for routed experts, so this is not modeled as a smaller footprint.",
+            notes="Includes converted NVFP4 scale storage. Residency assumes packed tensors. Kernel repacking and loading workspace are unmeasured.",
         ),
         _artifact_profile(
             model_key="kimi-k3",
@@ -951,7 +982,7 @@ MODEL_QUANTIZATION_PROFILES.update(
                 retained=(
                     "Non-quantized tensors and modality components included in artifact total.",
                 ),
-                notes="Exact indexed resident bytes including modality modules and retained tensors. Canonical bf16 compute proxy; IQ2 is not an FP4 tensor-core format.",
+                notes="Exact resident payload including modality tensors. IQ2 traffic uses a proportional 9B/74B estimate because layer-specific routing is unavailable. BF16 is the compute proxy.",
                 quant_algo="Official IQ2 + BF16 vision",
                 kv_cache_format="BF16",
                 captured_at="2026-10-17",
@@ -1001,12 +1032,6 @@ MODEL_QUANTIZATION_PROFILES = {
     if key[0] not in ARCHIVED_MODELS
 }
 
-
-for _compat_key in ("deepseek-v4-pro", "deepseek-v4-flash"):
-    _profile = MODEL_QUANTIZATION_PROFILES[(_compat_key, "nvfp4")]
-    MODEL_QUANTIZATION_PROFILES[(_compat_key, "nvfp4")] = replace(
-        _profile, storage_evidence="source-size lower bound; converted scale overhead unmeasured"
-    )
 
 MODEL_QUANTIZATION_PROFILES = {
     key: replace(profile, active_traffic_evidence="geometry-derived mixed active-weight estimate")

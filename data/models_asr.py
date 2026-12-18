@@ -1,5 +1,7 @@
 """Asr model catalog entries."""
 
+from dataclasses import replace
+
 from .asr_support import (
     COHERE_TRANSCRIBE_PROFILE,
     FUN_ASR_NANO_PROFILE,
@@ -17,12 +19,13 @@ from .asr_support import (
     PARAKEET_REALTIME_EOU_PROFILE,
     PARAKEET_TDT_06B_V3_PROFILE,
     PARAKEET_UNIFIED_STREAMING_PROFILE,
+    VIBEVOICE_ASR_STREAMING_7B_PROFILE,
     VIBEVOICE_ASR_STREAMING_PROFILE,
     VOXTRAL_REALTIME_PROFILE,
 )
-from .model_class import (
-    Model,
-)
+from .model_class import Model, _artifact_profile
+from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES
+from .specs import QuantizationProfile, QuantizationScheme, _storage_bytes
 
 ASR_MODELS: dict[str, Model] = {
     "voxtral-realtime-mini-4b": Model(
@@ -30,8 +33,8 @@ ASR_MODELS: dict[str, Model] = {
         "Voxtral Mini Realtime 4B",
         "Audio",
         "#DE7A24",
-        4.37e9,
-        4.37e9,
+        4_429_679_360,
+        4_429_679_360,
         False,
         26,
         32,
@@ -50,8 +53,8 @@ ASR_MODELS: dict[str, Model] = {
         "MiMo-V2.5-ASR 8B",
         "Audio",
         "#B83280",
-        8.0e9,
-        8.0e9,
+        8_018_587_648,
+        8_018_587_648,
         False,
         36,
         32,
@@ -59,6 +62,7 @@ ASR_MODELS: dict[str, Model] = {
         128,
         False,
         hidden_dim=4096,
+        max_context_tokens=8192,
         attention_query_heads=32,
         attention_label="ASR full attention 8k",
         capabilities_override=frozenset(),
@@ -105,7 +109,7 @@ ASR_MODELS: dict[str, Model] = {
         attention_label="Streaming speaker-attributed ASR · full attention",
         max_context_tokens=131072,
         capabilities_override=frozenset(),
-        realtime_profile=VIBEVOICE_ASR_STREAMING_PROFILE,
+        realtime_profile=VIBEVOICE_ASR_STREAMING_7B_PROFILE,
         native_precision="bf16",
         native_precision_label="Official BF16 checkpoint · 17.348 GB",
         native_precision_note="Exact official checkpoint footprint at revision 60d858b; includes the Qwen2.5 backbone, dual audio-tokenizer components, connectors, and language-model head. FP8/FP4 planner choices are conversion estimates, not official Microsoft artifacts.",
@@ -115,8 +119,8 @@ ASR_MODELS: dict[str, Model] = {
         "NVIDIA Nemotron Speech Streaming 0.6B",
         "Audio",
         "#2563EB",
-        0.6e9,
-        0.6e9,
+        618_084_865,
+        618_084_865,
         False,
         24,
         8,
@@ -135,8 +139,8 @@ ASR_MODELS: dict[str, Model] = {
         "NVIDIA Nemotron 3.5 ASR Streaming 0.6B",
         "Audio",
         "#76B900",
-        0.6e9,
-        0.6e9,
+        637_997_088,
+        637_997_088,
         False,
         24,
         8,
@@ -215,8 +219,8 @@ ASR_MODELS: dict[str, Model] = {
         "Kyutai STT 1B EN/FR",
         "Audio",
         "#0891B2",
-        1.0e9,
-        1.0e9,
+        1_085_355_873,
+        1_085_355_873,
         False,
         16,
         16,
@@ -235,8 +239,8 @@ ASR_MODELS: dict[str, Model] = {
         "Kyutai STT 2.6B EN",
         "Audio",
         "#0284C7",
-        2.6e9,
-        2.6e9,
+        2_713_270_113,
+        2_713_270_113,
         False,
         48,
         32,
@@ -255,18 +259,17 @@ ASR_MODELS: dict[str, Model] = {
         "Moonshine Streaming Tiny 34M",
         "Audio",
         "#16A34A",
-        34e6,
-        34e6,
+        44_054_721,
+        44_054_721,
         False,
-        12,
+        6,
         8,
         8,
         40,
         False,
         hidden_dim=320,
-        local_attention_layers=6,
-        local_attention_window=16,
-        attention_label="Streaming seq2seq 16f SWA",
+        max_context_tokens=4096,
+        attention_label="16-frame local encoder + full decoder and cross-attention",
         capabilities_override=frozenset(),
         realtime_profile=MOONSHINE_STREAMING_TINY_PROFILE,
     ),
@@ -275,18 +278,17 @@ ASR_MODELS: dict[str, Model] = {
         "Moonshine Streaming Small 123M",
         "Audio",
         "#65A30D",
-        123e6,
-        123e6,
+        140_135_225,
+        140_135_225,
         False,
-        20,
+        10,
         8,
         8,
         64,
         False,
-        hidden_dim=620,
-        local_attention_layers=10,
-        local_attention_window=16,
-        attention_label="Streaming seq2seq 16f SWA",
+        hidden_dim=512,
+        max_context_tokens=4096,
+        attention_label="16-frame local encoder + full decoder and cross-attention",
         capabilities_override=frozenset(),
         realtime_profile=MOONSHINE_STREAMING_SMALL_PROFILE,
     ),
@@ -295,18 +297,17 @@ ASR_MODELS: dict[str, Model] = {
         "Moonshine Streaming Medium 245M",
         "Audio",
         "#15803D",
-        245e6,
-        245e6,
+        265_898_113,
+        265_898_113,
         False,
-        28,
+        14,
         10,
         10,
         64,
         False,
-        hidden_dim=768,
-        local_attention_layers=14,
-        local_attention_window=16,
-        attention_label="Streaming seq2seq 16f SWA",
+        hidden_dim=640,
+        max_context_tokens=4096,
+        attention_label="16-frame local encoder + full decoder and cross-attention",
         capabilities_override=frozenset(),
         realtime_profile=MOONSHINE_STREAMING_MEDIUM_PROFILE,
     ),
@@ -333,8 +334,8 @@ ASR_MODELS: dict[str, Model] = {
         "Granite 4.0 1B Speech",
         "Audio",
         "#475569",
-        1.0e9,
-        1.0e9,
+        2_313_207_132,
+        2_313_207_132,
         False,
         40,
         16,
@@ -342,7 +343,7 @@ ASR_MODELS: dict[str, Model] = {
         128,
         False,
         hidden_dim=2048,
-        attention_label="Offline speech LLM 4k ctx · speech encoder/projection proxy",
+        attention_label="16-layer encoder + Q-Former + 4k decoder",
         max_context_tokens=4096,
         capabilities_override=frozenset(),
         realtime_profile=GRANITE_4_1B_SPEECH_PROFILE,
@@ -352,15 +353,16 @@ ASR_MODELS: dict[str, Model] = {
         "Cohere Transcribe 03-2026 2B",
         "Audio",
         "#0F766E",
-        2.0e9,
-        2.0e9,
+        2_065_804_048,
+        2_065_804_048,
         False,
-        32,
-        16,
         8,
+        8,
+        4,
         128,
         False,
-        hidden_dim=2048,
+        hidden_dim=1024,
+        max_context_tokens=4096,
         attention_label="Conformer ASR proxy · 14 languages",
         capabilities_override=frozenset(),
         realtime_profile=COHERE_TRANSCRIBE_PROFILE,
@@ -370,8 +372,8 @@ ASR_MODELS: dict[str, Model] = {
         "NVIDIA Parakeet TDT 0.6B v3",
         "Audio",
         "#059669",
-        0.6e9,
-        0.6e9,
+        627_057_286,
+        627_057_286,
         False,
         24,
         8,
@@ -404,6 +406,90 @@ ASR_MODELS["jais-asr"] = Model(
     max_context_tokens=524288,
     capabilities_override=frozenset(),
     attention_label="Offline Arabic ASR · GQA decoder + audio encoder",
-    architecture_note="Full checkpoint residency, offline audio-frame throughput proxy; calibrate with runtime RTF. No streaming claim.",
+    architecture_note="Full checkpoint residency. Calibrate offline audio and transcript work with runtime RTF.",
     realtime_profile=JAIS_ASR_PROFILE,
 )
+
+
+# Pinned Hub inventories from the 2026-12-18 audit. For mixed and FP32 models
+# the BF16 picker slot denotes serving precision. The checkpoint retains its
+# published dtype, including scalar buffers omitted by Hub parameter summaries.
+CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
+
+
+def _checkpoint(key: str, counts: dict[str, int], note: str = "") -> None:
+    source = OPEN_MODEL_ARCHITECTURE_SOURCES[key]
+    cast = "F32" in counts and key in ASR_MODELS
+    label = "BF16 checkpoint"
+    if cast:
+        label = "FP32 checkpoint · estimated BF16 cast"
+        if "BF16" in counts:
+            label = "BF16 trunk + FP32 Mimi · estimated BF16 cast"
+        note += " The BF16 serving conversion is an estimate. Loader workspace is excluded."
+        model = ASR_MODELS[key]
+        ASR_MODELS[key] = replace(
+            model,
+            native_precision_label=label,
+            native_precision_note=note,
+            native_runtime_weight_bytes=model.total_params * 2 + counts.get("I64", 0) * 8,
+        )
+    elif "F32" in counts:
+        label = "BF16 + FP32 auxiliary tensors"
+    pair, profile = _artifact_profile(
+        model_key=key,
+        precision_key="bf16",
+        label=label,
+        source_repo=source.repository.removeprefix("https://huggingface.co/"),
+        source_revision=source.revision,
+        captured_at="2026-12-18",
+        storage_format_counts=counts,
+        total_weight_bytes=_storage_bytes(counts),
+        compute_precision_shares={"bf16": 1.0},
+        quantized=(),
+        retained=(label,),
+        notes=note or "Pinned primary tensor inventory. Component timing requires calibration.",
+        quant_algo="Unquantized",
+        kv_cache_format="BF16",
+        scheme=QuantizationScheme(label, (), "none") if "F32" in counts else None,
+    )
+    CHECKPOINTS[pair] = replace(
+        profile,
+        active_weight_bytes_per_param_override=2.0 if cast else None,
+    )
+
+
+for _key in (
+    "voxtral-realtime-mini-4b",
+    "microsoft-vibevoice-asr-streaming-1.5b",
+    "microsoft-vibevoice-asr-streaming-7b",
+    "cohere-transcribe-03-2026",
+    "jais-asr",
+):
+    _checkpoint(_key, {"BF16": int(ASR_MODELS[_key].total_params)})
+for _key in (
+    "mimo-v2.5-asr",
+    "nvidia-nemotron-speech-streaming-0.6b",
+    "nvidia-nemotron-3.5-asr-streaming-0.6b",
+    "moonshine-streaming-tiny",
+    "moonshine-streaming-small",
+    "moonshine-streaming-medium",
+):
+    _checkpoint(
+        _key,
+        {"F32": int(ASR_MODELS[_key].total_params)},
+        "Header count includes the scalar log_k."
+        if "moonshine" in _key
+        else "FP32 tensor payload.",
+    )
+_checkpoint("nvidia-parakeet-tdt-0.6b-v3", {"F32": 627_057_286, "I64": 24}, "Includes 24 counters.")
+_checkpoint("granite-4.0-1b-speech", {"BF16": 2_313_207_132, "I64": 16})
+for _key, _trunk in (("kyutai-stt-1b-en-fr", 989_204_480), ("kyutai-stt-2.6b-en", 2_617_118_720)):
+    _checkpoint(
+        _key,
+        {"BF16": _trunk, "F32": 96_151_393},
+        "Full model.safetensors and companion mimi-pytorch-e351c8d8@125.safetensors. "
+        "Only the input path of the codec runs during transcription.",
+    )
+_checkpoint("inkling-asr", {"BF16": 952_377_607_178, "F32": 16_448})
+_checkpoint("inkling-small-asr", {"BF16": 265_956_428_810, "F32": 10_280})
+_checkpoint("gemma-4-12b-unified-asr", {"BF16": 11_959_730_224})

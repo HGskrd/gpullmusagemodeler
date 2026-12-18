@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from copy import copy
 from dataclasses import asdict
 
-from data import DIST_PRESETS, INPUT_BUCKETS, OUTPUT_BUCKETS, model_profile_quality
+from data import model_profile_quality
 from data.use_case_modalities import workload_unit
 from domain.demand import project_demand_multiplier
 from engine.evidence import calibration, digest, mixed_trace, queue_trace
@@ -16,31 +16,15 @@ from engine.inference.runtime import spec_runtime_for
 from engine.inference.sweeps import batch_axis_sweep
 from engine.market.allocation import allocate_capacity, classify_demand
 from engine.market.capacity import native_deployment_capacity
-from engine.market.demand import project_workload_profile
+from engine.market.demand import generated_tokens, local_context_supported
+from engine.market.demand import request_shapes as shapes
 from engine.market.supply import build_supply
 from engine.study_cache import StudyResources
 
 
-def shapes(project):
-    if project.workload_kind != "llm":
-        yield project_workload_profile(project, {}), 1.0
-        return
-    a = DIST_PRESETS.get(project.in_pre, DIST_PRESETS["Chat"])["in"]
-    b = DIST_PRESETS.get(project.out_pre, DIST_PRESETS["Chat"])["out"]
-    pairs = [
-        (i.length, j.length, x * y)
-        for i, x in zip(INPUT_BUCKETS, a)
-        for j, y in zip(OUTPUT_BUCKETS, b)
-        if x * y
-    ]
-    mass = sum((i + j) * w for i, j, w in pairs)
-    for i, j, w in pairs:
-        yield dict(in_len=i, out_len=j, tokens_per_request=i + j), (i + j) * w / mass
-
-
 def probe(state, me, profile, prefix, opt, phases, spec) -> dict | None:
     am, g = me["am"], me["gpu"]
-    il, ol = int(profile["in_len"]), int(profile["out_len"])
+    il, ol = int(profile["in_len"]), generated_tokens(me["model"], profile)
     pre = (am.prefill_tp, am.prefill_pp, am.prefill_dp)
     dec = (am.tp, am.pp, am.dp)
     args = (
@@ -304,7 +288,10 @@ class WorkloadStudy:
                 self.blocked[p.uid].add("Native limits or streaming")
             return daily * self.opt["util"], rps
         il, ol = profile["in_len"], profile["out_len"]
-        if il + ol > am.model.max_context_tokens:
+        spec = self.specs[am.uid]
+        if not local_context_supported(
+            am.model, profile, spec.profile.draft_max_context if spec else 0
+        ):
             self.blocked[p.uid].add("Context")
             return 0.0, 0.0
         identity = self.identities[am.uid]
@@ -322,7 +309,7 @@ class WorkloadStudy:
                     p.prefix_hit_rate,
                     self.opt,
                     self.phases[identity],
-                    self.specs[am.uid],
+                    spec,
                 ),
             )
         if not point or not point["rps"]:
@@ -336,7 +323,8 @@ class WorkloadStudy:
         self.project_points[pid] = (point, fit)
         rps = fit["median"] if fit and fit["n"] >= 3 else point["rps"]
         self.used[p.uid, am.uid] = point
-        return rps * 86400 * (il + ol) * self.opt["util"], rps
+        actual = il + ol / max(am.model.token_efficiency, 1e-6)
+        return rps * 86400 * actual * self.opt["util"], rps
 
     def record(self, p, row):
         uid = self.parents[p.uid]
@@ -365,7 +353,9 @@ class WorkloadStudy:
             if point:
                 n = part["tokens"] / mass
                 t.update(llm=n, quality=n * self.scores[key], latency=n * point["response_s"])
-                attempts = part["actual_tokens"] / mass
+                # Probe service time already includes output expansion. Charge
+                # only additional attempts here, never a second expansion.
+                attempts = n / max(part["success_rate"], 1e-6)
                 self.attempts.append((self.indices[key[1]], point["id"], attempts))
                 self.charge(key[1], point["id"], p.batch_eligible, attempts)
         if demand - local > max(1e-6, demand * 1e-10):

@@ -1,18 +1,19 @@
 """Cloud model pricing and corporate gateway presets."""
 
 from .cloud_releases_202611 import CLOUD_RELEASE_PROXIES, apply_cloud_release_updates
+from .cloud_terms import apply_hosted_terms
 from .hardware import PREVIEW_ASSUMPTIONS
 from .quality import AA_MODEL_METRICS, aa_intelligence_to_quality, aa_output_tokens_to_efficiency
 
 CLOUD_PRICING_CAPTURED_AT = "2026-09-21"
 CLOUD_PRICING_SOURCES = {
-    "OpenAI": "https://developers.openai.com/api/docs/models/compare",
-    "Anthropic": "https://platform.claude.com/docs/en/about-claude/models/overview",
-    "Google": "https://ai.google.dev/gemini-api/docs/pricing",
-    "Mistral": "https://mistral.ai/pricing/api/",
-    "xAI": "https://docs.x.ai/docs/models/grok-4-6",
+    "OpenAI": "https://developers.openai.com/api/docs/pricing.md",
+    "Anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "Google": "https://aistudio.google.com/docs/pricing",
+    "Mistral": "https://docs.mistral.ai/inference/pricing",
+    "xAI": "https://docs.grok.com/developers/pricing",
     "DeepSeek": "https://api-docs.deepseek.com/quick_start/pricing/",
-    "Moonshot AI": "https://platform.moonshot.ai/docs/api-reference",
+    "Moonshot AI": "https://platform.kimi.ai/docs/pricing/chat",
     "Cohere": "https://cohere.com/pricing",
 }
 CLOUD_MODELS = {
@@ -106,6 +107,7 @@ CLOUD_MODELS = {
         "label": "Claude Opus 5",
         "vendor": "Anthropic",
         "api_model": "claude-opus-5",
+        "max_output_tokens": 128_000,
         "in_per_m": 5.00,
         "cached_in_per_m": 0.50,
         "cache_write_per_m": 6.25,
@@ -119,6 +121,7 @@ CLOUD_MODELS = {
         "label": "Claude Sonnet 5",
         "vendor": "Anthropic",
         "api_model": "claude-sonnet-5",
+        "max_output_tokens": 128_000,
         "in_per_m": 2.00,
         "cached_in_per_m": 0.20,
         "cache_write_per_m": 2.50,
@@ -132,6 +135,7 @@ CLOUD_MODELS = {
         "label": "Claude Haiku 4.5",
         "vendor": "Anthropic",
         "api_model": "claude-haiku-4-5",
+        "max_output_tokens": 64_000,
         "in_per_m": 1.00,
         "cached_in_per_m": 0.10,
         "cache_write_per_m": 1.25,
@@ -182,6 +186,9 @@ CLOUD_MODELS = {
         "label": "Gemini 3.7 Flash",
         "vendor": "Google",
         "api_model": "gemini-3.7-flash",
+        "legacy": True,
+        "redirect_at": "2026-10-08",
+        "redirect_to": "gemini-3.8-flash",
         "in_per_m": 0.75,
         "cached_in_per_m": 0.075,
         "cache_storage_per_m_hour": 0.50,
@@ -236,6 +243,10 @@ CLOUD_MODELS = {
         "label": "Mistral Medium 3.5",
         "vendor": "Mistral",
         "api_model": "mistral-medium-latest",
+        "max_context_tokens": 256_000,
+        "capabilities": ("tools", "ctx_128k", "images", "reasoning"),
+        "retired_at": "2027-04-30",
+        "price_note": "Deprecated API. Historical list prices are retained until retirement on 2027-04-30.",
         "in_per_m": 1.50,
         "cached_in_per_m": 0.15,
         "out_per_m": 7.50,
@@ -245,7 +256,11 @@ CLOUD_MODELS = {
     "mistral-large": {
         "label": "Mistral Large 3",
         "vendor": "Mistral",
-        "api_model": "mistral-large-latest",
+        "api_model": "mistral-large-2512",
+        "max_context_tokens": 256_000,
+        "capabilities": ("tools", "ctx_128k", "images"),
+        "retired_at": "2027-04-30",
+        "price_note": "Deprecated API. Historical list prices are retained until retirement on 2027-04-30.",
         "in_per_m": 0.50,
         "cached_in_per_m": 0.05,
         "out_per_m": 1.50,
@@ -255,9 +270,12 @@ CLOUD_MODELS = {
     "mistral-small": {
         "label": "Mistral Small 4",
         "vendor": "Mistral",
-        "api_model": "mistral-small-latest",
+        "api_model": "mistral-small-2603",
+        "max_context_tokens": 256_000,
+        "capabilities": ("tools", "ctx_128k", "images", "reasoning"),
+        "price_note": "Small 4 has no published cached rate in the model table. Budget full input unless a contracted cached rate is supplied.",
         "in_per_m": 0.15,
-        "cached_in_per_m": 0.015,
+        "cached_in_per_m": 0.15,
         "out_per_m": 0.60,
         "quality": 0.5,
         "token_efficiency": 1.0,
@@ -267,6 +285,13 @@ CLOUD_MODELS = {
         "label": "Mistral Large 2 (legacy)",
         "vendor": "Mistral",
         "api_model": "mistral-large-2411",
+        "max_context_tokens": 128_000,
+        "capabilities": (
+            "tools",
+            "ctx_128k",
+        ),
+        "retired_at": "2026-05-31",
+        "price_note": "Deprecated API. Historical list prices are retained until retirement on 2026-05-31.",
         "in_per_m": 2.00,
         "cached_in_per_m": 0.20,
         "out_per_m": 6.00,
@@ -277,7 +302,14 @@ CLOUD_MODELS = {
     "codestral-2501": {
         "label": "Codestral",
         "vendor": "Mistral",
-        "api_model": "codestral-latest",
+        "api_model": "codestral-2508",
+        "max_context_tokens": 128_000,
+        "capabilities": (
+            "tools",
+            "ctx_128k",
+        ),
+        "retired_at": "2026-12-31",
+        "price_note": "Deprecated API. Historical list prices are retained until retirement on 2026-12-31.",
         "in_per_m": 0.30,
         "cached_in_per_m": 0.03,
         "out_per_m": 0.90,
@@ -287,7 +319,11 @@ CLOUD_MODELS = {
     "grok-4.6": {
         "label": "Grok 4.6",
         "vendor": "xAI",
-        "api_model": "grok-4-6",
+        "api_model": "grok-4.6",
+        "capabilities": ("tools", "ctx_128k", "images", "reasoning"),
+        "supported_service_tiers": ("standard", "batch"),
+        "service_tier_price_multipliers": {"batch": 0.8},
+        "region_price_multipliers": {"us": 1.1},
         "in_per_m": 2.00,
         "cached_in_per_m": 0.50,
         "out_per_m": 6.00,
@@ -301,10 +337,11 @@ CLOUD_MODELS = {
         "token_efficiency": 1.0,
     },
     "deepseek-v4-flash": {
-        "label": "DeepSeek V4.1 Flash 1017",
+        "label": "DeepSeek V4.1 Flash 1214",
         "released_at": "2026-10-17",
         "vendor": "DeepSeek",
         "api_model": "deepseek-flash",
+        "capabilities": ("tools", "ctx_128k", "images", "reasoning"),
         "in_per_m": 0.18125,
         "cached_in_per_m": 0.003625,
         "out_per_m": 0.725,
@@ -335,6 +372,7 @@ CLOUD_MODELS = {
         "label": "DeepSeek V4 Pro Preview",
         "vendor": "DeepSeek",
         "api_model": "deepseek-v4-pro",
+        "capabilities": ("tools", "ctx_128k", "reasoning"),
         "in_per_m": 0.7975,
         "cached_in_per_m": 0.026583333333333334,
         "out_per_m": 2.3925,
@@ -364,6 +402,12 @@ CLOUD_MODELS = {
         "label": "Kimi K3",
         "vendor": "Moonshot AI",
         "api_model": "kimi-k3",
+        "supported_service_tiers": ("standard", "batch"),
+        "service_tier_price_multipliers": {"batch": 0.6},
+        "default_cache_write_ttl": "5m",
+        "cache_write_per_m": 3.00,
+        "cache_write_1h_per_m": 6.00,
+        "automatic_cache_writes": True,
         "in_per_m": 3.00,
         "cached_in_per_m": 0.30,
         "out_per_m": 15.00,
@@ -376,6 +420,7 @@ CLOUD_MODELS = {
         "label": "Command A 03-2025",
         "vendor": "Cohere",
         "api_model": "command-a-03-2025",
+        "capabilities": ("tools", "ctx_128k"),
         "in_per_m": 2.50,
         "cached_in_per_m": 2.50,
         "out_per_m": 10.00,
@@ -387,6 +432,7 @@ CLOUD_MODELS = {
         "label": "Command R7B 12-2024",
         "vendor": "Cohere",
         "api_model": "command-r7b-12-2024",
+        "capabilities": ("tools", "ctx_128k"),
         "in_per_m": 0.0375,
         "cached_in_per_m": 0.0375,
         "out_per_m": 0.15,
@@ -502,7 +548,6 @@ for _variant, _input, _cached, _output in (
         "max_context_tokens": 1_000_000,
         "max_input_tokens": 1_000_000,
         "max_output_tokens": 256_000,
-        "supported_service_tiers": ("standard",),
         "capabilities": ("tools", "ctx_128k", "images", "reasoning"),
     }
     PREVIEW_ASSUMPTIONS[f"cloud:{_key}"] = {
@@ -684,7 +729,7 @@ CORPO_CLOUD_PRESETS = {
             "codestral-2501",
             "mistral-medium",
             "mistral-large",
-            "mistral-large-2",
+            "mistral-small",
             "kimi-k3",
         ),
     },
@@ -726,7 +771,10 @@ for _new_key, _parent_key in CLOUD_RELEASE_PROXIES.items():
     CLOUD_MODELS[_new_key]["token_efficiency"] = CLOUD_MODELS[_parent_key]["token_efficiency"]
 CORPO_CLOUD_PRESETS["november_2026"] = {
     "label": "Recent API releases · November 2026",
-    "models": (*CLOUD_RELEASE_PROXIES, "mistral-large-4"),
+    "models": (
+        *(k for k in CLOUD_RELEASE_PROXIES if not CLOUD_MODELS[k].get("legacy")),
+        "mistral-large-4",
+    ),
 }
 CORPO_CLOUD_PRESETS["mistral_5"] = {
     "label": "Mistral 5 Preview",
@@ -734,6 +782,4 @@ CORPO_CLOUD_PRESETS["mistral_5"] = {
 }
 
 
-# New release capabilities are explicit so constrained routing can use them.
-for _release_key in ("claude-opus-5.5", "claude-sonnet-5.5", "claude-haiku-5.5", "mistral-large-4"):
-    CLOUD_MODELS[_release_key]["capabilities"] = ("tools", "ctx_128k", "images", "reasoning")
+apply_hosted_terms(CLOUD_MODELS)

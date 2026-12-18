@@ -14,7 +14,6 @@ from calc import (
     _decode_attention_work,
     _decode_step_time,
     _dense_tp_oh,
-    _pp_peak_fraction,
     _prefill_attention_work,
     _sparse_indexer_work,
     attention_kv_read_bytes_for_sequence,
@@ -27,7 +26,6 @@ from calc import (
     compute_memory,
     compute_prefill,
     effective_prefill_length,
-    fixed_paged_oh,
     kv_cache_bytes_for_sequence,
     model_gpu_flops,
     optimize_spec_k,
@@ -71,6 +69,7 @@ class CoreCapacityMathTests(unittest.TestCase):
         model = MODELS["glm53"]
         seq_len = 131_072
         expected = model.kv_layer_count * seq_len * (model.mla_kv_dim + model.mla_rope_dim) * 2
+        expected += 21 * seq_len * (128 + 4)  # Independent FP8 IndexShare keys and scales.
 
         self.assertEqual(kv_cache_bytes_for_sequence(model, seq_len, "bf16"), expected)
 
@@ -102,7 +101,7 @@ class CoreCapacityMathTests(unittest.TestCase):
             linear_attention_conv_kernel=3,
         )
 
-        recurrent = (4 * 8 * 8) / 4
+        recurrent = (4 * 8 * 4) / 4  # One rectangular V x K matrix per value head.
         convolution = 2 * ((4 * 8) / 4 + (2 * 2 * 4) / 2)
         expected = 2 * (recurrent + convolution) * 2
         self.assertEqual(per_tp_linear_attention_state_bytes(model, "bf16", 4), expected)
@@ -369,7 +368,7 @@ class CoreCapacityMathTests(unittest.TestCase):
             expected_read,
         )
 
-    def test_deepseek_v4_flash_is_faster_than_qwen27_at_same_tp8_topology(self):
+    def test_deepseek_v4_flash_batch_routing_at_same_tp8_topology(self):
         gpu = GPUS["H100"]
         qwen = MODELS["qwen38-27b"]
         deepseek = MODELS["deepseek-v4-flash"]
@@ -410,7 +409,14 @@ class CoreCapacityMathTests(unittest.TestCase):
 
         self.assertIsNotNone(qwen_decode)
         self.assertIsNotNone(deepseek_decode)
-        self.assertGreater(deepseek_decode.tps, qwen_decode.tps)
+        # A smaller active parameter count no longer guarantees higher throughput.
+        # At 32 positions the union of top-6 experts dominates the bandwidth term.
+        self.assertLess(_active_weight_bytes(deepseek, "bf16"), _active_weight_bytes(qwen, "bf16"))
+        self.assertGreater(
+            _active_weight_bytes(deepseek, "bf16", positions=32),
+            _active_weight_bytes(qwen, "bf16", positions=32),
+        )
+        self.assertLess(deepseek_decode.tps, qwen_decode.tps)
 
     def test_local_and_global_kv_heads_are_sharded_independently(self):
         model = Model(
@@ -499,15 +505,15 @@ class CoreCapacityMathTests(unittest.TestCase):
         self.assertLess(long, 4096 * 1024)
 
     def test_mla_decode_attention_uses_latent_row_width(self):
-        # Absorbed MLA decode scores latent+rope keys and accumulates latent
-        # values, so the per-row FLOPs follow the latent geometry (1088/256 =
-        # 4.25x head_dim) rather than 4*head_dim.
+        # DeepSeek V4 rotates the last 64 channels of the shared 512-wide row.
         model = MODELS["deepseek-v4-pro"]
         row = _attention_row_flops_per_head(model)
-        self.assertEqual(row, 2.0 * (2 * 512 + 64))
+        self.assertEqual(row, 4.0 * 512)
         self.assertEqual(_decode_attention_work(model, 1, 0, 1), 0.0)
 
         glm5 = MODELS["glm53"]
+        # Conventional absorbed MLA concatenates a separate RoPE key.
+        self.assertEqual(_attention_row_flops_per_head(glm5), 2.0 * (2 * 512 + 64))
         seq = 8000
         work = _decode_attention_work(glm5, 1, seq, 1)
         indexer = 2 * 1 * 32 * 128 * 1.0 * 21 * seq
@@ -775,15 +781,13 @@ class CoreCapacityMathTests(unittest.TestCase):
 
         self.assertIsNotNone(result)
         self.assertTrue(math.isfinite(result.rps))
-        self.assertEqual(result.service_time, 0.0)
+        self.assertGreater(result.service_time, 0.0)  # Final prompt logits are recomputed.
         # Not the unbounded sentinel: residency still caps concurrent prompts.
         self.assertLess(result.max_batch, UNBOUNDED_BATCH)
         self.assertEqual(result.max_batch, 1897)
 
     def test_attached_drafter_pays_prefill_prompt_pass(self):
-        # EAGLE-3 runs its own prompt forward to seed drafter state, so
-        # speculative decoding must slow prefill; MTP reuses the target's
-        # final hidden state and n-gram has no weights, so neither may.
+        # EAGLE-3 seeds a neural drafter. N-gram lookups need no second model.
         model = MODELS["l8"]
         gpu = GPUS["H100"]
         eagle = resolve_spec_runtime(model, "eagle3", 3, 0.0, "bf16")
@@ -807,7 +811,7 @@ class CoreCapacityMathTests(unittest.TestCase):
         # Drafter weights plus the KV overhead shrink the prompt budget.
         self.assertLess(with_eagle.max_batch, base.max_batch)
 
-    def test_native_mtp_prefill_stays_free_of_prompt_pass(self):
+    def test_native_mtp_prefill_charges_draft_prompt_and_residency(self):
         model = MODELS["g31"]
         mtp = resolve_spec_runtime(model, "mtp", 1, 0.0, "fp8")
 
@@ -818,9 +822,8 @@ class CoreCapacityMathTests(unittest.TestCase):
 
         self.assertIsNotNone(base)
         self.assertIsNotNone(with_mtp)
-        # MTP adds no prompt-length FLOPs, but its weights still slow the
-        # weight-read floor and shrink the KV budget.
-        self.assertGreaterEqual(with_mtp.service_time, base.service_time)
+        # The MTP cache must be seeded even when target hidden states are shared.
+        self.assertGreater(with_mtp.service_time, base.service_time)
         self.assertLess(with_mtp.max_batch, base.max_batch)
 
     def test_full_prefix_hit_is_finite(self):
@@ -899,7 +902,7 @@ class CoreCapacityMathTests(unittest.TestCase):
         self.assertEqual(len(get_deployed(state, "prefill")), 1)
         self.assertEqual(len(get_deployed(state, "decode")), 1)
 
-    def test_embedding_pp_uses_busiest_stage_fraction(self):
+    def test_embedding_pp_distinguishes_uneven_stage_interval_from_traversal(self):
         model = Model(
             "embed",
             "Embed",
@@ -921,19 +924,17 @@ class CoreCapacityMathTests(unittest.TestCase):
         result = compute_embedding(model, (1, 2, 1), 1, seq, gpu, 1.0, 0.0, "bf16", eff)
 
         self.assertIsNotNone(result)
-        pp_fraction = _pp_peak_fraction(model, 2)
-        ffn = 2 * model.active_params * seq * pp_fraction
-        att = _prefill_attention_work(model, 1, seq, 2)
+        ffn = 2 * model.active_params * seq
+        att = _prefill_attention_work(model, 1, seq, 1, causal=False)
         compute_time = (ffn + att) / (model_gpu_flops(gpu, model, "bf16") * eff.comp_eff)
-        memory_time = (_active_weight_bytes(model, "bf16") * pp_fraction) / (
-            gpu.effective_bw * eff.bw_eff
-        )
+        memory_time = _active_weight_bytes(model, "bf16") / (gpu.effective_bw * eff.bw_eff)
         output_time = result.output_bytes_per_input / (gpu.effective_bw * eff.bw_eff)
         comm = communication_breakdown(model, 1, 2, seq, seq, gpu, eff)
-        expected = (max(compute_time, memory_time) + output_time + comm.total) * (
-            1 + fixed_paged_oh(seq, eff, 0.20)
-        )
-        self.assertAlmostEqual(result.service_time, expected)
+        layers = max(compute_time, memory_time)
+        serial = output_time + comm.pp_boundary
+        self.assertAlmostEqual(result.service_time, layers + serial, places=14)
+        self.assertAlmostEqual(result.batch_interval, layers * 2 / 3 + serial, places=14)
+        self.assertAlmostEqual(result.rps, 1 / result.batch_interval, places=2)
 
 
 class ProjectionMathTests(unittest.TestCase):
@@ -1014,7 +1015,9 @@ class ProjectionMathTests(unittest.TestCase):
         self.assertNotEqual(short_cap, long_cap)
         self.assertGreater(short_rps, long_rps)
 
-        prefill_heavy = {"in_len": 16_384, "out_len": 32, "tokens_per_request": 16_416}
+        # Eight useful output tokens expand to 184. At 32 useful tokens
+        # this model becomes decode-bound and cache hits cannot raise RPS.
+        prefill_heavy = {"in_len": 16_384, "out_len": 8, "tokens_per_request": 16_392}
         uncached_cap, _ = _deployment_capacity_for_profile(state, am, gpu, prefill_heavy, 1.0, 0.0)
         cached_cap, _ = _deployment_capacity_for_profile(state, am, gpu, prefill_heavy, 1.0, 0.8)
         self.assertGreater(cached_cap, uncached_cap)

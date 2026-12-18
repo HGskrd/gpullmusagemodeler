@@ -1,5 +1,7 @@
 """LFM3 launch family, pinned on 2026-10-27; see docs/lfm3-catalog.md."""
 
+from dataclasses import replace
+
 from .model_class import (
     DECISION_PROFILES,
     DecisionProfile,
@@ -12,6 +14,7 @@ from .specs import QuantizationProfile
 CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
 
 LFM3_CAPTURED_AT = "2026-10-27"
+LFM3_LANGUAGE_PARAMS = 1_728_801_536
 LFM3_CODEC_PARAMS = 73_559_090
 LFM3_CODEC_BYTES = 147_120_740
 
@@ -47,36 +50,47 @@ def _lfm3_model(
             "Typed single-forward decisions. Noncausal set mask approximated by full "
             "bidirectional attention; question-set sharing and multimodal latency unmodeled.",
             causal_attention=False,
+            vocab_size=128_000,
+            text_params=1_728_801_536,  # model.language_model in both pinned headers
         )
-    CHECKPOINTS.update(
-        [
-            _artifact_profile(
-                model_key=key,
-                precision_key="bf16",
-                label="Official BF16" + (" + LiquidCodec" if codec else ""),
-                source_repo=source.repository.removeprefix("https://huggingface.co/"),
-                source_revision=source.revision,
-                total_weight_bytes=weight_bytes,
-                compute_precision_shares={"bf16": 1.0},
-                quantized=(),
-                retained=("Entire native checkpoint, including modality components.",),
-                notes="Exact pinned tensor-header inventory. "
-                + ("Includes LiquidCodec BF16 weights and 1,280 FP32 elements. " if codec else "")
-                + "Other unpinned precisions are conversion estimates, not verified artifacts.",
-                quant_algo="Unquantized",
-                kv_cache_format="BF16",
-                captured_at=LFM3_CAPTURED_AT,
-            )
-        ]
+    pair, profile = _artifact_profile(
+        model_key=key,
+        precision_key="bf16",
+        label="Official BF16" + (" + LiquidCodec" if codec else ""),
+        source_repo=source.repository.removeprefix("https://huggingface.co/"),
+        source_revision=source.revision,
+        total_weight_bytes=weight_bytes,
+        compute_precision_shares={"bf16": 1.0},
+        quantized=(),
+        retained=("Entire native checkpoint, including modality components.",),
+        notes="Exact pinned tensor-header inventory. "
+        + ("Includes LiquidCodec BF16 weights and 1,280 FP32 elements. " if codec else "")
+        + "Other unpinned precisions are conversion estimates, not verified artifacts.",
+        quant_algo="Unquantized",
+        kv_cache_format="BF16",
+        captured_at=LFM3_CAPTURED_AT,
     )
+    CHECKPOINTS[pair] = (
+        replace(
+            profile,
+            active_weight_bytes_per_param_override=2.0,
+            active_traffic_evidence="Tied BF16 language backbone. Codec and modality tensors excluded from text reads.",
+        )
+        if not decision
+        else profile
+    )
+    # The pinned lfm.model / model.language_model subtrees have the same
+    # tied text backbone. Audio/vision towers and LiquidCodec remain resident.
+    active = total if decision else LFM3_LANGUAGE_PARAMS
     return Model(
         key=key,
         name=name,
         cat="LiquidAI" if decision else "LFM",
         color=color,
         total_params=total,
-        active_params=total,
-        prefill_active_params=total,
+        active_params=active,
+        prefill_active_params=active,
+        active_weight_params=0 if decision else active,
         is_moe=False,
         layers=24,
         num_heads=16,

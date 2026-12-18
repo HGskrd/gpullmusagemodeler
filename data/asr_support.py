@@ -2,13 +2,16 @@
 
 from dataclasses import replace
 
-from .model_class import RealtimeProfile
+from .model_class import RealtimeProfile, TransducerProfile
 from .release_quality_202610 import RELEASE_ASR_WER_ROWS
 
 RWKV7_G1_HEAD_DIM = 64
 RWKV7_G1_CONTEXT = 8192
 RWKV7_G1_BASE_CAPABILITIES = frozenset({"reasoning"})
 RWKV7_G1_TOOL_CAPABILITIES = frozenset({"tools", "reasoning"})
+# 2026-12-18 audit. Tensor splits use the pinned safetensors headers referenced
+# by models_asr.CHECKPOINTS. Rates and histories below are planning assumptions
+# unless explicitly described as published. Work is per audio stream.
 VOXTRAL_REALTIME_PROFILE = RealtimeProfile(
     label="Realtime ASR",
     tokens_per_second=12.5,
@@ -16,13 +19,20 @@ VOXTRAL_REALTIME_PROFILE = RealtimeProfile(
     target_delay_ms=480,
     state_tokens=8192,
     source="mistralai/Voxtral-Mini-4B-Realtime-2602",
-    note="Realtime stream demand uses 6 delay tokens over 480 ms, i.e. 12.5 streaming ticks/sec. Each 80 ms tick also runs 4 causal audio-encoder tokens.",
-    audio_encoder_params=0.97e9,
+    note="Each 80 ms tick runs four causal encoder frames and one projected decoder step "
+    "including padding. Reserve full 750-frame encoder and 8,192-position decoder windows. "
+    "The 480 ms delay represents six ticks. Incremental cache reuse requires runtime validation.",
+    audio_chunk_seconds=0.08,
+    audio_frame_rate=50,
+    audio_encoder_params=970_395_392,
     audio_tokens_per_step=4,
     audio_attention_layers=32,
     audio_attention_heads=32,
     audio_attention_head_dim=64,
     audio_attention_window=750,
+    encoder_cache_frames=750,
+    decoder_window=8192,
+    decoder_params=3_434_118_144 + 25_165_824,
 )
 MIMO_V25_ASR_PROFILE = RealtimeProfile(
     label="ASR",
@@ -31,13 +41,21 @@ MIMO_V25_ASR_PROFILE = RealtimeProfile(
     target_delay_ms=1600,
     state_tokens=8192,
     source="XiaomiMiMo/MiMo-V2.5-ASR + XiaomiMiMo/MiMo-Audio-Tokenizer",
-    note="ASR stream demand uses the published four-frame patch grouping (6.25 groups/sec). The catalog records the ASR encoder's 16-layer, 64-head × 16-dim local geometry; end-to-end tokenizer/adaptor work remains a conservative proxy.",
-    audio_encoder_params=1.2e9,
-    audio_tokens_per_step=1,
-    audio_attention_layers=16,
+    note="Assume 1.6 s updates, four 25 Hz input frames per group, 6.25 audio groups/s and "
+    "independently 6.25 transcript tokens/s. The six input-local layers and downcast run "
+    "before the 8k decoder. Output-local tensors remain resident. External audio tokenizer "
+    "resources are excluded. Streaming cadence, cache reuse and transcript demand are proxies.",
+    audio_chunk_seconds=1.6,
+    audio_frame_rate=25,
+    audio_embedding_rate=6.25,
+    audio_encoder_params=100_695_040 + 16_777_216,
+    audio_encoder_stages=((100_695_040, 25, 6), (16_777_216, 6.25, 0)),
+    audio_attention_layers=6,
     audio_attention_heads=64,
     audio_attention_head_dim=16,
-    audio_attention_window=25,
+    audio_attention_window=4,
+    decoder_params=7_622_619_136,
+    decoder_window=8192,
 )
 VIBEVOICE_ASR_STREAMING_SOURCES_CAPTURED_AT = "2026-09-07"
 VIBEVOICE_ASR_STREAMING_SOURCES = (
@@ -56,36 +74,61 @@ VIBEVOICE_ASR_STREAMING_PROFILE = RealtimeProfile(
     target_delay_ms=2000,
     state_tokens=8192,
     source="microsoft/VibeVoice-ASR-Streaming-1.5B / -7B + arXiv:2609.02812",
-    note="VibeVoice interleaves 22-frame (2.9 s) chunks with four 133.3 ms lookahead frames and retains prior audio, text, and speaker history. The released checkpoints target sessions up to eight minutes and use dual causal depthwise-convolution tokenizers at 7.5 frames/s. Capacity conservatively charges one full-checkpoint pass per latent audio frame; calibrate this proxy against Microsoft's measured 7B BF16 vLLM RTF of 0.073-0.104 on one A100 80GB PCIe.",
+    note="22 new frames plus four lookahead frames per update. Approximate the dual causal "
+    "convolution tokenizers and connectors at their 7.5 Hz latent rate. Assume 7.5 generated "
+    "tokens/s including speaker metadata, 8,192 retained positions and a 2 s compute deadline. "
+    "Validate against Microsoft's 7B BF16 vLLM RTF of 0.073-0.104 on one A100 80GB PCIe.",
+    audio_chunk_seconds=22 / 7.5,
+    audio_frame_rate=7.5,
+    audio_embedding_rate=7.5,
+    lookahead_frames=4,
+    audio_encoder_params=1_037_028_321,
+    decoder_params=1_777_088_000,
+    decoder_window=8192,
+)
+VIBEVOICE_ASR_STREAMING_7B_PROFILE = replace(
+    VIBEVOICE_ASR_STREAMING_PROFILE,
+    audio_encoder_params=1_058_405_345,
+    decoder_params=7_615_616_512,
 )
 GEMMA_4_E2B_ASR_PROFILE = RealtimeProfile(
     label="Offline Multilingual ASR",
-    tokens_per_second=25.0,
+    tokens_per_second=6,
     audio_ms_per_token=40.0,
     target_delay_ms=30000,
     state_tokens=750,
     source="google/gemma-4-E2B-it + Gemma 4 Technical Report",
-    note="Gemma 4 accepts up to 30 seconds of audio as 750 40 ms tokens. E2B uses Google's frozen 305M-parameter USM-style encoder with two downsampling convolutions and 12 Conformer layers; offline capacity remains a conservative one-audio-token-per-planner-step proxy.",
+    note="30 s of audio gives 750 embeddings at 25 Hz. Charge the 305M Conformer at the "
+    "downsampled rate, then prefill and assume six generated tokens/s. Decoder active counts "
+    "and frontend timing are uncalibrated proxies.",
+    audio_chunk_seconds=30,
+    audio_frame_rate=25,
+    audio_embedding_rate=25,
     audio_encoder_params=305e6,
     audio_attention_layers=12,
     audio_attention_heads=8,
     audio_attention_head_dim=128,
     audio_attention_window=13,
+    decoder_params=2_298_639_651,
     streaming=False,
 )
 GEMMA_4_E4B_ASR_PROFILE = replace(
     GEMMA_4_E2B_ASR_PROFILE,
     source="google/gemma-4-E4B-it + Gemma 4 Technical Report",
-    note="Gemma 4 accepts up to 30 seconds of audio as 750 40 ms tokens. E4B uses Google's frozen 305M-parameter USM-style encoder with two downsampling convolutions and 12 Conformer layers; offline capacity remains a conservative one-audio-token-per-planner-step proxy.",
+    decoder_params=4_699_496_746,
 )
 GEMMA_4_12B_ASR_PROFILE = RealtimeProfile(
     label="Offline Multilingual ASR",
-    tokens_per_second=25.0,
+    tokens_per_second=6,
     audio_ms_per_token=40.0,
     target_delay_ms=30000,
     state_tokens=750,
     source="google/gemma-4-12B-it + Gemma 4 Technical Report",
-    note="Gemma 4 12B accepts up to 30 seconds of 16 kHz audio as 750 40 ms (640-sample) vectors projected directly into the LLM embedding space. It has no separate audio encoder; offline capacity uses one projected audio token per planner step.",
+    note="30 s of 16 kHz audio yields 750 directly projected vectors with no separate audio encoder. "
+    "Assume six generated tokens/s. Decoder work includes the projection as a proxy.",
+    audio_chunk_seconds=30,
+    audio_embedding_rate=25,
+    decoder_params=11_959_730_224,
     streaming=False,
 )
 INKLING_ASR_SOURCES_CAPTURED_AT = "2026-08-23"
@@ -97,70 +140,136 @@ INKLING_ASR_SOURCES = (
 )
 INKLING_ASR_PROFILE = RealtimeProfile(
     label="Offline Multilingual ASR",
-    tokens_per_second=20.0,
+    tokens_per_second=6,
     audio_ms_per_token=50.0,
     target_delay_ms=1_200_000,
     state_tokens=24_000,
     source="thinkingmachines/Inkling + processor_config.json",
-    note="Inkling accepts 16 kHz WAV audio, represented as one dMel embedding token every 50 ms and processed directly by the decoder-only backbone. The official model card recommends clips under 20 minutes; this offline profile conservatively sizes one stream at that recommended limit. No native streaming interface is documented as of 2026-08-23.",
+    note="Prefill the 20 Hz dMel prefix at the recommended clip limit. Assume equally likely "
+    "4, 6 and 8 transcript tokens/s, reserving memory for the longest. Published active "
+    "parameters and independent uniform expert routing are proxies. No native streaming assumed.",
     streaming=False,
+    audio_chunk_seconds=1200,
+    audio_embedding_rate=20,
+    decoder_params=41e9,
+    transcript_rates=(4, 6, 8),
 )
-INKLING_SMALL_ASR_PROFILE = RealtimeProfile(
-    label="Offline Multilingual ASR",
-    tokens_per_second=20.0,
-    audio_ms_per_token=50.0,
+INKLING_SMALL_ASR_PROFILE = replace(
+    INKLING_ASR_PROFILE,
     target_delay_ms=120_000,
     state_tokens=2_400,
     source="thinkingmachines/Inkling-Small + processor_config.json",
-    note="Inkling-Small uses the same 16 kHz, 50 ms dMel audio tokens as Inkling and processes them directly in its decoder-only backbone. The official model card recommends clips under 2 minutes; this offline profile conservatively sizes one stream at that recommended limit. No native streaming interface is documented as of 2026-08-23.",
-    streaming=False,
+    audio_chunk_seconds=120,
+    decoder_params=12e9,
 )
 
-NEMOTRON_SPEECH_STREAMING_PROFILE = RealtimeProfile(
-    label="Streaming ASR",
-    tokens_per_second=1000.0 / 560.0,
-    audio_ms_per_token=560.0,
-    target_delay_ms=560,
-    state_tokens=70,
-    source="nvidia/nemotron-speech-streaming-en-0.6b",
-    note="Cache-aware FastConformer-RNNT profile uses the 560 ms streaming chunk setting; the cached left context is 70 80 ms frames.",
+
+def _fastconformer(
+    source: str,
+    chunk_ms: int,
+    left: int,
+    encoder: int,
+    joint: int,
+    vocabulary: int,
+    *,
+    label: str = "Streaming ASR",
+    small: bool = False,
+    note: str = "",
+    reference: int = 0,
+) -> RealtimeProfile:
+    # Header-derived LSTM and projection sizes for the 640-wide predictor.
+    # Transfer the layout to the three card-only variants at their own scale.
+    return RealtimeProfile(
+        label=label,
+        tokens_per_second=6,
+        audio_ms_per_token=80,
+        target_delay_ms=chunk_ms,
+        state_tokens=left,
+        source=source,
+        note=note + " Charge 80 ms FastConformer frames, encoder cache, eight frames of "
+        "convolution history per streaming layer, predictor state and joint logits. Assume "
+        "six emitted symbols/s and one blank per frame. Batching and kernels need calibration.",
+        audio_chunk_seconds=chunk_ms / 1000,
+        audio_frame_rate=12.5,
+        audio_encoder_params=encoder,
+        audio_attention_layers=17 if small else 24,
+        audio_attention_heads=8,
+        audio_attention_head_dim=64 if small else 128,
+        encoder_cache_frames=left,
+        encoder_conv_frames=8 if left else 0,
+        transducer=TransducerProfile(
+            1_744_000 if small else 6_974_080, joint, 320 if small else 640, 2, vocabulary
+        ),
+        streaming=bool(left),
+        h100_reference_streams=reference,
+    )
+
+
+NEMOTRON_SPEECH_STREAMING_PROFILE = _fastconformer(
+    "nvidia/nemotron-speech-streaming-en-0.6b",
+    560,
+    70,
+    609_797_760,
+    657_025,
+    1025,
 )
-NEMOTRON_35_ASR_STREAMING_PROFILE = RealtimeProfile(
+NEMOTRON_35_ASR_STREAMING_PROFILE = _fastconformer(
+    "nvidia/nemotron-3.5-asr-streaming-0.6b",
+    560,
+    56,
+    614_257_280,
+    8_389_408,
+    13088,
     label="Multilingual Streaming ASR",
-    tokens_per_second=1000.0 / 560.0,
-    audio_ms_per_token=560.0,
-    target_delay_ms=560,
-    state_tokens=56,
-    source="nvidia/nemotron-3.5-asr-streaming-0.6b",
-    note="Prompt-conditioned cache-aware FastConformer-RNNT profile uses the 560 ms streaming chunk setting from att_context_size [56,6]; the cached left context is 56 80 ms frames.",
+    reference=1500,
+    note="NVIDIA reports 1,500 streams per H100 at 560 ms. Use that point as a conservative "
+    "ceiling only for one H100 per BF16 replica. Precision and runtime settings are incomplete. "
+    "Reference checked 2026-12-18 at https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/"
+    "resolve/ea30d66debe3740a08b573244286791d423d6b3e/throughput_vs_chunk.png",
 )
-PARAKEET_UNIFIED_STREAMING_PROFILE = RealtimeProfile(
-    label="Streaming ASR",
-    tokens_per_second=1000.0 / 560.0,
-    audio_ms_per_token=560.0,
-    target_delay_ms=560,
-    state_tokens=70,
-    source="nvidia/parakeet-unified-en-0.6b",
-    note="Unified FastConformer-RNNT profile uses the published 0.56 s streaming latency point with 5.6 s left context.",
+PARAKEET_UNIFIED_STREAMING_PROFILE = _fastconformer(
+    "nvidia/parakeet-unified-en-0.6b",
+    560,
+    70,
+    590_000_000,
+    657_025,
+    1025,
+    note="5.6 s left context. Convolution and transducer geometry use a Nemotron proxy.",
 )
-PARAKEET_REALTIME_EOU_PROFILE = RealtimeProfile(
+PARAKEET_REALTIME_EOU_PROFILE = _fastconformer(
+    "nvidia/parakeet_realtime_eou_120m-v1",
+    160,
+    70,
+    117_000_000,
+    329_025,
+    1025,
     label="Streaming ASR + EOU",
-    tokens_per_second=6.25,
-    audio_ms_per_token=160.0,
-    target_delay_ms=160,
-    state_tokens=70,
-    source="nvidia/parakeet_realtime_eou_120m-v1",
-    note="Voice-agent streaming profile uses the 160 ms setting from the model card and keeps the 70-frame cache-aware left context.",
+    small=True,
+    note="160 ms updates. Convolution and predictor sizes use a scaled Nemotron proxy.",
 )
-MULTITALKER_PARAKEET_STREAMING_PROFILE = RealtimeProfile(
+MULTITALKER_PARAKEET_STREAMING_PROFILE = _fastconformer(
+    "nvidia/multitalker-parakeet-streaming-0.6b-v1",
+    1120,
+    70,
+    590_000_000,
+    657_025,
+    1025,
     label="Streaming Multitalker ASR",
-    tokens_per_second=1000.0 / 1120.0,
-    audio_ms_per_token=1120.0,
-    target_delay_ms=1120,
-    state_tokens=70,
-    source="nvidia/multitalker-parakeet-streaming-0.6b-v1",
-    note="Multitalker profile uses the 1.12 s setting; NVIDIA documents one ASR model instance per active speaker, so planner users should scale assignments by target speaker count.",
+    note="One stream per active speaker. Convolution and transducer geometry use a Nemotron proxy.",
 )
+PARAKEET_TDT_06B_V3_PROFILE = _fastconformer(
+    "nvidia/parakeet-tdt-0.6b-v3",
+    30000,
+    0,
+    609_584_792,
+    5_254_918,
+    8198,
+    label="Offline ASR",
+    note="30 s TDT clip with full encoder attention. No duration skipping credited.",
+)
+
+# Mimi is a separate file in both repositories. Only the audio input path is
+# active. Quantizer work is a full-table scan proxy per 12.5 Hz frame.
 KYUTAI_STT_1B_PROFILE = RealtimeProfile(
     label="Streaming ASR",
     tokens_per_second=12.5,
@@ -168,43 +277,67 @@ KYUTAI_STT_1B_PROFILE = RealtimeProfile(
     target_delay_ms=500,
     state_tokens=750,
     source="kyutai/stt-1b-en_fr",
-    note="Kyutai delayed-streams profile uses the published 12.5 Hz Mimi frame rate, 32 audio tokens per frame, and 0.5 s text delay. Capacity remains a conservative shared-trunk proxy until parallel codebook streams and the depformer are modeled separately.",
+    note="Each 80 ms Mimi frame supplies 32 codebook lookups to one shared trunk step "
+    "with one text output including padding. Assume 25 Hz encoder and 12.5 Hz quantizer "
+    "work. Mimi convolution, cache size and codebook kernels remain uncalibrated proxies.",
+    audio_chunk_seconds=0.08,
+    audio_frame_rate=25,
+    audio_encoder_stages=((38_867_232, 25, 8), (17_367_072, 12.5, 0)),
+    audio_encoder_params=56_234_304,
+    audio_attention_layers=8,
+    audio_attention_heads=8,
+    audio_attention_head_dim=64,
+    encoder_cache_frames=250,
+    audio_codebooks=32,
+    decoder_window=750,
+    decoder_params=989_204_480 - 32 * 2048 * 2048,
 )
-KYUTAI_STT_2_6B_PROFILE = RealtimeProfile(
-    label="Streaming ASR",
-    tokens_per_second=12.5,
-    audio_ms_per_token=80.0,
+KYUTAI_STT_2_6B_PROFILE = replace(
+    KYUTAI_STT_1B_PROFILE,
     target_delay_ms=2500,
     state_tokens=375,
     source="kyutai/stt-2.6b-en",
-    note="Kyutai delayed-streams profile uses the published 12.5 Hz Mimi frame rate, 32 audio tokens per frame, and 2.5 s text delay; the Transformers config uses a 375-token sliding window. Capacity remains a conservative shared-trunk proxy until parallel codebook streams and the depformer are modeled separately.",
+    decoder_window=375,
+    decoder_params=2_617_118_720 - 32 * 2048 * 2048,
 )
-MOONSHINE_STREAMING_TINY_PROFILE = RealtimeProfile(
-    label="Streaming ASR",
-    tokens_per_second=12.5,
-    audio_ms_per_token=80.0,
-    target_delay_ms=80,
-    state_tokens=16,
-    source="UsefulSensors/moonshine-streaming-tiny",
-    note="Moonshine Streaming uses 50 Hz frontend features with stride-4 downsampling and bounded 16-frame encoder windows; the first/last layers add 80 ms lookahead.",
+
+
+def _moonshine(
+    size: str, layers: int, heads: int, dim: int, frontend: int, encoder: int, decoder: int
+) -> RealtimeProfile:
+    return RealtimeProfile(
+        label="Streaming ASR",
+        tokens_per_second=12.5,
+        audio_ms_per_token=20,
+        target_delay_ms=80,
+        state_tokens=375,
+        source=f"UsefulSensors/moonshine-streaming-{size}",
+        note="5 ms input frames, stride four and 16-frame encoder history with up to four "
+        "lookahead frames. Assume one generated token per 80 ms update and a 30 s session "
+        "for independent decoder and cross-attention caches. The frontend is charged at "
+        "the full 200 Hz input rate. Update cadence and replay require calibration.",
+        audio_chunk_seconds=0.08,
+        audio_frame_rate=50,
+        audio_encoder_params=frontend + encoder,
+        audio_encoder_stages=((frontend, 200, 0), (encoder, 50, layers)),
+        audio_attention_layers=layers,
+        audio_attention_heads=heads,
+        audio_attention_head_dim=dim,
+        encoder_cache_frames=16,
+        lookahead_frames=4,
+        cross_attention=True,
+        cross_cache_frames=1500,
+        decoder_window=375,
+        decoder_params=decoder,
+    )
+
+
+MOONSHINE_STREAMING_TINY_PROFILE = _moonshine("tiny", 6, 8, 40, 2_074_561, 7_386_560, 34_593_600)
+MOONSHINE_STREAMING_SMALL_PROFILE = _moonshine(
+    "small", 10, 8, 64, 7_739_461, 43_493_620, 88_902_144
 )
-MOONSHINE_STREAMING_SMALL_PROFILE = RealtimeProfile(
-    label="Streaming ASR",
-    tokens_per_second=12.5,
-    audio_ms_per_token=80.0,
-    target_delay_ms=80,
-    state_tokens=16,
-    source="UsefulSensors/moonshine-streaming-small",
-    note="Moonshine Streaming uses 50 Hz frontend features with stride-4 downsampling and bounded 16-frame encoder windows; the first/last layers add 80 ms lookahead.",
-)
-MOONSHINE_STREAMING_MEDIUM_PROFILE = RealtimeProfile(
-    label="Streaming ASR",
-    tokens_per_second=12.5,
-    audio_ms_per_token=80.0,
-    target_delay_ms=80,
-    state_tokens=16,
-    source="UsefulSensors/moonshine-streaming-medium",
-    note="Moonshine Streaming uses 50 Hz frontend features with stride-4 downsampling and bounded 16-frame encoder windows; the first/last layers add 80 ms lookahead.",
+MOONSHINE_STREAMING_MEDIUM_PROFILE = _moonshine(
+    "medium", 14, 10, 64, 11_860_225, 93_661_440, 160_376_448
 )
 FUN_ASR_NANO_PROFILE = RealtimeProfile(
     label="Realtime ASR",
@@ -213,39 +346,61 @@ FUN_ASR_NANO_PROFILE = RealtimeProfile(
     target_delay_ms=160,
     state_tokens=8192,
     source="FunAudioLLM/Fun-ASR-Nano-2512",
-    note="Fun-ASR-Nano is published as a low-latency realtime 800M ASR model; planner timing uses a conservative 160 ms streaming tick because no comparable chunk table is published. The 50-block SenseVoice encoder/adaptor is not yet separately simulated, so this is an explicitly conservative proxy.",
+    note="Uncalibrated proxy for the 50-block SenseVoice encoder and adapter. Assume 200M "
+    "encoder parameters at 25 Hz, 6.25 audio embeddings/s and one transcript token per "
+    "160 ms update. Assume 8k decoder history and a 25-frame encoder cache.",
+    audio_chunk_seconds=0.16,
+    audio_frame_rate=25,
+    audio_embedding_rate=6.25,
+    audio_encoder_params=200e6,
+    audio_attention_layers=50,
+    audio_attention_heads=8,
+    audio_attention_head_dim=64,
+    encoder_cache_frames=25,
+    decoder_window=8192,
+    decoder_params=600e6,
 )
 GRANITE_4_1B_SPEECH_PROFILE = RealtimeProfile(
     label="Offline ASR",
-    tokens_per_second=1.0,
-    audio_ms_per_token=1000.0,
+    tokens_per_second=6,
+    audio_ms_per_token=100,
     target_delay_ms=30000,
     state_tokens=4096,
     source="ibm-granite/granite-4.0-1b-speech",
-    note="Offline ASR proxy. One tick represents one audio second of chunk processing. "
-    "Reserve the speech checkpoint's full 4,096-position text window for state. "
-    "Actual state occupancy and throughput require calibration.",
+    note="30 s clip, 50 Hz stacked features, fivefold downsampling to 10 Hz projector "
+    "queries and an assumed six transcript tokens/s. The 4,096-position text limit "
+    "covers prefix and transcript together. Q-Former timing is approximate.",
     streaming=False,
+    audio_chunk_seconds=30,
+    audio_frame_rate=50,
+    audio_embedding_rate=10,
+    audio_encoder_params=475_931_996,
+    audio_encoder_stages=((440_234_332, 50, 16), (35_697_664, 10, 0)),
+    audio_attention_layers=16,
+    audio_attention_heads=8,
+    audio_attention_head_dim=128,
+    audio_attention_window=200,
+    decoder_params=1_837_275_136,
 )
 COHERE_TRANSCRIBE_PROFILE = RealtimeProfile(
-    label="Offline Multilingual ASR",
-    tokens_per_second=1.0,
-    audio_ms_per_token=1000.0,
+    label="Offline Multilingual ASR · uncalibrated proxy",
+    tokens_per_second=5,
+    audio_ms_per_token=80,
     target_delay_ms=30000,
-    state_tokens=8192,
-    source="Cohere Transcribe 03-2026 docs",
-    note="Cohere publishes Transcribe as a 2B Conformer ASR model for 14 languages. No comparable local streaming table is published, so planner timing uses the same offline one-audio-second tick as other chunked ASR entries.",
+    state_tokens=150,
+    source="CohereLabs/cohere-transcribe-03-2026",
+    note="Gated config. Only the card and BF16 tensor count are confirmed. Transfer "
+    "Cohere 2.0 Conformer and cross-attention geometry as a proxy with 12.5 encoder "
+    "frames/s and five generated tokens/s over a 30 s clip. No measured runtime.",
     streaming=False,
-)
-PARAKEET_TDT_06B_V3_PROFILE = RealtimeProfile(
-    label="Offline ASR",
-    tokens_per_second=1.0,
-    audio_ms_per_token=1000.0,
-    target_delay_ms=30000,
-    state_tokens=8192,
-    source="nvidia/parakeet-tdt-0.6b-v3",
-    note="Parakeet TDT v3 is modeled as high-throughput non-streaming ASR; one planner tick approximates one audio-second equivalent of chunk processing.",
-    streaming=False,
+    audio_chunk_seconds=30,
+    audio_frame_rate=12.5,
+    audio_encoder_params=1_913_468_688,
+    audio_attention_layers=48,
+    audio_attention_heads=8,
+    audio_attention_head_dim=160,
+    decoder_params=152_335_360,
+    cross_attention=True,
 )
 
 
@@ -563,11 +718,22 @@ for _row in RELEASE_ASR_WER_ROWS:
 
 JAIS_ASR_PROFILE = RealtimeProfile(
     label="Offline Arabic ASR",
-    tokens_per_second=25.0,
-    audio_ms_per_token=40.0,
+    tokens_per_second=6,
+    audio_ms_per_token=1000 / 13,
     target_delay_ms=30000,
-    state_tokens=8192,
+    state_tokens=570,
     source="IFM/Jais-ASR",
     streaming=False,
-    note="Offline Arabic and code-switching transcription. Conservative 25 audio-frame/s and 8192 state-token capacity proxy; these are planning assumptions, not published streaming latency or measured RTF. Full checkpoint charged per step; encoder is already included in resident parameters.",
+    note="Offline Arabic and code-switching transcription. Transfer Qwen3's 13 Hz "
+    "encoder and prefix cadence with a 104-frame window. Assume six generated tokens/s. "
+    "Audio-tower and projection counts come from the pinned tensor headers.",
+    audio_chunk_seconds=30,
+    audio_frame_rate=13,
+    audio_embedding_rate=13,
+    audio_encoder_params=647_927_168 + 11_805_696,
+    audio_attention_layers=32,
+    audio_attention_heads=20,
+    audio_attention_head_dim=64,
+    audio_attention_window=104,
+    decoder_params=5_058_255_360,
 )

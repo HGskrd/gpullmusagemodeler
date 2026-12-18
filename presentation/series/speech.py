@@ -74,6 +74,9 @@ def chart_realtime_capacity(
                     "required_tps": result.required_tps,
                     "total_tps": result.total_tps,
                     "step_ms": result.step_ms,
+                    "chunk_latency_ms": result.chunk_latency_ms,
+                    "pipeline_interval_ms": result.pipeline_interval_ms,
+                    "reference_streams": result.reference_streams,
                     "max_slots": result.max_slots,
                     "target_delay_ms": profile.target_delay_ms,
                 }

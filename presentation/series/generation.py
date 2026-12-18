@@ -39,7 +39,7 @@ def chart_aggregate(
         total = 0
         for am in deployed:
             model = am.model
-            if model.is_decision_model or getattr(model, "embedding_profile", None) is not None:
+            if not is_decode_pareto_model(model):
                 continue
             gpu = am.gpu_spec
             if gpu is None:
@@ -80,7 +80,7 @@ def chart_aggregate(
 
     for am in deployed:
         model = am.model
-        if model.is_decision_model or getattr(model, "embedding_profile", None) is not None:
+        if not is_decode_pareto_model(model):
             continue
         gpu = am.gpu_spec
         if gpu is None:
@@ -182,7 +182,7 @@ def chart_user_experience(state, panel_suffix: str = "") -> list[dict]:
 
     for am, gpu in iter_resolved_models(state):
         model = am.model
-        if model.is_decision_model or getattr(model, "embedding_profile", None) is not None:
+        if not is_decode_pareto_model(model):
             continue
         points = _user_exp_curve(
             model,

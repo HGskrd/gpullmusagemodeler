@@ -128,12 +128,16 @@ OPEN_MODEL_ARCHITECTURE_SOURCES: dict[str, ModelArchitectureSource] = {
         "2026-09-10 report sections 2 and 4.2.1, config and indexed checkpoint. Fixed optimized FP4 global/FP8 local cache; host-resident Engram (placement corrected 2026-09-29 against https://arxiv.org/html/2609.19969v1 section 2.4.2 and https://github.com/vllm-project/recipes/blob/main/models/deepseek-ai/DeepSeek-V4.1-Flash.yaml); conservative throughput proxies, no DSpark speedup.",
     ),
     "deepseek-v4-pro": ModelArchitectureSource(
-        "https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro",
-        "b5968e9190ef611bbf34a7229255be88a0e937c1",
+        "https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813",
+        "72e1d3230f6c080a530b0a1d46f8eb4602340597",
+        "Captured 2026-12-18. Released 0813 target and native mixed MXFP4 checkpoint.",
+        config_path="inference/config.json",
     ),
     "deepseek-v4-flash": ModelArchitectureSource(
-        "https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash",
-        "60d8d70770c6776ff598c94bb586a859a38244f1",
+        "https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731",
+        "7872f01b1d1fe23eabc4c98b48bffcef5a386062",
+        "Captured 2026-12-18. The first 43 ratios describe the target. Three DSpark layers follow.",
+        config_path="inference/config.json",
     ),
     "mistral-medium-3.5": ModelArchitectureSource(
         "https://huggingface.co/mistralai/Mistral-Medium-3.5-128B",
@@ -253,22 +257,22 @@ OPEN_MODEL_ARCHITECTURE_SOURCES.update(
         "pplx-embed-v2-late-0.6b": ModelArchitectureSource(
             "https://huggingface.co/perplexity-ai/pplx-embed-v2-late-0.6b",
             "8fc2de24534aa3610d85fa59c463313a5f096455",
-            "Pinned config and sentence_bert_config: pruned 0.6B has 6 linear/6 global layers; serving lengths 1024 query / 4096 document. Full FP32 inventory includes vision; text-input throughput proxy.",
+            "Pinned config and sentence_bert_config. Serving lengths 1024 query / 4096 document. FP32 residency includes vision and the separate projection. Text input only.",
         ),
         "pplx-embed-v2-late-9b": ModelArchitectureSource(
             "https://huggingface.co/perplexity-ai/pplx-embed-v2-late-9b",
             "0f49a9977fe06b83377d598094c5c0204ce18ad9",
-            "Pinned config and sentence_bert_config: pruned 0.6B has 6 linear/6 global layers; serving lengths 1024 query / 4096 document. Full FP32 inventory includes vision; text-input throughput proxy.",
+            "Pinned config and sentence_bert_config. Serving lengths 1024 query / 4096 document. FP32 residency includes vision and the separate projection. Text input only.",
         ),
         "embeddinggemma-2": ModelArchitectureSource(
             "https://huggingface.co/google/embeddinggemma-2",
             "914f7f89142e33e77833254d9c9b90c3cef7303b",
-            "Pinned config overrides inconsistent prose window/head dimensions; full 744M multimodal inventory, 8k served cap, 768d output.",
+            "2026-12-18. Pinned header separates language_model from vision/audio towers. Transformers bf24d72bac06bfc853f12117e27c45e99627cec6 modeling_embedding_gemma2.py uses masking_utils.sliding_window_bidirectional_overlay (distance <= 512).",
         ),
         "jais-asr": ModelArchitectureSource(
             "https://huggingface.co/IFM/Jais-ASR",
             "1323995fa189c479369a3929be0e95039eba5cba",
-            "Pinned Jais 5.718B checkpoint; 36-layer GQA text decoder + 32-layer Qwen3-Omni audio encoder. Offline capacity is a conservative 25 audio-frame/s proxy, not measured RTF.",
+            "Pinned Jais 5.718B checkpoint; 36-layer GQA text decoder + 32-layer Qwen3-Omni audio encoder. The 2026-12-18 ASR audit uses an uncalibrated 13 Hz encoder and six transcript tokens/s.",
         ),
     }
 )
@@ -426,6 +430,11 @@ OPEN_MODEL_ARCHITECTURE_SOURCES.update(
             "fcff2f8a54e4cd96b7766fef1ee960a43d42bb3c",
             note=_PROVENANCE_BACKFILL_NOTE,
             config_path="config.json",
+        ),
+        "pplx-embed-v1-late-0.6b": ModelArchitectureSource(
+            "https://huggingface.co/perplexity-ai/pplx-embed-v1-late-0.6b",
+            "4d28cf627d225552cfc29fb7df6cb0705ea0f1b3",
+            "2026-12-18. Legacy checkpoint, separate FP32 projection and saved wrapper lengths.",
         ),
         "pplx-embed-v1-0.6b": ModelArchitectureSource(
             "https://huggingface.co/perplexity-ai/pplx-embed-v1-0.6b",
@@ -730,8 +739,8 @@ OPEN_MODEL_ARCHITECTURE_SOURCES.update(
         "granite-4.0-1b-speech": ModelArchitectureSource(
             "https://huggingface.co/ibm-granite/granite-4.0-1b-speech",
             "bd87ab862416353633ea431fe49b1614003623c5",
-            note="Checked 2026-12-15. The speech checkpoint sets text_config.max_position_embeddings "
-            "to 4,096. Use this as a conservative ASR state estimate per clip. The model card's "
+            note="Checked 2026-12-18. The speech checkpoint sets text_config.max_position_embeddings "
+            "to 4,096 for combined audio and text. The model card's "
             "128K figure describes the base language model. Capacity is uncalibrated.",
             config_path="config.json",
         ),
@@ -842,6 +851,48 @@ OPEN_MODEL_ARCHITECTURE_SOURCES.update(
             note=_PROVENANCE_BACKFILL_NOTE
             + " ASR variant of g12; backbone source, not an independent ASR benchmark.",
             config_path="config.json",
+        ),
+    }
+)
+
+# Import-only records retain their publisher identity across picker retirement.
+# Historical configs and file manifests checked 2026-12-18.
+OPEN_MODEL_ARCHITECTURE_SOURCES.update(
+    {
+        "lfm2-700m": ModelArchitectureSource(
+            "https://huggingface.co/LiquidAI/LFM2-700M",
+            "86f49fc9a3800c3a325b7320bde179c318062583",
+            "Historical config for saved scenarios.",
+        ),
+        "lfm2-24b-a2b": ModelArchitectureSource(
+            "https://huggingface.co/LiquidAI/LFM2-24B-A2B",
+            "20052c41d2a7ccca3d5325331dd54de0c4d9021e",
+            "Historical config for saved scenarios.",
+        ),
+        "glm45": ModelArchitectureSource(
+            "https://huggingface.co/zai-org/GLM-4.5",
+            "cbb2c7cfb52fa128a9660cb1a7a78e017899e115",
+            "Historical config for saved scenarios.",
+        ),
+        "glm46": ModelArchitectureSource(
+            "https://huggingface.co/zai-org/GLM-4.6",
+            "be72194883d968d7923a07e2f61681ea9a2826d1",
+            "Historical config for saved scenarios.",
+        ),
+        "zaya1-74b-preview": ModelArchitectureSource(
+            "https://huggingface.co/Zyphra/ZAYA1-74B-preview",
+            "bc8eb46689f826a195f25878093b6737568a6bc0",
+            "Historical config for saved scenarios.",
+        ),
+        "mimo-v2.5-pro": ModelArchitectureSource(
+            "https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro",
+            "c3b82a1356f9b15a1b903d7840f5277ce5944e70",
+            "Historical config for saved scenarios.",
+        ),
+        "mimo-v2.5": ModelArchitectureSource(
+            "https://huggingface.co/XiaomiMiMo/MiMo-V2.5",
+            "e810e497e21470fcaa726f403ecbf2c369cddb13",
+            "Historical config for saved scenarios.",
         ),
     }
 )

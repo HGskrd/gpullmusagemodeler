@@ -38,6 +38,7 @@ _OVERRIDABLE_PRICE_FIELDS = frozenset(
     {
         "in_per_m",
         "cached_in_per_m",
+        "implicit_cached_in_per_m",
         "cache_write_per_m",
         "cache_write_5m_per_m",
         "cache_write_30m_per_m",
@@ -222,6 +223,9 @@ def effective_entry(key: str) -> dict | None:
         return None
     entry = dict(CLOUD_MODELS[key])
     if _POLICY is not None and key in _POLICY.price_overrides:
+        # Keep the field mask. Pricing applies these fields after date, region and
+        # peak-band selection, while catalog consumers still see the merged view.
+        entry["price_overrides"] = dict(_POLICY.price_overrides[key])
         entry.update(_POLICY.price_overrides[key])
         entry["price_source"] = "override"
     else:

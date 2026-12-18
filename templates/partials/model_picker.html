@@ -53,7 +53,7 @@
             hx-vals='{"panel":"{{ panel }}","model_key":"{{ m.key }}"}'>
       <span class="dot" style="background:{{ m.color }};"></span>
       <span class="model-picker-name">{{ m.name }}
-        <span class="model-picker-sub">{% if active_kind == "asr" %}{{ m.asr_mode_label }} · {% endif %}{{ m.size_label }}{% if row.weights_gb is not none %} · {{ '%.1f'|format(row.weights_gb) }} GB {{ row.precision_label }}{% endif %}</span>
+        <span class="model-picker-sub">{% if m.local_capacity_proxy %}Hypothetical local estimate · {% endif %}{% if active_kind == "asr" %}{{ m.asr_mode_label }} · {% endif %}{{ m.size_label }}{% if row.weights_gb is not none %} · {{ '%.1f'|format(row.weights_gb) }} GB {{ row.precision_label }}{% endif %}</span>
       </span>
       <span class="model-picker-fit fit-{{ row.fit }}" title="{{ row.fit_title }}">{{ row.fit_label }}</span>
       {% if row.quality is not none %}<span class="model-picker-q" title="General quality (effective)">q {{ '%.2f'|format(row.quality) }}</span>{% endif %}

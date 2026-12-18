@@ -5,7 +5,7 @@ from functools import lru_cache
 
 from .catalog import index_checkpoints
 from .model_class import MODEL_ARTIFACT_PROFILES, MODEL_QUANTIZATION_PROFILES, Model
-from .models import MODELS
+from .models import LEGACY_TEXT_NATIVE_PRECISIONS, MODELS
 from .specs import (
     CACHE_PRECISIONS,
     EXECUTION_BACKENDS,
@@ -20,8 +20,12 @@ from .specs import (
 index_checkpoints(MODEL_QUANTIZATION_PROFILES, MODEL_ARTIFACT_PROFILES, (), ())
 
 
-def artifact_profiles(model_key: str):
-    return tuple(p for (key, _), p in MODEL_ARTIFACT_PROFILES.items() if key == model_key)
+def artifact_profiles(model_key: str, selected: str = ""):
+    return tuple(
+        p
+        for (key, artifact_id), p in MODEL_ARTIFACT_PROFILES.items()
+        if key == model_key and (p.source_kind != "historical" or artifact_id == selected)
+    )
 
 
 def default_artifact_id(model: Model, prec: str) -> str:
@@ -29,6 +33,16 @@ def default_artifact_id(model: Model, prec: str) -> str:
     if profile:
         return profile.artifact_id
     return f"native:{prec}" if prec == model.native_precision_key else f"estimate:{prec}"
+
+
+def saved_artifact_id(model: Model, precision: str, artifact_id: str) -> str:
+    """Resolve unpinned native slots from older scenarios while retaining their precision."""
+    if not artifact_id:
+        return default_artifact_id(model, precision)
+    previous = LEGACY_TEXT_NATIVE_PRECISIONS.get(model.key, model.native_precision_key)
+    if previous and artifact_id == f"native:{previous}":
+        return default_artifact_id(model, previous)
+    return artifact_id
 
 
 def artifact_precision(model: Model, artifact_id: str) -> str:
@@ -70,13 +84,14 @@ def configured_model(
     model = MODELS[model_key]
     validate_settings(execution, kv, recurrent)
     validate_runtime(serving_runtime, runtime_version)
-    if artifact_id:
-        artifact_precision(model, artifact_id)
-    # Exact legacy behavior (including existing memory/throughput assumptions).
-    if execution == kv == recurrent == "legacy" and artifact_id in {
-        "",
-        default_artifact_id(model, artifact_precision(model, artifact_id)) if artifact_id else "",
-    }:
+    precision = artifact_precision(model, artifact_id) if artifact_id else None
+    # Even a legacy precision assignment can request a specific verifier.
+    if (
+        execution == kv == recurrent == "legacy"
+        and serving_runtime == "generic"
+        and not runtime_version
+        and (precision is None or artifact_id == default_artifact_id(model, precision))
+    ):
         return model
     return _configured_model(
         model_key,
@@ -119,14 +134,16 @@ def artifact_options(model: Model) -> list[dict]:
     base = MODELS[model.key]
     native = default_artifact_id(base, base.native_precision_key)
     options: list[dict] = []
-    profiles = artifact_profiles(base.key)
+    profiles = artifact_profiles(base.key, model.selected_artifact_id)
     native_profile = next((p for p in profiles if p.artifact_id == native), None)
     if native_profile is None:
         options.append(
             {
                 "key": native,
                 "precision": base.native_precision_key,
-                "label": f"Native · {base.native_precision_display}",
+                "label": f"Hypothetical · {base.native_precision_display}"
+                if base.local_capacity_proxy
+                else f"Native · {base.native_precision_display}",
                 "description": base.native_precision_description,
                 "checkpoint_bytes": base.weight_bytes(base.native_precision_key),
                 "evidence": "catalog storage estimate",
@@ -166,6 +183,24 @@ def artifact_options(model: Model) -> list[dict]:
                 "quantized": profile.quantized,
                 "retained": profile.retained,
                 "native": is_native,
+            }
+        )
+    # Several native encoders use the BF16 compatibility slot for an FP32
+    # or FP16 checkpoint. Make a separate hypothetical BF16 cast selectable.
+    if (
+        (base.is_embedding_model or base.is_decision_model)
+        and native_profile
+        and set(native_profile.storage_format_counts) in ({"F32"}, {"F16"})
+    ):
+        options.append(
+            {
+                "key": "estimate:bf16",
+                "precision": "bf16",
+                "label": "BF16 · estimated conversion",
+                "description": "Assumes a separate BF16 conversion of all model weights. No converted checkpoint is pinned.",
+                "checkpoint_bytes": base.total_params * 2,
+                "evidence": "generic estimate",
+                "native": False,
             }
         )
     for prec in PRECISIONS:

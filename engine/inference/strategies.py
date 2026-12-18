@@ -14,7 +14,7 @@ from engine.inference.memory import (
     profiled_non_kv_bytes,
     resident_weights_per_gpu,
 )
-from engine.inference.parallelism import factor_triples, tp_supported
+from engine.inference.parallelism import factor_triples, pp_supported, tp_supported
 from engine.inference.speculation import SpecRuntime
 
 
@@ -32,7 +32,7 @@ def valid_strategies(
 
     result = []
     for tp, pp, dp in factor_triples(gpu_count):
-        if pp > m.pipeline_blocks or not tp_supported(m, tp):
+        if not pp_supported(m, pp) or not tp_supported(m, tp):
             continue
         budget = per_gpu_weight_budget(g, mu, profiled_non_kv_gb, tp)
         if budget <= 0:

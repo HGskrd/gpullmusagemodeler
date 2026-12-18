@@ -186,3 +186,29 @@ def test_unavailable_first_copy_does_not_hide_working_cache_series():
 def test_large_pool_cannot_offset_exhausted_per_gpu_budget():
     state = PlannerState(gpus=[GpuPool(1, "A10", 100_000)], profiled_non_kv_gb=25)
     assert plan_model_add(state, MODELS["l8"]) is None
+
+
+def test_auto_draft_strategy_menu_only_offers_selectable_layouts():
+    s = PlannerState(
+        gpus=[GpuPool(1, "RTX4090", 2)], models=[ModelAssignment(2, "l8", 1, 2, 2, 1, "bf16")]
+    )
+    set_model_spec(s, 2, "eagle3", 0)
+    info = get_model_info(s, s.models[0])
+    assert (1, 1, 2) not in info["strats"]
+    assert info["strats"]
+
+
+def test_prompt_cache_reports_hit_specific_memory_limit():
+    from data import DIST_PRESETS
+
+    dist = DIST_PRESETS["Long doc"]
+    s = PlannerState(
+        gpus=[GpuPool(1, "B300", 8)],
+        models=[ModelAssignment(2, "kimi-k3", 1, 8, 8, 1, "mxfp4")],
+        in_dist=dist["in"],
+        out_dist=dist["out"],
+    )
+    dataset = chart_prompt_caching(s)["datasets"][0]
+    points = dataset["data"]
+    assert dataset["max_batch"] == points[0]["max_batch"] < points[-1]["max_batch"]
+    assert all(0 < point["batch"] <= point["max_batch"] for point in points)

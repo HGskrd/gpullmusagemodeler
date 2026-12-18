@@ -8,11 +8,16 @@ from .model_class import (
     Model,
     _artifact_profile,
 )
-from .specs import QuantizationProfile
+from .specs import QuantizationProfile, QuantizationScheme
 
 CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
 
 DECISION_MODELS: dict[str, Model] = {}
+
+# 2026-12-18. Text counts use pinned language tensors (encoder plus head for
+# d1 Omni), with matching Qwen text torsos as proxies for Clef and Intern.
+# Choice readouts stay in the text estimate. Locate components remain resident
+# but participate only in span extraction. Mixed traffic uses mean active width.
 
 DECISION_MODELS["d1-3b"] = Model(
     key="d1-3b",
@@ -42,6 +47,8 @@ DECISION_PROFILES["d1-3b"] = DecisionProfile(
     "https://huggingface.co/LiquidAI/d1-3B/blob/051bcc464b01b9f92942b364d9586b0ef5912432/README.md",
     "Text-only throughput proxy; vision weights included, image preprocessing unmodeled.",
     causal_attention=True,
+    vocab_size=128_000,
+    text_params=2_697_198_592,
 )
 CHECKPOINTS.update(
     [
@@ -52,6 +59,7 @@ CHECKPOINTS.update(
             source_repo="LiquidAI/d1-3B",
             source_revision="051bcc464b01b9f92942b364d9586b0ef5912432",
             total_weight_bytes=6246967776,
+            storage_format_counts={"BF16": 3_123_483_888},
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -91,6 +99,8 @@ DECISION_PROFILES["d1-omni-600m"] = DecisionProfile(
     "https://huggingface.co/LiquidAI/d1-omni-600M/blob/02b55d7076f15129e59ab3f94783f32c4b088674/README.md",
     "Experimental. Released combined-position cap 16,384; text-only BF16 compute proxy with native FP32 storage. Image/audio encoder latency unmodeled.",
     causal_attention=False,
+    vocab_size=65_536,
+    text_params=380_732_161,
 )
 CHECKPOINTS.update(
     [
@@ -101,6 +111,8 @@ CHECKPOINTS.update(
             source_repo="LiquidAI/d1-omni-600M",
             source_revision="02b55d7076f15129e59ab3f94783f32c4b088674",
             total_weight_bytes=2348644356,
+            storage_format_counts={"F32": 587_161_089},
+            scheme=QuantizationScheme("FP32", (), "none"),
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -147,6 +159,8 @@ DECISION_PROFILES["pplx-decider-v1.1-27b"] = DecisionProfile(
     "Noncausal full-attention layers, native linear layers, calibrated readout. Config positional ceiling 262,144; production long-context performance uncalibrated. Custom inference and checkpoint access may be required.",
     causal_attention=False,
     forward_per_question=True,
+    vocab_size=248_320,
+    text_params=25_625_905_664,
 )
 CHECKPOINTS.update(
     [
@@ -157,6 +171,7 @@ CHECKPOINTS.update(
             source_repo="perplexity-ai/pplx-decider-v1.1-27b",
             source_revision="14c9d90137962d300f3de95633f7b6535e80c5ce",
             total_weight_bytes=52173271520,
+            storage_format_counts={"BF16": 26_086_635_760},
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -202,6 +217,8 @@ DECISION_PROFILES["clef"] = DecisionProfile(
     "https://huggingface.co/Cloudflare/clef/blob/0b331204bb13fbd2ca93a64df1956f5b55478ce5/README.md",
     "Released encode_record default max_length 16,384; text-only estimate, image latency unmodeled.",
     causal_attention=True,
+    vocab_size=248_320,
+    text_params=25_624_600_064,
 )
 CHECKPOINTS.update(
     [
@@ -212,6 +229,7 @@ CHECKPOINTS.update(
             source_repo="Cloudflare/clef",
             source_revision="0b331204bb13fbd2ca93a64df1956f5b55478ce5",
             total_weight_bytes=54713457120,
+            storage_format_counts={"BF16": 27_356_728_560},
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -257,6 +275,8 @@ DECISION_PROFILES["clef-flash"] = DecisionProfile(
     "https://huggingface.co/Cloudflare/clef-flash/blob/8b2e5fd17c09fd49bc2880b805d5323ec7ff4ff3/README.md",
     "Released encode_record default max_length 16,384; text-only estimate, image latency unmodeled.",
     causal_attention=True,
+    vocab_size=248_320,
+    text_params=7_936_684_544,
 )
 CHECKPOINTS.update(
     [
@@ -267,6 +287,7 @@ CHECKPOINTS.update(
             source_repo="Cloudflare/clef-flash",
             source_revision="8b2e5fd17c09fd49bc2880b805d5323ec7ff4ff3",
             total_weight_bytes=18819627488,
+            storage_format_counts={"BF16": 9_409_813_744},
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -312,6 +333,7 @@ DECISION_PROFILES["mapika-decider-2b"] = DecisionProfile(
     "https://huggingface.co/Mapika/decider-2b/blob/ff99089b6810691bd79134ec6febb5d9afa6e619/README.md",
     "Released 32k serving cap includes state, questions and answer options.",
     causal_attention=True,
+    vocab_size=248_320,
 )
 CHECKPOINTS.update(
     [
@@ -322,6 +344,7 @@ CHECKPOINTS.update(
             source_repo="Mapika/decider-2b",
             source_revision="ff99089b6810691bd79134ec6febb5d9afa6e619",
             total_weight_bytes=3763650176,
+            storage_format_counts={"BF16": 1_881_825_088},
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -367,6 +390,7 @@ DECISION_PROFILES["mapika-decider-4b"] = DecisionProfile(
     "https://huggingface.co/Mapika/decider-4b/blob/99d7fd5bfcc4d11ba37239dafe0ed653803819d3/README.md",
     "Released 32k serving cap includes state, questions and answer options.",
     causal_attention=True,
+    vocab_size=248_320,
 )
 CHECKPOINTS.update(
     [
@@ -377,6 +401,7 @@ CHECKPOINTS.update(
             source_repo="Mapika/decider-4b",
             source_revision="99d7fd5bfcc4d11ba37239dafe0ed653803819d3",
             total_weight_bytes=8411502592,
+            storage_format_counts={"BF16": 4_205_751_296},
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -424,6 +449,7 @@ DECISION_PROFILES["mapika-decider-35b-a3b"] = DecisionProfile(
     "https://huggingface.co/Mapika/decider-35b-a3b/blob/91470e65478656eb68fde8c0ccdfe575d69d0309/README.md",
     "Released 32k serving cap. Rounded 3B active-parameter proxy; expert routing and multimodal latency uncalibrated.",
     causal_attention=True,
+    vocab_size=248_320,
 )
 CHECKPOINTS.update(
     [
@@ -434,6 +460,7 @@ CHECKPOINTS.update(
             source_repo="Mapika/decider-35b-a3b",
             source_revision="91470e65478656eb68fde8c0ccdfe575d69d0309",
             total_weight_bytes=69321221376,
+            storage_format_counts={"BF16": 34_660_610_688},
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -479,6 +506,7 @@ DECISION_PROFILES["kev-27b"] = DecisionProfile(
     "https://huggingface.co/jaredpalmer/kev-27b/blob/af0e6d551bdc2cc724f3e9d7a8bee1cd4fb8f7bf/README.md",
     "Conservative 65,536-position validated serving envelope; pointer head, prefill only. Questions consume the same input budget.",
     causal_attention=True,
+    vocab_size=248_320,
 )
 CHECKPOINTS.update(
     [
@@ -489,6 +517,7 @@ CHECKPOINTS.update(
             source_repo="jaredpalmer/kev-27b",
             source_revision="af0e6d551bdc2cc724f3e9d7a8bee1cd4fb8f7bf",
             total_weight_bytes=51249200128,
+            storage_format_counts={"BF16": 25_624_600_064},
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -520,7 +549,7 @@ DECISION_MODELS["intern-decision-0.8b"] = Model(
     quality_confidence=0.0,
     capabilities_override=frozenset(),
     attention_label="6 full attention + 18 linear/conv · single forward",
-    native_precision_label="Native BF16",
+    native_precision_label="Native BF16/FP32",
     architecture_note="DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens. Capacity is a closed-form text-only estimate, not a measured benchmark. Quality uncalibrated; no generation economics.",
     linear_attention_layers=18,
     linear_attention_heads=16,
@@ -534,6 +563,8 @@ DECISION_PROFILES["intern-decision-0.8b"] = DecisionProfile(
     "https://huggingface.co/internlm/Intern-Decision-0.8B/blob/85a0cc5a99d67ea8d56dfe98115689212867171d/README.md",
     "DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens.",
     causal_attention=True,
+    vocab_size=248_320,
+    text_params=752_393_024,
 )
 CHECKPOINTS.update(
     [
@@ -544,6 +575,8 @@ CHECKPOINTS.update(
             source_repo="internlm/Intern-Decision-0.8B",
             source_revision="85a0cc5a99d67ea8d56dfe98115689212867171d",
             total_weight_bytes=1705977024,
+            storage_format_counts={"F32": 2_592, "BF16": 852_983_328},
+            scheme=QuantizationScheme("BF16 + FP32", (), "none"),
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -575,7 +608,7 @@ DECISION_MODELS["intern-decision-2b"] = Model(
     quality_confidence=0.0,
     capabilities_override=frozenset(),
     attention_label="6 full attention + 18 linear/conv · single forward",
-    native_precision_label="Native BF16",
+    native_precision_label="Native BF16/FP32",
     architecture_note="DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens. Capacity is a closed-form text-only estimate, not a measured benchmark. Quality uncalibrated; no generation economics.",
     linear_attention_layers=18,
     linear_attention_heads=16,
@@ -589,6 +622,8 @@ DECISION_PROFILES["intern-decision-2b"] = DecisionProfile(
     "https://huggingface.co/internlm/Intern-Decision-2B/blob/8797836c65fc91a2435b1fb6850b5f0aabd75cc3/README.md",
     "DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens.",
     causal_attention=True,
+    vocab_size=248_320,
+    text_params=1_881_825_088,
 )
 CHECKPOINTS.update(
     [
@@ -599,6 +634,8 @@ CHECKPOINTS.update(
             source_repo="internlm/Intern-Decision-2B",
             source_revision="8797836c65fc91a2435b1fb6850b5f0aabd75cc3",
             total_weight_bytes=4426488512,
+            storage_format_counts={"F32": 2_592, "BF16": 2_213_239_072},
+            scheme=QuantizationScheme("BF16 + FP32", (), "none"),
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -630,7 +667,7 @@ DECISION_MODELS["intern-decision-4b"] = Model(
     quality_confidence=0.0,
     capabilities_override=frozenset(),
     attention_label="8 full attention + 24 linear/conv · single forward",
-    native_precision_label="Native BF16",
+    native_precision_label="Native BF16/FP32",
     architecture_note="DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens. Capacity is a closed-form text-only estimate, not a measured benchmark. Quality uncalibrated; no generation economics.",
     linear_attention_layers=24,
     linear_attention_heads=32,
@@ -644,6 +681,8 @@ DECISION_PROFILES["intern-decision-4b"] = DecisionProfile(
     "https://huggingface.co/internlm/Intern-Decision-4B/blob/1e65a988dacbcf00b84aee7366f9e47563407000/README.md",
     "DecisionEngine default max_length 8,192 includes image positions. Scored fields are not generated tokens.",
     causal_attention=True,
+    vocab_size=248_320,
+    text_params=4_205_751_296,
 )
 CHECKPOINTS.update(
     [
@@ -654,6 +693,8 @@ CHECKPOINTS.update(
             source_repo="internlm/Intern-Decision-4B",
             source_revision="1e65a988dacbcf00b84aee7366f9e47563407000",
             total_weight_bytes=9078538752,
+            storage_format_counts={"F32": 3_840, "BF16": 4_539_261_696},
+            scheme=QuantizationScheme("BF16 + FP32", (), "none"),
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire native checkpoint; modality components and heads included.",),
@@ -701,6 +742,8 @@ DECISION_PROFILES["pplx-decider-flash-v1.2"] = DecisionProfile(
     "Qwen3.5-4B backbone with joint per-question marker readout; noncausal full attention and native causal linear layers. Released max_length defaults to 262,144 positions, including images and question/option templates; training covered about 32k. Longer inputs require task validation. Recursive multi-question splitting, image encoder latency, compilation, CUDA graphs and optional FP8 fast-path gains are not simulated. Text-only closed-form capacity estimate, not a benchmark; quality uncalibrated and no generation economics.",
     causal_attention=False,
     task_primitives=("choice", "boolean", "score"),
+    vocab_size=248_320,
+    text_params=4_206_404_096,
 )
 CHECKPOINTS.update(
     [
@@ -711,6 +754,7 @@ CHECKPOINTS.update(
             source_repo="perplexity-ai/pplx-decider-flash-v1.2",
             source_revision="6d771ad7b5ecff5e93b8fc7b90d4c5ccc341954d",
             total_weight_bytes=9079836672,
+            storage_format_counts={"BF16": 4_539_918_336},
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("Entire BF16 backbone including vision; separate 255×2560 BF16 readout.",),
@@ -752,6 +796,9 @@ DECISION_PROFILES["pplx-decider-flash-v1.3"] = DecisionProfile(
     forward_per_question=True,
     max_options=255,
     task_primitives=("choice", "boolean", "score", "span_extraction"),
+    vocab_size=248_320,
+    text_params=4_206_404_096,
+    locate_params=131_508_901,
 )
 CHECKPOINTS.update(
     [
@@ -762,6 +809,8 @@ CHECKPOINTS.update(
             source_repo="perplexity-ai/pplx-decider-flash-v1.3",
             source_revision=_FLASH13_REV,
             total_weight_bytes=9605872276,
+            storage_format_counts={"BF16": 4_539_918_336, "F32": 131_508_901},
+            scheme=QuantizationScheme("BF16 + FP32", (), "none"),
             compute_precision_shares={"bf16": 1.0},
             quantized=(),
             retained=("BF16 backbone/readout; FP32 Locate adapter and span head.",),

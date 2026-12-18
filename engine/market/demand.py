@@ -12,6 +12,7 @@ from data import (
     OUTPUT_BUCKETS,
 )
 from domain.distributions import avg_dist
+from engine.inference.attention import context_supported
 from engine.inference.constants import LATENT_UNLOCK_STEEPNESS
 
 
@@ -33,6 +34,11 @@ def project_workload_profile(project, fallback: dict) -> dict:
             "in_len": size,
             "out_len": 0.0,
             "tokens_per_request": size,
+            **(
+                {"embedding_query": True}
+                if getattr(project, "kind_key", "") == "search_queries"
+                else {}
+            ),
             "task_primitive": project.task_primitive,
             "questions_per_request": project.questions_per_request,
             "options_per_question": 2
@@ -51,6 +57,42 @@ def project_workload_profile(project, fallback: dict) -> dict:
         "out_len": out_len,
         "tokens_per_request": max(1.0, in_len + out_len),
     }
+
+
+def request_shapes(project):
+    """Joint request buckets weighted by their fraction of daily useful tokens.
+
+    The editor supplies marginal request counts. Treat lengths as independent,
+    then weight each pair by its useful input + output before splitting demand.
+    """
+    if project.workload_kind != "llm":
+        yield project_workload_profile(project, {}), 1.0
+        return
+    a = DIST_PRESETS.get(project.in_pre, DIST_PRESETS["Chat"])["in"]
+    b = DIST_PRESETS.get(project.out_pre, DIST_PRESETS["Chat"])["out"]
+    pairs = [
+        (i.length, j.length, x * y)
+        for i, x in zip(INPUT_BUCKETS, a)
+        for j, y in zip(OUTPUT_BUCKETS, b)
+        if x * y
+    ]
+    mass = sum((i + j) * w for i, j, w in pairs)
+    for i, j, w in pairs:
+        yield dict(in_len=i, out_len=j, tokens_per_request=i + j), (i + j) * w / mass
+
+
+def generated_tokens(model, profile: dict) -> int:
+    """Round up a physical decode length without turning one-ulp noise into an extra token."""
+    length = profile["out_len"] / max(model.token_efficiency, 1e-6)
+    return max(0, math.ceil(math.nextafter(length, -math.inf)))
+
+
+def local_context_supported(model, profile: dict, draft_limit: int = 0) -> bool:
+    """Check provider/model limits against actual generated tokens, before retries."""
+    output = generated_tokens(model, profile)
+    return context_supported(model, profile["in_len"], output) and (
+        not draft_limit or profile["in_len"] + output <= draft_limit
+    )
 
 
 def workload_profile(state) -> dict:

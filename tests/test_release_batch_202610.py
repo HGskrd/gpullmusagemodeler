@@ -150,13 +150,17 @@ def test_accumulated_audio_streaming_charges_replay_without_duplicating_weights(
     stream = MODELS["qwen3-asr-0.6b-streaming"]
     a = speech_chunk_work(offline, "bf16")
     b = speech_chunk_work(stream, "bf16")
-    assert b.encoder_flops == 8 * a.encoder_flops
-    assert b.prefill_flops == 8 * a.prefill_flops
+    updates = [speech_chunk_work(stream, "bf16", elapsed_seconds=t) for t in range(2, 31, 2)]
+    assert updates[-1] == b
+    assert sum(u.encoder.positions for u in updates) == 8 * a.encoder.positions
+    assert b.encoder_flops == a.encoder_flops
+    assert b.prefill_flops > a.prefill_flops
     assert stream.gpu_weight_bytes("bf16") == offline.gpu_weight_bytes("bf16")
-    # The streaming runtime also regenerates its five-token rollback every
-    # two seconds, increasing transcript work and peak self-KV conservatively.
-    assert stream.realtime_profile.tokens_per_second == 8.5
-    assert b.decode_flops > a.decode_flops
+    # Regenerated positions require work but replace the rolled-back history.
+    assert updates[0].decode.positions == 12
+    assert all(u.decode.positions == 17 for u in updates[1:])
+    assert sum(u.decode_flops for u in updates) > a.decode_flops
+    assert b.context_positions == a.context_positions == 570
     assert b.scratch_bytes > a.scratch_bytes
 
 

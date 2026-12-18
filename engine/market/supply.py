@@ -52,6 +52,7 @@ def _build_model_supply(state, profile, prefix_hit_rate, peak_factor_eff) -> lis
             }
             daily_tokens_cap, peak_rps = native_deployment_capacity(state, am, gpu, native_profile)
         else:
+            spec = spec_runtime_for(state, am, am.model)
             cap = compute_data_capacity(
                 am.model,
                 (am.prefill_tp, am.prefill_pp, am.prefill_dp),
@@ -65,7 +66,7 @@ def _build_model_supply(state, profile, prefix_hit_rate, peak_factor_eff) -> lis
                 prefix_hit_rate,
                 state.prefill_efficiency,
                 state.decode_efficiency,
-                spec_runtime_for(state, am, am.model),
+                spec,
             )
             batch_sizes = batch_axis_sweep([cap], DATA_BATCH_SIZES)
             best = _best_deployment_result_for_model(

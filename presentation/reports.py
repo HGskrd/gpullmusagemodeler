@@ -35,6 +35,11 @@ def _projection_diagnostic(row: dict) -> str:
         if row["any_suboptimal"]:
             msg += " via a stretched model; extra tokens spent"
         return msg
+    if row.get("cloud_unavailable_lost", 0) > 0:
+        fraction = row["cloud_unavailable_lost"] / row["tokens_day"]
+        return (
+            f"{fraction:.1%} of daily demand has no compatible cloud route after local allocation."
+        )
     if row["cap_blocked_for_project"]:
         caps = ", ".join(row["requires"]) or "required capabilities"
         return f"No deployed model supplies {caps}; {round(row['leaked_pct'] + row['destroyed_pct'])}% cannot be served on-prem."
@@ -55,7 +60,7 @@ def _projection_diagnostic(row: dict) -> str:
     if row["leaked"] > 0:
         return f"On-prem $/M exceeds the ceiling; {fmt_money(row['value_leaked'])}/day leaks."
     if row["destroyed"] > 0:
-        return f"Cloud ({row['cloud_label']}: ${row['cloud_pm']:.2f}/M) exceeds WTP; {round(row['destroyed_pct'])}% is shelved."
+        return f"Cloud quotes exceed the budget for {row['destroyed_pct']:.1f}% of demand."
     return "No routed demand."
 
 
@@ -68,6 +73,10 @@ def _append_deployments(lines, state):
             gpu_name = pool.gpu.name if pool else "No GPU pool"
             prec = model.weight_precision_display(am.prec)
             info = get_model_info(state, am)
+            if model.local_capacity_proxy:
+                lines.append(
+                    f"  {model.name} is hosted. Local fit, speed and cost are hypothetical."
+                )
             if info["issue"]:
                 issue = info["issue"]
                 lines.append(f"  {model.name} · {issue.label}. {issue.detail}")
@@ -80,7 +89,7 @@ def _append_deployments(lines, state):
                     f"  Execution: {execution.path if execution else 'unassigned'} ({am.serving_runtime} {am.runtime_version or 'version unspecified'}); "
                     + (
                         "no KV cache or generated tokens."
-                        if model.is_decision_model
+                        if model.is_decision_model or model.is_embedding_model
                         else f"KV {info['kv_format']}; recurrent {info['recurrent_format']}."
                     )
                 )
@@ -101,7 +110,7 @@ def _append_deployments(lines, state):
                     f"1 question / 4 options; planner input cap {profile.max_sequence_length:,}"
                 )
                 lines.append(
-                    f"  Native checkpoint: {model.weight_gb(am.prec):.3f} GB. {model.architecture_note}"
+                    f"  Selected weights: {model.weight_gb(am.prec):.3f} GB. {model.architecture_note}"
                 )
                 if sample:
                     lines.append(
@@ -119,28 +128,43 @@ def _append_deployments(lines, state):
                     f"{f' / late {ep.late_interaction_dim}d' if ep.late_interaction_dim else ''}; "
                     f"{gpu_name} x{am.gpu_count}; E {strategy_label(am.prefill_tp, am.prefill_pp, am.prefill_dp)}"
                 )
+                if info["embedding"] and (sample := info["embedding"]["sample"]):
+                    lines.append(
+                        f"  Mean input {sample.seq_len:,} tokens. Estimated {sample.rps:.5g} inputs/s, "
+                        f"{sample.service_time * 1000:.3g} ms batch latency and "
+                        f"{sample.batch_interval * 1000:.3g} ms between completed batches."
+                    )
                 if model.architecture_note:
                     lines.append(f"  Architecture assumptions: {model.architecture_note}")
                 continue
-            if (
-                model.is_asr_model
-                and model.realtime_profile
-                and model.realtime_profile.audio_chunk_seconds
-            ):
+            if model.realtime_profile:
                 profile = model.realtime_profile
                 realtime = info["realtime"]
                 lines.append(
-                    f"- {model.name}: {prec}; {gpu_name} x{am.gpu_count}; "
-                    f"{profile.audio_chunk_seconds:g} s audio chunk; "
-                    f"{profile.tokens_per_second:g} {'transcript tokens/s' if profile.decoder_params else 'encoder frames/s'} assumed."
+                    f"- {model.name} · {prec} · {gpu_name} x{am.gpu_count} · "
+                    f"{profile.audio_chunk_seconds:g} s audio {'session' if profile.update_seconds else 'chunk'} · "
+                    f"{profile.tokens_per_second:g} {profile.output_unit} assumed."
                 )
-                lines.append(
-                    f"  Architecture assumptions: {model.architecture_note} {profile.note}"
-                )
+                if model.architecture_note and model.architecture_note != profile.note:
+                    lines.append(f"  {model.architecture_note}")
+                lines.append(f"  {profile.note}")
                 if realtime:
                     lines.append(
-                        f"  Estimated {realtime['max_users']} real-time-equivalent audio streams; no text-generation revenue."
+                        f"  Estimated {realtime['max_users']} real-time-equivalent audio streams. "
+                        "No text-generation revenue."
                     )
+                    sample = realtime["sample"]
+                    if sample:
+                        lines.append(
+                            f"  At {sample.users} streams, estimated microbatch traversal "
+                            f"{sample.chunk_latency_ms:.3f} ms per update and filled pipeline "
+                            f"interval {sample.pipeline_interval_ms:.3f} ms. "
+                            f"{sample.max_slots} memory slots across replicas."
+                        )
+                        if sample.reference_streams:
+                            lines.append(
+                                f"  Applied NVIDIA reference ceiling of {sample.reference_streams} streams."
+                            )
                 continue
             moe = ""
             if model.is_moe:
@@ -151,6 +175,17 @@ def _append_deployments(lines, state):
                 f"{gpu_name} x{am.gpu_count}; P {strategy_label(am.prefill_tp, am.prefill_pp, am.prefill_dp)}, "
                 f"D {strategy_label(am.tp, am.pp, am.dp)}"
             )
+            if "images" in model.capabilities:
+                lines.append(
+                    "  Vision-enabled runtime required for images. Timing excludes image encoding."
+                )
+            if model.is_moe and not model.hybrid_moe:
+                routing = (
+                    f"independent top-{model.moe_active_experts} of {model.moe_routed_experts}"
+                    if model.moe_routed_experts
+                    else "disjoint read bound for heterogeneous layers"
+                )
+                lines.append(f"  Expert traffic assumes {routing} routing within each microbatch.")
             if model.architecture_note:
                 lines.append(f"  Architecture assumptions: {model.architecture_note}")
                 if model.hybrid_moe:
@@ -194,18 +229,25 @@ def _append_deployments(lines, state):
                     else f"no feasible candidate at {spec['probe_bs']} users"
                 )
                 residency = "allocated" if spec["active"] else "candidate only; not allocated"
-                draft_weights = (
-                    f"{spec['draft_gb']:.2f} GB read for one draft token, "
-                    f"{spec['draft_resident_gb']:.2f} GB optional MTP weights ({residency})"
-                    if getattr(spec["profile"], "weights_in_target", False)
-                    else f"{spec['draft_gb']:.2f} GB draft weights/copy ({residency})"
-                )
+                if spec["bundled"]:
+                    draft_weights = f"draft weights included in checkpoint, {spec['draft_gb']:.2f} GB read for one draft token"
+                elif model.hybrid_moe and spec["profile"].weights_in_target:
+                    draft_weights = (
+                        f"{spec['draft_gb']:.2f} GB read for one draft token, "
+                        f"{spec['draft_resident_gb']:.2f} GB optional MTP weights ({residency})"
+                    )
+                else:
+                    draft_weights = (
+                        f"{spec['draft_resident_gb']:.2f} GB draft weights/copy ({residency})"
+                    )
+                    if spec["draft_resident_gb"] != spec["draft_gb"]:
+                        draft_weights += f", {spec['draft_gb']:.2f} GB read for one draft token"
                 lines.append(
                     f"  - Spec decoding: {spec['profile'].label}, {auto_label}, "
                     f"alpha {spec['alpha']:.2f} ({spec['alpha_source']}), tau ~{spec['tau']:.2f} tok/cycle, "
                     f"{draft_weights}, {performance}; "
-                    f"lossless verification; "
-                    f"draft/verification/KV/scheduler costs are modeled and speedup erodes as batch turns compute-bound. "
+                    f"{spec['verify_positions']} verification positions. {spec['anchor_note']} "
+                    f"Draft, verification, KV and scheduling costs are estimates. "
                     f"Source: {spec['profile'].source}."
                 )
 

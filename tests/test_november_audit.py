@@ -276,29 +276,35 @@ def test_google_promotions_tiers_storage_and_implicit_cache_contract():
         )[1]
         assert batch == standard
     pro = CLOUD_MODELS["gemini-pro"]
-    assert cloud_quote(pro, hit=1)[1] == cloud_quote(pro, hit=1, cloud_service_tier="batch")[1]
+    assert (
+        cloud_quote(pro, in_len=4096, hit=1)[1]
+        == cloud_quote(pro, in_len=4096, hit=1, cloud_service_tier="batch")[1]
+    )
     lite = CLOUD_MODELS["gemini-flash-lite"]
-    assert cloud_quote(lite, hit=1, cloud_service_tier="batch")[1] == pytest.approx(
-        cloud_quote(lite, hit=1)[1] / 2
+    assert cloud_quote(lite, in_len=4096, hit=1, cloud_service_tier="batch")[1] == pytest.approx(
+        cloud_quote(lite, in_len=4096, hit=1)[1] / 2
     )
 
 
 @pytest.mark.parametrize("ttl,expected", [("5m", 10.0), ("1h", 16.0)])
 def test_cache_ttl_selects_published_write_rate(ttl, expected):
     info, _ = cloud_quote(
-        CLOUD_MODELS["claude-fable-5.2"], cache_write_tokens=100, cache_write_ttl=ttl
+        CLOUD_MODELS["claude-fable-5.2"], in_len=4096, cache_write_tokens=1024, cache_write_ttl=ttl
     )
     assert info["effective_cache_write_per_m"] == expected
     assert (
         cloud_quote(
-            CLOUD_MODELS["claude-fable-5.2"], cache_write_tokens=100, cache_write_ttl="12h"
+            CLOUD_MODELS["claude-fable-5.2"],
+            in_len=4096,
+            cache_write_tokens=1024,
+            cache_write_ttl="12h",
         )[0]
         is None
     )
     assert (
         cloud_quote(
             CLOUD_MODELS["gpt-6.1-sol"],
-            cache_write_tokens=100,
+            cache_write_tokens=1024,
             cache_write_ttl="12h",
             in_len=272_001,
         )[0]["effective_cache_write_per_m"]
@@ -617,7 +623,7 @@ def test_november_22_cloud_additions_and_tier_rules():
     assert cloud_quote(astra)[0]["effective_in_per_m"] == 8.0
     assert cloud_quote(astra, in_len=272_001)[0]["effective_in_per_m"] == 16.0
     assert (
-        cloud_quote(astra, cache_write_tokens=100, cache_write_ttl="12h")[0][
+        cloud_quote(astra, in_len=4096, cache_write_tokens=1024, cache_write_ttl="12h")[0][
             "effective_cache_write_per_m"
         ]
         == 20.0
@@ -630,12 +636,12 @@ def test_november_22_cloud_additions_and_tier_rules():
     assert cloud_quote(sol, cloud_service_tier="ultrafast", pricing_as_of="2027-02-28")[
         1
     ] == pytest.approx(std_sol * 3.0)
-    assert cloud_quote(sol, cloud_service_tier="ultrafast", pricing_as_of="2027-03-01")[
+    assert cloud_quote(sol, cloud_service_tier="ultrafast", pricing_as_of="2027-03-01T08:00:00Z")[
         1
     ] == pytest.approx(std_sol * 6.0)
     assert cloud_quote(
-        CLOUD_MODELS["gpt-6.1-sol"], cloud_service_tier="ultrafast", pricing_as_of="2026-11-22"
-    )[1] == pytest.approx(cloud_quote(CLOUD_MODELS["gpt-6.1-sol"])[1] * 3.0)
+        CLOUD_MODELS["gpt-6.1-sol"], cloud_service_tier="ultrafast", pricing_as_of="2026-12-18"
+    )[1] == pytest.approx(cloud_quote(CLOUD_MODELS["gpt-6.1-sol"])[1] * 6.0)
 
     neon = CLOUD_MODELS["gemini-4-neon"]
     hydrogen = CLOUD_MODELS["gemini-4-hydrogen"]
@@ -649,13 +655,13 @@ def test_november_22_cloud_additions_and_tier_rules():
     qwen4 = CLOUD_MODELS["qwen4-max"]
     assert cloud_quote(qwen4)[0]["effective_in_per_m"] == 1.5
     assert (
-        cloud_quote(qwen4, cache_write_tokens=100, cache_write_ttl="5m")[0][
+        cloud_quote(qwen4, in_len=4096, cache_write_tokens=1024, cache_write_ttl="5m")[0][
             "effective_cache_write_per_m"
         ]
         == 1.875
     )
     assert (
-        cloud_quote(qwen4, cache_write_tokens=100, cache_write_ttl="1h")[0][
+        cloud_quote(qwen4, in_len=4096, cache_write_tokens=1024, cache_write_ttl="1h")[0][
             "effective_cache_write_per_m"
         ]
         == 3.0
@@ -710,7 +716,7 @@ def test_november_22_local_models_looped_kv_artifacts_and_drafts():
     qwen_art_repos = {p.source_repo for p in artifact_profiles("qwen38-27b")}
     assert {"nvidia/Qwen3.8-27B-NVFP4", "nvidia/Qwen3.8-27B-NVFP4-QAD"} <= qwen_art_repos
     draft_methods = [p.method for p in MODELS["qwen38-27b"].speculative_profiles]
-    assert draft_methods.count("draft_model") == 3
+    assert draft_methods == ["dspine", "qwen35-4b", "qwen35-08b", "llama32-1b"]
 
 
 def test_cache_write_is_a_separate_input_bucket_and_model_studio_batch_excludes_caching():
@@ -736,7 +742,10 @@ def test_cache_write_is_a_separate_input_bucket_and_model_studio_batch_excludes_
     batch, batch_cost = cloud_quote(qwen, hit=1, cloud_service_tier="batch")
     assert batch["billed_cached_input_tokens"] == 0
     assert batch_cost == cloud_quote(qwen, hit=0, cloud_service_tier="batch")[1]
-    assert cloud_quote(qwen, cache_write_tokens=100, cloud_service_tier="batch")[0] is None
+    assert (
+        cloud_quote(qwen, in_len=4096, cache_write_tokens=1024, cloud_service_tier="batch")[0]
+        is None
+    )
 
 
 def test_current_quotes_roll_over_and_historical_prices_and_overrides_are_preserved():
@@ -750,9 +759,9 @@ def test_current_quotes_roll_over_and_historical_prices_and_overrides_are_preser
         assert cloud_quote(carbon)[0]["effective_in_per_m"] == 4
         assert current_cloud_pricing_revision() != before
         assert cloud_quote(carbon, pricing_as_of="2026-11-30")[0]["effective_in_per_m"] == 2
-        override = {**carbon, "price_source": "override", "in_per_m": 3}
+        override = {**carbon, "price_source": "override", "price_overrides": {"in_per_m": 3}}
         assert cloud_quote(override)[0]["effective_in_per_m"] == 3
-        clock.now.return_value = datetime(2027, 3, 1, tzinfo=timezone.utc)
+        clock.now.return_value = datetime(2027, 3, 1, 8, tzinfo=timezone.utc)
         assert cloud_quote(sol, cloud_service_tier="ultrafast")[1] == pytest.approx(
             6 * cloud_quote(sol)[1]
         )
@@ -794,11 +803,13 @@ def test_hy4_flash_kv_residency_and_decode_gathers_are_distinct():
     model = configured("hy4-flash")
     seq = 4097
     main_row = 2 * (512 + 64)
-    index = 12 * 1025 * 128 * 2
+    # Each completed pool holds one FP8 key and scale. The 512th selected
+    # group is the current causal tail, which contains just one token here.
+    index = 12 * 1024 * 132
     local = 30 * 512 * main_row
     assert kv_cache_bytes_for_sequence(model, seq, "bf16") == 12 * seq * main_row + local + index
     assert attention_kv_read_bytes_for_sequence(model, seq, "bf16") == (
-        12 * 2048 * main_row + local + index
+        12 * (511 * 4 + 1) * main_row + local + index
     )
 
 
@@ -861,7 +872,7 @@ def test_december_06_cloud_pricing_and_lifecycle_updates():
     assert glm54["max_output_tokens"] == 128_000
 
     ergo = CLOUD_MODELS["amazon-ergo"]
-    assert ergo["api_model"] == "amazon.ergo-1.0"
+    assert ergo["api_model"] == "global.amazon.ergo-1.0"
     assert (ergo["in_per_m"], ergo["cached_in_per_m"], ergo["out_per_m"]) == (1.00, 0.03, 3.00)
     assert ergo["max_context_tokens"] == 1_048_576
     assert ergo["max_output_tokens"] == 131_072
@@ -872,9 +883,9 @@ def test_december_06_cloud_pricing_and_lifecycle_updates():
     assert (
         qwen4_cloud["in_per_m"],
         qwen4_cloud["cached_in_per_m"],
-        qwen4_cloud["cache_write_per_m"],
         qwen4_cloud["out_per_m"],
-    ) == (0.06, 0.006, 0.075, 0.36)
+    ) == (0.06, 0.06, 0.36)
+    assert "cache_write_per_m" not in qwen4_cloud
     assert qwen4_cloud["cache_disabled_service_tiers"] == ("batch",)
 
 

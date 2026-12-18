@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Optional
 
 from data import (
@@ -22,7 +23,7 @@ class SpecRuntime:
     alpha: float  # per-token acceptance probability
     tau: float  # expected tokens emitted per cycle (accepted prefix + bonus token)
     passes: int  # draft forward passes per cycle
-    draft_weight_bytes: float  # drafter weight footprint read per draft pass
+    draft_weight_bytes: float  # single-position weight reads, including shared projections
     draft_active_params: float  # per-token active drafter parameters (MoE-aware)
     auto_selected: bool = False
     probe_speedup: float = 1.0
@@ -31,6 +32,9 @@ class SpecRuntime:
 
     # Optional checkpoint modules have separate residency and per-pass reads.
     resident_draft_bytes: float | None = None
+    inactive_expert_bytes: float = 0.0
+    lookup_bytes: float = 0.0
+    anchor_note: str = ""
 
     @property
     def additional_weight_bytes(self) -> float:
@@ -40,6 +44,31 @@ class SpecRuntime:
             if self.resident_draft_bytes is None
             else self.resident_draft_bytes
         )
+
+    def supports_context(self, tokens: float) -> bool:
+        limit = self.profile.draft_max_context
+        return not limit or tokens <= limit
+
+    def weight_reads(self, m: Model, positions: int, *, prefill: bool = False) -> float:
+        """One pass over a batch of positions, before TP sharding."""
+        if positions <= 0:
+            return 0.0
+        groups = self.profile.draft_tensors
+        if prefill and groups:
+            return groups.prefill_bytes
+        reads = self.draft_weight_bytes + self.lookup_bytes * (positions - 1)
+        if self.inactive_expert_bytes and positions > 1:
+            # The first token's active set is already included. Each remaining
+            # position independently samples top-k experts without replacement.
+            # Missing target topology: use the observed active fraction as
+            # a conservative all-routed upper bound on distinct expert reads.
+            share = (
+                m.moe_active_experts / m.moe_routed_experts
+                if 0 < m.moe_active_experts < m.moe_routed_experts
+                else self.draft_active_params / self.profile.draft_params
+            )
+            reads += self.inactive_expert_bytes * (1 - (1 - share) ** (positions - 1))
+        return reads
 
 
 @dataclass(frozen=True)
@@ -84,6 +113,7 @@ def spec_prefix_survival(
     return tuple(alpha**j for j in range(1, k + 1))
 
 
+@lru_cache(maxsize=1024)
 def spec_finite_output_tau(
     alpha: float, k: int, output_tokens: int, survival: tuple[float, ...] = ()
 ) -> float:
@@ -120,9 +150,22 @@ def resolve_spec_runtime(
 ) -> Optional[SpecRuntime]:
     if not method or method == "off":
         return None
-    profile = next((p for p in m.available_spec_profiles if p.method == method), None)
+    profile = m.spec_profile(method)
     if profile is None:
         return None
+    # Checked 2026-12-18. vLLM schedules the sampled token alongside the proposed candidates.
+    # https://github.com/vllm-project/vllm/blob/5d3e67d5f2f52808c5f42c7b0c4b22bd0c1ad5be/vllm/v1/worker/gpu/model_runner.py#L1616-L1622
+    if profile.verify_anchor_positions:
+        anchor_note = "The profile already includes the sampled anchor."
+    elif m.serving_runtime in ("generic", "vllm"):
+        profile = replace(profile, verify_anchor_positions=1)
+        anchor_note = (
+            "Unspecified runtime assumes the vLLM sampled anchor as a conservative estimate."
+            if m.serving_runtime == "generic"
+            else "vLLM schedules the sampled anchor alongside the proposed tokens."
+        )
+    else:
+        anchor_note = "No additional anchor assumed. Check the selected runtime's verifier."
     requested_k = min(max(int(spec_k if spec_k > 0 else profile.default_k), 1), 32)
     supported_ks = tuple(
         sorted({int(k) for k in getattr(profile, "supported_ks", ()) if 1 <= int(k) <= 32})
@@ -149,7 +192,7 @@ def resolve_spec_runtime(
     exact_weight_bytes = exact_by_precision.get(normalize_precision(prec), 0.0)
     legacy_exact_weight_bytes = getattr(profile, "exact_weight_bytes", 0.0)
     active_params = getattr(profile, "active_params", 0.0) or profile.draft_params
-    resident = None
+    inactive = lookup = 0.0
     if m.hybrid_moe and profile.weights_in_target:
         # The checkpoint contains the optional MTP module. Its unique tensors
         # are loaded only for MTP. Embeddings and the output head are shared.
@@ -159,10 +202,43 @@ def resolve_spec_runtime(
             1, bpp, m.moe_active_experts / m.moe_routed_experts
         ) + (m.hybrid_moe.vocab_size + 1) * m.hidden_size * (bpp or 2)
         profile = replace(profile, draft_kv_bytes=m.kv_cache_bytes_per_elem(prec))
-    else:
-        draft_weight_bytes = (
-            exact_weight_bytes or legacy_exact_weight_bytes or profile.draft_params * avg_bpp
+    elif groups := profile.draft_tensors:
+        # Attached DSpark checkpoints retain their own precision. The bundled
+        # 0731 module is already resident in both released four-bit artifacts.
+        # Target-only conversion estimates need the module added separately.
+        expanded = profile.weights_in_target and m.execution_backend == "expanded"
+        size = 2 * profile.draft_params if expanded else profile.exact_weight_bytes
+        bundled = profile.weights_in_target and m.quantization_profile(prec) and not expanded
+        resident = 0.0 if bundled else size
+        inactive_share = (
+            1 - m.moe_active_experts / m.moe_routed_experts if groups.routed_params else 0
         )
+        inactive = (2 * groups.routed_params if expanded else groups.routed_bytes) * inactive_share
+        lookup = 2 * groups.lookup_width
+        # The target logits projection is reread without allocating a second copy.
+        active_params = (
+            profile.draft_params
+            - groups.routed_params * inactive_share
+            - groups.lookup_params
+            + groups.shared_head_params
+        )
+        draft_weight_bytes = (
+            size - inactive - 2 * groups.lookup_params + 2 * groups.shared_head_params + lookup
+        )
+        if expanded:
+            profile = replace(
+                profile, draft_tensors=replace(groups, prefill_bytes=2 * groups.prefill_params)
+            )
+    else:
+        resident = exact_weight_bytes or legacy_exact_weight_bytes or profile.draft_params * avg_bpp
+        if m.execution_backend == "expanded":
+            resident = max(resident, 2 * profile.draft_params)
+        # Without a tensor inventory use the active/total fraction only for
+        # traffic. All experts still occupy memory. Scale the inactive subset
+        # with distinct experts across a batch, using the target routing prior.
+        if 0 < active_params < profile.draft_params and m.is_moe:
+            inactive = resident * (1 - active_params / profile.draft_params)
+        draft_weight_bytes = resident - inactive
     return SpecRuntime(
         profile=profile,
         k=k,
@@ -174,4 +250,7 @@ def resolve_spec_runtime(
         draft_weight_bytes=draft_weight_bytes,
         draft_active_params=active_params,
         resident_draft_bytes=resident,
+        inactive_expert_bytes=inactive,
+        lookup_bytes=lookup,
+        anchor_note=anchor_note,
     )

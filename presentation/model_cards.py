@@ -19,11 +19,12 @@ from engine.inference.decode import compute_decode, compute_decode_capacity
 from engine.inference.embedding import (
     compute_embedding_distribution,
     embedding_doc_stats,
+    embedding_length_options,
     embedding_sequence_length,
 )
 from engine.inference.memory import hybrid_stage_weights
 from engine.inference.parallelism import strategy_label
-from engine.inference.runtime import spec_optimization_for, spec_runtime_for
+from engine.inference.runtime import required_spec_runtime, spec_optimization_for, spec_runtime_for
 from engine.inference.speculation import resolve_spec_runtime
 from engine.inference.speech import (
     compute_realtime_capacity,
@@ -85,8 +86,11 @@ def _speculation_details(state, am, model, gpu, spec_runtime, decode_max_slots):
                 "unmeasured",
                 "not a measured",
                 "no acceptance benchmark",
+                "no per-size acceptance",
                 "assumption",
                 "family proxy",
+                "family prior",
+                "planning prior",
             )
         )
         if state.spec_acceptance > 0:
@@ -118,6 +122,15 @@ def _speculation_details(state, am, model, gpu, spec_runtime, decode_max_slots):
             "tau": spec_runtime.tau,
             "draft_gb": spec_runtime.draft_weight_bytes / 1e9,
             "draft_resident_gb": spec_runtime.additional_weight_bytes / 1e9,
+            "bundled": spec_runtime.profile.weights_in_target
+            and spec_runtime.additional_weight_bytes == 0,
+            "routed": spec_runtime.inactive_expert_bytes > 0,
+            "anchor_note": spec_runtime.anchor_note,
+            "prefill_note": (
+                "Prompt work covers target feature and KV projections."
+                if spec_runtime.profile.draft_tensors
+                else "Prompt work assumes a full draft forward on uncached positions."
+            ),
             "proposed_tokens": spec_runtime.proposed_tokens,
             "draft_passes": spec_runtime.passes,
             "anchor_positions": getattr(spec_runtime.profile, "verify_anchor_positions", 0),
@@ -176,9 +189,7 @@ def _modality_details(
             "profile": realtime_profile,
             "max_users": max_realtime_users,
             "sample": sample,
-            "chunk_work": speech_chunk_work(model, am.prec)
-            if realtime_profile.audio_chunk_seconds
-            else None,
+            "chunk_work": speech_chunk_work(model, am.prec, tp=am.tp, pp=am.pp),
         }
 
     decision: dict | None = None
@@ -204,7 +215,11 @@ def _modality_details(
     if embedding_profile is not None and gpu and am.gpu_count > 0 and prefill_mem is not None:
         if embedding_stats is None:
             embedding_stats = embedding_doc_stats(
-                model, state.embedding_doc_dist, EMBEDDING_DOC_BUCKETS, am.prec
+                model,
+                state.embedding_doc_dist,
+                EMBEDDING_DOC_BUCKETS,
+                am.prec,
+                **embedding_length_options(state),
             )
         best_embedding = None
         for bs in probe_batch_sizes(max(am.prefill_dp, 1)):
@@ -221,6 +236,7 @@ def _modality_details(
                 state.profiled_non_kv_gb,
                 am.prec,
                 state.prefill_efficiency,
+                **embedding_length_options(state),
             )
             if embedding_sample is None:
                 continue
@@ -235,7 +251,9 @@ def _modality_details(
             weights.append(share)
             if share <= 0:
                 continue
-            clipped = embedding_sequence_length(model, bucket.length)
+            clipped = embedding_sequence_length(
+                model, bucket.length, **embedding_length_options(state)
+            )
             doc_distribution.append(
                 {
                     "label": bucket.label,
@@ -297,7 +315,13 @@ def _build_model_info(
             replica_weight_gb = sum(stages) * am.tp / 1e9
     if gpu and am.gpu_count > 0:
         strats = valid_strategies(
-            model, am.gpu_count, gpu, state.mu, state.profiled_non_kv_gb, am.prec, active_spec
+            model,
+            am.gpu_count,
+            gpu,
+            state.mu,
+            state.profiled_non_kv_gb,
+            am.prec,
+            required_spec_runtime(state, am, model, am.prec),
         )
         recommended_strategy = preferred_strategy(state, am, gpu, "decode")
         recommended_label = strategy_label(*recommended_strategy)
@@ -312,7 +336,11 @@ def _build_model_info(
         avg_seq = float(realtime_profile.state_tokens)
     if embedding_profile is not None:
         embedding_stats = embedding_doc_stats(
-            model, state.embedding_doc_dist, EMBEDDING_DOC_BUCKETS, am.prec
+            model,
+            state.embedding_doc_dist,
+            EMBEDDING_DOC_BUCKETS,
+            am.prec,
+            **embedding_length_options(state),
         )
         avg_seq = float(embedding_stats.mean_seq_len)
 
@@ -534,8 +562,8 @@ def tech_scorecard(state: PlannerState, econ: dict) -> list[dict]:
             if model.is_asr_model and info["realtime"]:
                 streams = info["realtime"]["max_users"]
                 capacity = streams * 86400.0
-                chunk = model.realtime_profile.audio_chunk_seconds or 30.0
-                peak_rps = streams / chunk
+                profile = model.realtime_profile
+                peak_rps = streams / (profile.update_seconds or profile.audio_chunk_seconds)
                 slots = streams
                 capacity_unit = "audio seconds"
                 native_label = "ASR"

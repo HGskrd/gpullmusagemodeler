@@ -164,9 +164,9 @@ def change_spec_method(state: PlannerState, uid: int, method: str, k: int) -> bo
     """Return whether serving constraints required falling back to target-only decoding."""
     am = state.find_model(uid)
     if am is not None and method != "off" and k > 0:
-        profile = next((p for p in am.model.available_spec_profiles if p.method == method), None)
+        profile = am.model.spec_profile(method)
         if profile and profile.supported_ks and k not in profile.supported_ks:
-            if method == am.spec_method:
+            if profile.method == am.spec_method:
                 raise ValueError(
                     f"k={k} is unsupported for {profile.label}; choose one of {tuple(profile.supported_ks)} or Auto"
                 )

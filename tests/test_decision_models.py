@@ -235,12 +235,15 @@ def test_single_forward_roofline_matches_independent_causal_attention_work():
     eff = EfficiencyParams(comp_eff=1, bw_eff=1, overhead=0, paged_oh=0)
     result = compute_decision(model, (1, 1, 1), batch, seq, gpu, 0.9, 2, "bf16", eff)
     # d1 has eight full GQA layers, width 32*64, and causal S(S+1)/2 pairs.
-    ffn_flops = 2 * 3123483888 * batch * seq
+    # The language torso excludes vision. Only the gathered token rows are read.
+    text_blocks = 2_697_198_592 - 128_000 * 2048
+    ffn_flops = 2 * text_blocks * batch * seq
     attention_flops = 4 * batch * 8 * (32 * 64) * (seq * (seq + 1) / 2)
     compute_seconds = (ffn_flops + attention_flops) / model_gpu_flops(gpu, model, "bf16")
-    memory_seconds = 6246967776 / gpu.effective_bw
+    memory_seconds = 2 * text_blocks / gpu.effective_bw
+    lookup_seconds = 2 * batch * seq * 2048 / gpu.effective_bw
     probability_output_seconds = 4 * 4 * batch / gpu.effective_bw
-    expected = max(compute_seconds, memory_seconds) + probability_output_seconds
+    expected = max(compute_seconds, memory_seconds) + lookup_seconds + probability_output_seconds
     assert result.service_time == pytest.approx(expected)
     assert result.rps == pytest.approx(batch / expected)
 

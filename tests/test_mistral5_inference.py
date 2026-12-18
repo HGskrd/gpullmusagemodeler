@@ -103,7 +103,9 @@ def test_prompt_charges_one_head_and_seeds_the_optional_drafter(model):
     assert full.service_time - baseline.service_time == pytest.approx(
         draft_seconds(model, g, PREC, 2, eff, spec, 1, seq, seq, prefill=True)
     )
-    assert 0 == hit.service_time < suffix.service_time < full.service_time
+    assert (
+        0 < hit.service_time == run(1, spec).service_time < suffix.service_time < full.service_time
+    )
     assert hit.max_batch == suffix.max_batch == full.max_batch < baseline.max_batch
     assert (
         suffix.service_time

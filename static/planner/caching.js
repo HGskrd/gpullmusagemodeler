@@ -77,7 +77,10 @@ function renderCachingChart(data, theme, datasets) {
       data: [{ coord: [p.x, y(p)] }],
     } : undefined;
   };
-  const batchText = (raw, ds) => ds?.max_batch ? `batch ${raw.batch} of ${ds.max_batch} that fit in memory` : `batch ${raw.batch}`;
+  const batchText = (raw, ds) => {
+    const cap = raw.max_batch ?? ds?.max_batch;
+    return cap ? `batch ${raw.batch} of ${cap} that fit in memory` : `batch ${raw.batch}`;
+  };
   const splitHtml = (raw, ds) =>
     `<div style="margin:0 0 2px 17px;color:${theme.tc};font-size:9px;">uncached in ${fmt(raw.uncached_tps)} · cached in ${fmt(raw.cached_tps)} · output ${fmt(raw.output_tps)} tok/s · ${batchText(raw, ds)}</div>`;
 

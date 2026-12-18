@@ -79,7 +79,9 @@ def test_override_sets_node_size_and_caps_network_at_peer_bandwidth():
 
 def test_machine_shape_change_retunes_layout_within_one_machine():
     s = _deepseek_on_16_rtx_pro()
-    set_gpu_machines(s, s.gpus[0].uid, 4, 0.0)
+    # Constrain the inter-machine link explicitly. With broader expert
+    # reads, cross-machine TP can win at the default 200 Gb/s.
+    set_gpu_machines(s, s.gpus[0].uid, 4, 25.0)
     retune_models(s, preserve_existing=False)
     am = s.models[0]
     assert am.tp * am.pp <= 4

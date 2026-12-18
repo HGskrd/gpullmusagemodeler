@@ -430,24 +430,6 @@ def _scenario_int(raw: dict, key: str, default: int, lo: int, hi: int) -> int:
     return min(max(value, lo), hi)
 
 
-def _scenario_spec_method(model_key: str, raw: Any) -> str:
-    method = str(raw or "off")
-    if method == "off":
-        return "off"
-    model = MODELS.get(model_key)
-    if model is None:
-        return "off"
-    if method == "ngram":
-        # ngram needs no draft weights: available on any plain text model.
-        if not model.is_asr_model and not model.is_embedding_model:
-            return "ngram"
-        return "off"
-    profiles = getattr(model, "speculative_profiles", ()) or ()
-    if method in {getattr(p, "method", "") for p in profiles}:
-        return method
-    return "off"
-
-
 def _scenario_dist(raw: Any, expected: int, fallback: list[int]) -> list[int]:
     if not isinstance(raw, list):
         return list(fallback)
@@ -549,7 +531,7 @@ def _restore_assignments(state: PlannerState, payload: dict, uid_map: dict[str, 
             _scenario_int(row, "prefill_tp", 1, 1, max(1, gpu_count)),
             _scenario_int(row, "prefill_pp", 1, 1, max(1, gpu_count)),
             _scenario_int(row, "prefill_dp", 1, 1, max(1, gpu_count)),
-            _scenario_spec_method(model_key, row.get("spec_method", "off")),
+            str(row.get("spec_method") or "off"),
             _scenario_int(row, "spec_k", 0, 0, 32),
             artifact_id=str(row.get("artifact_id", "")),
             execution_backend=str(row.get("execution_backend", "legacy")),

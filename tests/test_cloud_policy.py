@@ -99,24 +99,15 @@ class CloudPolicyTests(unittest.TestCase):
         self.assertIsNone(cloud)
         self.assertTrue(math.isinf(price_per_m))
 
-    def test_cloud_entry_without_capability_data_is_unverified_not_excluded(self):
-        cloud_policy.configure(
-            cloud_policy.validate_policy({"allowed_models": ["gemini-flash-lite"]})
-        )
-
-        cloud, price_per_m = _cloud_price_per_m_in_preset(
-            difficulty=0,
-            min_success=0.5,
-            quality_floor=0,
-            profile={"in_len": 1000, "out_len": 100, "tokens_per_request": 1100},
-            prefix_hit_rate=0,
-            preset_name="current",
-            required_capabilities=frozenset({"tools"}),
-        )
-
-        self.assertIsNotNone(cloud)
-        self.assertTrue(cloud["capabilities_unverified"])
-        self.assertFalse(math.isinf(price_per_m))
+    def test_cloud_entry_without_capability_data_cannot_supply_required_features(self):
+        missing = dict(CLOUD_MODELS["gemini-flash-lite"])
+        missing.pop("capabilities")
+        with patch.object(cloud_policy, "effective_corpo_models", return_value=[("test", missing)]):
+            cloud, price = _cloud_price_per_m_in_preset(
+                0, 0.5, 0, {"in_len": 1000, "out_len": 100}, 0, "test", frozenset({"tools"})
+            )
+        self.assertIsNone(cloud)
+        self.assertTrue(math.isinf(price))
 
     def test_cloud_routing_enforces_combined_context_and_output_limits(self):
         cloud = {

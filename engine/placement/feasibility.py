@@ -17,7 +17,7 @@ from domain.distributions import avg_dist
 from engine.inference.attention import context_supported
 from engine.inference.decision import compute_decision
 from engine.inference.decode import compute_decode
-from engine.inference.embedding import compute_embedding_distribution
+from engine.inference.embedding import compute_embedding_distribution, embedding_length_options
 from engine.inference.overheads import effective_prefill_length
 from engine.inference.prefill import compute_prefill
 from engine.inference.results import PrefillResult
@@ -108,6 +108,7 @@ def _sample_performance(
             state.profiled_non_kv_gb,
             prec,
             state.prefill_efficiency,
+            **embedding_length_options(state),
         )
         return (embedding.tps, embedding.rps) if embedding else None
     if model.is_asr_model:
@@ -171,7 +172,7 @@ def workload_issue(
             (b.length for b, w in zip(EMBEDDING_DOC_BUCKETS, state.embedding_doc_dist) if w > 0),
             default=0,
         )
-        limit = model.embedding_profile.max_sequence_length
+        limit = model.embedding_profile.input_limit(**embedding_length_options(state))
         if not model.embedding_profile.contextual_chunk_tokens:
             length = min(length, limit)
     elif model.realtime_profile:
@@ -180,9 +181,27 @@ def workload_issue(
             "The selected layout cannot sustain one audio stream. Check the work buffer and stream rate.",
         )
     else:
-        length = avg_dist(state.in_dist, INPUT_BUCKETS) + avg_dist(state.out_dist, OUTPUT_BUCKETS)
+        prompt = avg_dist(state.in_dist, INPUT_BUCKETS)
+        output = avg_dist(state.out_dist, OUTPUT_BUCKETS)
+        for label, count, cap in (
+            ("input", prompt, model.max_input_tokens),
+            ("output", output, model.max_output_tokens),
+        ):
+            if cap and count > cap:
+                return FitIssue(
+                    "context limit",
+                    f"The workload needs {count:,} {label} tokens. This model allows {cap:,}.",
+                    context_limited=True,
+                )
+        length = prompt + output
         limit = model.max_context_tokens
-        if context_supported(model, length):
+        if spec and not spec.supports_context(length):
+            return FitIssue(
+                "draft context limit",
+                f"The current workload needs {length:,} tokens. The selected draft allows {spec.profile.draft_max_context:,}. Shorten the request or disable drafting.",
+                context_limited=True,
+            )
+        if context_supported(model, prompt, output):
             return FitIssue(
                 "no KV slots",
                 "Weights fit, but the KV cache cannot hold one average request. Shorten the workload or free more memory.",

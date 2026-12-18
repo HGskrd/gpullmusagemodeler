@@ -151,7 +151,7 @@ def _estimate(
         non_kv,
         precision,
         eff,
-        kv_residency_seq_len=grid.input_tokens + grid.output_tokens,
+        reserve_output_tokens=grid.output_tokens,
     )
     if peak_fit is None:
         return None
@@ -255,7 +255,9 @@ def screen_pair(
                                 "estimated_gpu_weights_bytes_per_rank": memory.weights,
                                 "estimated_kv_or_work_buffer_budget_bytes_per_rank": memory.kv_budget,
                                 "planner_estimate": estimate,
-                                "catalog_host_table_bytes_per_copy": model.system_ram_weight_bytes,
+                                "catalog_host_table_bytes_per_copy": model.host_weight_bytes(
+                                    precision
+                                ),
                             }
                         )
                         break

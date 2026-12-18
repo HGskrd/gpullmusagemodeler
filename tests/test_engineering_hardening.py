@@ -305,14 +305,13 @@ class EngineeringHardeningTests(unittest.TestCase):
         self.assertEqual(fmt_num(999), "999")
 
     def test_prefix_panel_reflects_workload_distribution_basis(self):
-        # The model card probes prefill capacity at max(task_il, avg in-dist);
-        # the workload figures line must quote the same basis, not task_il alone.
+        # The figures and model card use the same generative prompt distribution.
         from calc import avg_dist, effective_prefill_length
         from data import INPUT_BUCKETS
         from planner_service import create_default_state
 
         state = create_default_state()
-        basis = max(state.task_il, avg_dist(state.in_dist, INPUT_BUCKETS))
+        basis = avg_dist(state.in_dist, INPUT_BUCKETS)
         effective = effective_prefill_length(basis, state.prefix_hit_rate)
         response = self.client.get("/", headers=self.headers)
         self.assertEqual(response.status_code, 200)

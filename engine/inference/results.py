@@ -47,7 +47,7 @@ class DataResult:
 class EmbeddingResult:
     rps: float
     tps: int
-    vectors_per_second: int
+    vectors_per_second: float
     output_mb_s: float
     service_time: float
     max_batch: int
@@ -57,6 +57,7 @@ class EmbeddingResult:
     p90_seq_len: int = 0
     p99_seq_len: int = 0
     output_bytes_per_input: float = 0.0
+    batch_interval: float = 0.0  # filled pipeline, distinct from isolated service time
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,9 @@ class RealtimeCapacityResult:
     step_ms: float
     max_slots: int
     required_tps: float
+    chunk_latency_ms: float
+    pipeline_interval_ms: float
+    reference_streams: int = 0
 
 
 @dataclass

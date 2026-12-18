@@ -38,18 +38,19 @@
   {% set wrong = p.projects|selectattr('leaked_pct', 'ge', 15)|sort(attribute='value_leaked', reverse=True)|list %}
   {% set lost_rows = p.projects|selectattr('destroyed_pct', 'ge', 50)|sort(attribute='value_destroyed', reverse=True)|list %}
   {% if state.cloud_enabled %}
+  {% set partial = p.projects|selectattr('destroyed_pct', 'ge', 15)|selectattr('cloud_unavailable_lost', 'defined')|selectattr('cloud_unavailable_lost', 'gt', 0)|list %}
   {% set no_model = lost_rows|selectattr('cloud_blocked')|list %}
-  {% set priced_out = lost_rows|rejectattr('cloud_blocked')|list %}
+  {% set priced_out = lost_rows|rejectattr('cloud_blocked')|reject('in', partial)|list %}
   {% set lost_capacity = [] %}{% set no_local = [] %}
   {% else %}
   {# No cloud: everything unserved is lost, so split by why the GPUs did not serve it. #}
-  {% set no_model = [] %}{% set priced_out = [] %}
+  {% set partial = [] %}{% set no_model = [] %}{% set priced_out = [] %}
   {% set lost_any = p.projects|selectattr('destroyed_pct', 'ge', 15)|sort(attribute='value_destroyed', reverse=True)|list %}
   {% set lost_capacity = lost_any|selectattr('has_compatible')|list %}
   {% set no_local = lost_any|rejectattr('has_compatible')|list %}
   {% endif %}
   {% set near_unlock = p.projects|selectattr('latent_close_to_unlock')|list %}
-  {% if capacity or wrong or no_model or priced_out or near_unlock or lost_capacity or no_local %}
+  {% if capacity or wrong or no_model or partial or priced_out or near_unlock or lost_capacity or no_local %}
   <h3>What needs attention</h3>
   <div class="ov-groups">
     {% if capacity %}
@@ -102,12 +103,20 @@
       {% endfor %}
     </div>
     {% endif %}
+    {% if partial %}
+    <div class="ov-group">
+      <div class="ov-group-head"><i class="sw o-lost"></i><strong>Partial cloud coverage</strong><span class="T">some request sizes have no eligible endpoint</span></div>
+      {% for row in partial %}
+      <div class="ov-row"><span>{{ row.name }}</span><span class="T">{{ (100 * row.cloud_unavailable_lost / row.tokens_day)|round|int }}% of demand has no route</span><span class="fig bad">{{ row.value_destroyed|fmt_money }}/day lost in total</span></div>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% if priced_out %}
     <div class="ov-group">
       <div class="ov-group-head"><i class="sw o-lost"></i><strong>Priced out</strong><span class="T">cloud price above willingness to pay</span></div>
       {% for row in priced_out %}
       {% if loop.index == 4 %}<details class="ov-more"><summary>+{{ priced_out|length - 3 }} more · {{ priced_out[3:]|sum(attribute='value_destroyed')|fmt_money }}/day</summary>{% endif %}
-      <div class="ov-row"><span>{{ row.name }}</span><span class="T">{{ row.cloud_label }} {{ row.cloud_pm|fmt_price_pm }}/M vs {{ row.wtp_per_m|fmt_price_pm }}/M ceiling</span><span class="fig bad">{{ row.value_destroyed|fmt_money }}/day</span></div>
+      <div class="ov-row"><span>{{ row.name }}</span><span class="T">{{ "%.1f"|format(row.destroyed_pct) }}% of demand above the {{ row.wtp_per_m|fmt_price_pm }}/M ceiling</span><span class="fig bad">{{ row.value_destroyed|fmt_money }}/day</span></div>
       {% if loop.last and loop.length > 3 %}</details>{% endif %}
       {% endfor %}
     </div>

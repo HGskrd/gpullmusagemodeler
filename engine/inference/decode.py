@@ -12,6 +12,7 @@ from data import (
     OUTPUT_BUCKETS,
     Model,
 )
+from data.use_case_modalities import model_workload_kind
 from domain.distributions import avg_dist
 from domain.efficiency import EfficiencyParams
 from engine.inference.attention import (
@@ -27,6 +28,7 @@ from engine.inference.constants import (
     SPEC_REJECTION_SYNC_OVERHEAD_S,
     SPEC_SCHEDULER_OVERHEAD_S,
 )
+from engine.inference.drafting import draft_pass_seconds
 from engine.inference.execution import operator_compute_seconds
 from engine.inference.geometry import (
     _pp_peak_fraction,
@@ -36,8 +38,6 @@ from engine.inference.geometry import (
 from engine.inference.hybrid import draft_seconds, target_seconds
 from engine.inference.memory import (
     compute_memory,
-    draft_cache_bytes,
-    draft_flops,
     gdp_state_bytes,
     sequence_capacity,
 )
@@ -103,7 +103,7 @@ def _decode_step_time(
             cache,
         )
     else:
-        aw = _active_weight_bytes(m, prec)
+        aw = _active_weight_bytes(m, prec, positions=mb * verify_positions)
         wt = (aw * pp_fraction / tp) / (g.effective_bw * eff.bw_eff)
         base_token_kv_read_bytes = mb * per_replica_token_kv_read_bytes(m, avg_seq, prec, pp, tp)
         recurrent_state_bytes = mb * per_replica_recurrent_state_bytes(m, prec, pp, tp)
@@ -120,8 +120,8 @@ def _decode_step_time(
         bt = wt + kv_time
 
         wf = 2 * m.active_params * mb * pp_fraction * max(m.parameter_passes, 1.0)
-        af = _decode_attention_work(m, mb, avg_seq, pp)
-        # Verification reuses weights, but performs k positions of target work.
+        af = _decode_attention_work(m, mb, avg_seq, pp, tp=tp)
+        # Verify all proposed positions and the runner-specific anchor.
         multiplier = verify_positions if spec is not None else 1
         ct = operator_compute_seconds(
             g, m, prec, wf * multiplier, af * multiplier + stage_extra_flops
@@ -160,23 +160,10 @@ def _decode_step_time(
             # active parameter ratios. A parallel drafter processes the
             # entire proposed block per pass, an AR drafter one position.
             draft_positions = (spec.proposed_tokens or spec.k) if spec.profile.parallel_draft else 1
-            draft_bt = (
-                spec.draft_weight_bytes * pp_fraction / tp
-                + mb
-                * draft_cache_bytes(
-                    spec,
-                    avg_seq,
-                    pp,
-                    tp,
-                    (base_token_kv_read_bytes + recurrent_state_bytes) / mb,
-                    read=True,
-                )
-                * draft_positions
-            ) / (g.effective_bw * eff.bw_eff)
-            draft_ct = (2 * spec.draft_active_params * mb * pp_fraction * draft_positions) / (
-                draft_flops(g, m, prec, spec) * tp * eff.comp_eff
+            stage += (
+                draft_pass_seconds(m, g, prec, tp, pp, eff, spec, mb, avg_seq, draft_positions)
+                * spec.passes
             )
-            stage += max(draft_bt, draft_ct) * stages * spec.passes
             draft_ratio = min(max(spec.draft_active_params / max(m.active_params, 1.0), 0.0), 1.0)
             # ``comm`` already carries k verification positions. Both an AR drafter
             # (k one-position passes) and a parallel drafter (one k-position pass)
@@ -209,7 +196,9 @@ def _compute_decode_core(
     extra_flops: float = 0.0,
     spec: Optional[SpecRuntime] = None,
 ) -> Optional[DecodeResult]:
-    if m.is_decision_model or not context_supported(m, avg_in, avg_out):
+    if spec and not spec.supports_context(avg_in + avg_out):
+        return None
+    if model_workload_kind(m) != "llm" or not context_supported(m, avg_in, avg_out):
         return None
     mem = compute_memory(m, tp, pp, g, mu, profiled_non_kv_gb, prec, eff, spec)
     if mem is None:
@@ -229,7 +218,9 @@ def _compute_decode_core(
                 tau=spec_finite_output_tau(
                     spec.alpha, effective_k, output_tokens, spec.prefix_survival
                 ),
-                proposed_tokens=getattr(spec.profile, "proposed_tokens", 0) or effective_k,
+                proposed_tokens=(spec.profile.proposed_tokens or effective_k)
+                if spec.profile.parallel_draft
+                else effective_k,
                 prefix_survival=spec.prefix_survival[:effective_k],
                 passes=1 if spec.profile.parallel_draft else effective_k,
             )
@@ -244,11 +235,9 @@ def _compute_decode_core(
     # in + out/2 and slot counts are average-occupancy figures.  A fully
     # synchronized cohort would peak at in + out per sequence.
     avg_seq = avg_in + avg_out / 2.0
-    # GDP rollback slots are allocated at the configured depth even if a
+    # Prompt caches and rollback slots remain allocated at configured depth if a
     # short output truncates the work performed in the last verification.
-    max_slots = sequence_capacity(
-        m, avg_seq, prec, pp, tp, spec if m.hybrid_moe else active_spec, mem, eff
-    )
+    max_slots = sequence_capacity(m, avg_seq, prec, pp, tp, spec, mem, eff)
     if eff.sched_budget > 0:
         max_slots = min(max_slots, eff.sched_budget)
     if pr > max_slots:
@@ -278,8 +267,9 @@ def _compute_decode_core(
     return DecodeResult(
         tps=round(total_tps),
         per_user_tps=1 / per_token,
-        lat=round(per_token * 1e5) / 100,
-        step_ms=round(per_token * 1e5) / 100,
+        # Downstream latency and capacity use these values. Round only for display.
+        lat=per_token * 1000,
+        step_ms=per_token * 1000,
         max_slots=max_slots * dp,
         spec_tau=tau if spec is not None else 0.0,
         spec_speedup=round(spec_speedup * 100) / 100,

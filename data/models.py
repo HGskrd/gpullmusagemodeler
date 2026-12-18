@@ -9,11 +9,12 @@ from .asr_support import (
     INKLING_ASR_PROFILE,
     INKLING_SMALL_ASR_PROFILE,
 )
-from .catalog import collect_models, index_checkpoints, validate_catalog
+from .catalog import collect_models, index_checkpoints, packaged_checkpoints, validate_catalog
 from .hardware import GPUS
 from .model_archive import ARCHIVED_MODELS
 from .model_class import MODEL_ARTIFACT_PROFILES, MODEL_QUANTIZATION_PROFILES, Model
 from .models_asr import ASR_MODELS
+from .models_asr import CHECKPOINTS as ASR_CHECKPOINTS
 from .models_decision import CHECKPOINTS as DECISION_CHECKPOINTS
 from .models_decision import DECISION_MODELS
 from .models_embedding import CHECKPOINTS as EMBEDDING_CHECKPOINTS
@@ -31,6 +32,8 @@ from .models_releases_202612 import DECEMBER_MODELS
 from .models_startlux import CHECKPOINTS as STARTLUX_CHECKPOINTS
 from .models_startlux import STARTLUX_MODELS
 from .models_text import TEXT_MODELS
+from .text_checkpoints import text_checkpoints
+from .text_geometry import with_text_geometry
 
 # November revises these existing architectures in place, retaining scenario keys.
 _NOVEMBER_REVISIONS = {"ge2", "ge4", "g12", "q08", "q2", "q4", "q9", "qwen38-27b"}
@@ -52,6 +55,8 @@ index_checkpoints(
     MODEL_QUANTIZATION_PROFILES,
     MODEL_ARTIFACT_PROFILES,
     (
+        packaged_checkpoints(_INITIAL_MODELS),
+        ASR_CHECKPOINTS,
         DECISION_CHECKPOINTS,
         EMBEDDING_CHECKPOINTS,
         LFM3_CHECKPOINTS,
@@ -252,7 +257,7 @@ MODEL_ORDER: tuple[str, ...] = (
     "jais-asr",
 )
 MODEL_ORDER += tuple(RELEASE_MODELS)
-MODELS: dict[str, Model] = {key: _INITIAL_MODELS[key] for key in MODEL_ORDER}
+MODELS: dict[str, Model] = {key: with_text_geometry(_INITIAL_MODELS[key]) for key in MODEL_ORDER}
 
 # Dedicated ASR variants intentionally follow the base model catalog. Keep this
 # tuple in step with the MODELS.update() block below; the checks at the end of
@@ -270,6 +275,11 @@ MODELS.update(
         "inkling-asr": replace(
             MODELS["inkling"],
             key="inkling-asr",
+            total_params=952_377_623_626,
+            moe_routed_experts=256,
+            moe_active_experts=6,
+            moe_shared_experts=2,
+            native_precision_label="BF16 + FP32 auxiliary tensors",
             name="Inkling 975B-A41B ASR",
             cat="Audio",
             capabilities_override=frozenset(),
@@ -279,6 +289,11 @@ MODELS.update(
         "inkling-small-asr": replace(
             MODELS["inkling-small-preview"],
             key="inkling-small-asr",
+            total_params=265_956_439_090,
+            moe_routed_experts=256,
+            moe_active_experts=6,
+            moe_shared_experts=2,
+            native_precision_label="BF16 + FP32 auxiliary tensors",
             name="Inkling-Small 276B-A12B ASR",
             cat="Audio",
             capabilities_override=frozenset(),
@@ -306,6 +321,8 @@ MODELS.update(
         "gemma-4-12b-unified-asr": replace(
             MODELS["g12"],
             key="gemma-4-12b-unified-asr",
+            total_params=11_959_730_224,
+            active_params=11_959_730_224,
             name="Gemma 4 12B Unified ASR",
             cat="Audio",
             capabilities_override=frozenset(),
@@ -320,6 +337,27 @@ for _alias, _parent in (("gemma-4-e2b-asr", "ge2"), ("gemma-4-e4b-asr", "ge4")):
         if _model_key == _parent:
             MODEL_QUANTIZATION_PROFILES[(_alias, _precision)] = _profile
             MODEL_ARTIFACT_PROFILES[(_alias, _profile.artifact_id)] = _profile
+
+_TEXT_CHECKPOINTS = text_checkpoints(MODELS)
+# Old scenarios stored unpinned "native:<precision>" IDs. Only these newly
+# pinned slots migrate, preserving any explicit conversion or revision.
+LEGACY_TEXT_NATIVE_PRECISIONS = {
+    key: _INITIAL_MODELS[key].native_precision_key for key, _ in _TEXT_CHECKPOINTS
+}
+index_checkpoints(MODEL_QUANTIZATION_PROFILES, MODEL_ARTIFACT_PROFILES, (_TEXT_CHECKPOINTS,), ())
+
+# Keep explicit historical assignments loadable without offering the
+# unavailable revision for new placements or substituting a different pin.
+_old_bolt = replace(
+    MODEL_QUANTIZATION_PROFILES["nemotron35-bolt-e4b", "bf16"],
+    label="Historical BF16 (unverified)",
+    source_revision="49843eed8db1f1c616c47af75cfd36e07aec0667",
+    captured_at="2026-10-27",
+    source_kind="historical",
+    storage_evidence="Historical estimate. The original revision is unavailable.",
+    notes="The historical pin could not be retrieved on 2026-12-18. Its recorded footprint matches the current release, but tensor equivalence is unverified.",
+)
+MODEL_ARTIFACT_PROFILES["nemotron35-bolt-e4b", _old_bolt.artifact_id] = _old_bolt
 
 # Picker retirement preserves catalog keys and geometry for saved scenarios.
 # Apply after variants are constructed so successors do not inherit hidden=True.

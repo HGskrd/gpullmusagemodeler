@@ -12,7 +12,7 @@ from .model_class import (
     _artifact_profile,
 )
 from .model_sources import OPEN_MODEL_ARCHITECTURE_SOURCES, ModelArchitectureSource
-from .models_releases_202610 import RELEASE_MODELS
+from .models_releases_202610 import LING_TEXT_READ_BYTES, RELEASE_MODELS
 from .specs import QuantizationProfile
 
 CHECKPOINTS: dict[tuple[str, str], QuantizationProfile] = {}
@@ -30,6 +30,8 @@ def _register(
     counts: dict[str, int],
     note: str,
     storage_evidence: str,
+    *,
+    active_bytes: float = 0,
 ) -> None:
     DECEMBER_MODELS[model.key] = model
     OPEN_MODEL_ARCHITECTURE_SOURCES[model.key] = ModelArchitectureSource(
@@ -52,6 +54,12 @@ def _register(
         captured_at=CAPTURED_AT,
         storage_evidence=storage_evidence,
     )
+    if active_bytes:
+        profile = replace(
+            profile,
+            active_weight_bytes_per_param_override=active_bytes / model.active_params,
+            active_traffic_evidence="FP8 routed matrices and scales, one BF16 input row, no vision reads. Single-position estimate.",
+        )
     CHECKPOINTS[pair] = profile
     ARTIFACTS[(model.key, profile.artifact_id)] = profile
 
@@ -327,7 +335,7 @@ _register(
         RELEASE_MODELS["ling31-flash-560b-a25b"],
         key="ling32-flash",
         name="Ling 3.2 Flash 560B-A25B",
-        total_params=560e9,
+        total_params=562_489_982_976 + 1_907_499_120,
         mla_tp_supported=True,
         capabilities_override=frozenset({"tools", "reasoning", "ctx_128k", "images"}),
         attention_label="63 KDA + 9 gated MLA · 262K base context",
@@ -341,6 +349,7 @@ _register(
     {"F8_E4M3": 562_489_982_976, "BF16": 1_907_499_120, "F32": 34_886_752},
     _LING_NOTE,
     "Pinned index and all 54 safetensors headers.",
+    active_bytes=LING_TEXT_READ_BYTES,
 )
 
 
@@ -468,7 +477,7 @@ for (
     _key = f"specter3-{_variant}"
     _repo = f"allenai/{_key}"
     _late = _variant == "late"
-    _limit = 8192 if _late else 32768
+    _limit = 4096 if _late else 32768
     _dim = 128 if _late else _hidden
     _benchmark_sets = 50 if _late else 54
     _note = (
@@ -482,12 +491,18 @@ for (
             "the separate projection and bundled vision tower. Text capacity uses the "
             "4,096-token query/document defaults and six attention plus six Gated "
             "DeltaNet layers. The index estimate retains every input token as an upper "
-            "bound before instruction and punctuation masking."
+            "bound before instruction and punctuation masking. Explicit extension allows documents of 8,192 tokens."
         )
     else:
         _note += (
             f" Last-token pooling models the full {_dim}-dimensional output. "
             "The card also reports reduced Matryoshka dimensions."
+        )
+    if _variant == "small":
+        _note += (
+            " Ai2 requires eager attention. The card reports 45 GB peak on an A100 at "
+            "32,768 tokens. Scratch uses a quadratic score and softmax estimate, "
+            "with mixed batches padded to the longest input."
         )
     _register(
         Model(
@@ -524,6 +539,12 @@ for (
                 document_length=4096 if _late else 0,
                 pooling="token vectors (MaxSim)" if _late else "last token",
                 causal_attention=not _late,
+                vocab_size={"small": 262_144, "base": 151_936, "large": 151_665, "late": 248_320}[
+                    _variant
+                ],
+                text_params=493_859_776 if _late else 0,
+                extended_sequence_length=8192 if _late else 0,
+                eager_attention=_variant == "small",
             ),
         ),
         _repo,

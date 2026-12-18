@@ -6,6 +6,7 @@ from .asr_support import (
     RWKV7_G1_BASE_CAPABILITIES,
     RWKV7_G1_TOOL_CAPABILITIES,
 )
+from .draft_profiles import DEEPSEEK_FLASH_DSPARK, NEMOTRON_LIGHTNING_DSPARK, liquid_dspark
 from .embedding_support import (
     _tiny_aya_model,
 )
@@ -28,23 +29,15 @@ from .text_support import (
     _rwkv7_g1_model,
 )
 
-DEEPSEEK_V4_FLASH_ARCH_CAPTURED_AT = "2026-08-19"
+DEEPSEEK_V4_FLASH_ARCH_CAPTURED_AT = "2026-12-18"
 DEEPSEEK_V4_FLASH_ARCH_SOURCES = (
-    "https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731/blob/main/inference/config.json",
+    "https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731/blob/7872f01b1d1fe23eabc4c98b48bffcef5a386062/inference/config.json",
     "https://docs.sglang.io/cookbook/autoregressive/DeepSeek/DeepSeek-V4",
     "https://github.com/vllm-project/vllm/blob/main/vllm/models/deepseek_v4/attention.py",
 )
-# The official 0731 inference config has 43 target layers followed by one
-# attachment slot. Target layers 0..42 contain four SWA-only layers, twenty C4
-# sparse/indexed layers, and nineteen C128 heavily-compressed layers.
-DEEPSEEK_V4_FLASH_TARGET_COMPRESSION_RATIOS = (
-    0,
-    0,
-    *((4, 128) * 19),
-    4,
-    0,
-    0,
-)
+# 0731 inference/config.json lists the 43 target layers first. The three
+# trailing zeros belong to DSpark, outside the target cache and index scans.
+DEEPSEEK_V4_FLASH_TARGET_COMPRESSION_RATIOS = (0, 0, *((4, 128) * 20), 4)
 DEEPSEEK_V4_PRO_TARGET_COMPRESSION_RATIOS = (
     128,
     128,
@@ -240,6 +233,8 @@ TEXT_MODELS: dict[str, Model] = {
                 "RedHatAI EAGLE-3 speculator; checkpoint size is 0.9B, alpha is a family prior.",
             ),
         ),
+        moe_routed_experts=128,
+        moe_active_experts=8,
     ),
     "g31": Model(
         "g31",
@@ -320,13 +315,13 @@ TEXT_MODELS: dict[str, Model] = {
         32,
         8,
         speculative_profiles=(
-            _dspark_profile(
+            liquid_dspark(
+                "LFM2.5-1.2B-Instruct",
+                "4876d04848e15a6fd48d7c1481110e7cf5d62621",
                 295_725_953,
+                65536,
                 0.8327414674,
-                "https://www.liquid.ai/blog/lfm2.5-dspark",
                 "Official nine-token DSpark checkpoint; mean accepted length 5.02 and 2.10× on the published H100 workload. Speed remains workload and topology dependent.",
-                exact_weight_bytes=591_451_906,
-                default_k=9,
             ),
         ),
     ),
@@ -389,6 +384,8 @@ TEXT_MODELS: dict[str, Model] = {
         2048,
         32,
         8,
+        moe_routed_experts=64,
+        moe_active_experts=4,
     ),
     "lfm2.5-2.6b": _lfm_text_model(
         "lfm2.5-2.6b",
@@ -402,13 +399,13 @@ TEXT_MODELS: dict[str, Model] = {
         32,
         8,
         speculative_profiles=(
-            _dspark_profile(
+            liquid_dspark(
+                "LFM2.5-2.6B",
+                "458cedab07d0f7b2b05700c77e1aa463d43d6f04",
                 327_707_521,
+                128000,
                 0.8221853849,
-                "https://www.liquid.ai/blog/lfm2.5-dspark",
                 "Official nine-token DSpark checkpoint; mean accepted length 4.83 and 2.67× on the published H100 workload. Speed remains workload and topology dependent.",
-                exact_weight_bytes=655_415_042,
-                default_k=9,
             ),
         ),
     ),
@@ -424,15 +421,17 @@ TEXT_MODELS: dict[str, Model] = {
         32,
         8,
         speculative_profiles=(
-            _dspark_profile(
+            liquid_dspark(
+                "LFM2.5-8B-A1B",
+                "5b285c827912834665b1915f171897e49ff0f388",
                 327_707_521,
+                128000,
                 0.9158621097,
-                "https://www.liquid.ai/blog/lfm2.5-dspark",
                 "Official nine-token DSpark checkpoint; mean accepted length 6.95 and 2.54× on the published H100 workload. Speed remains workload and topology dependent.",
-                exact_weight_bytes=655_415_042,
-                default_k=9,
             ),
         ),
+        moe_routed_experts=32,
+        moe_active_experts=4,
     ),
     "lfm2.5-vl-3b": Model(
         "lfm2.5-vl-3b",
@@ -542,6 +541,7 @@ TEXT_MODELS: dict[str, Model] = {
                 supported_ks=(1,),
             ),
         ),
+        extra_capabilities=frozenset({"images"}),
     ),
     "q2": Model(
         "q2",
@@ -577,6 +577,7 @@ TEXT_MODELS: dict[str, Model] = {
                 supported_ks=(1,),
             ),
         ),
+        extra_capabilities=frozenset({"images"}),
     ),
     "q4": Model(
         "q4",
@@ -612,6 +613,7 @@ TEXT_MODELS: dict[str, Model] = {
                 supported_ks=(1,),
             ),
         ),
+        extra_capabilities=frozenset({"images"}),
     ),
     "q9": Model(
         "q9",
@@ -647,6 +649,7 @@ TEXT_MODELS: dict[str, Model] = {
                 supported_ks=(1,),
             ),
         ),
+        extra_capabilities=frozenset({"images"}),
     ),
     "q27": Model(
         "q27",
@@ -731,6 +734,9 @@ TEXT_MODELS: dict[str, Model] = {
                 resident_params=0.55e9,
             ),
         ),
+        moe_routed_experts=256,
+        moe_active_experts=8,
+        extra_capabilities=frozenset({"images"}),
     ),
     "q122": Model(
         "q122",
@@ -854,6 +860,7 @@ TEXT_MODELS: dict[str, Model] = {
                 proposed_tokens=15,
                 verify_anchor_positions=1,
                 draft_compute_precision="bf16",
+                draft_query_heads=32,
                 draft_kv_heads=8,
                 draft_head_dim=128,
                 draft_kv_bytes=2.0,
@@ -1021,6 +1028,8 @@ TEXT_MODELS: dict[str, Model] = {
                 resident_params=1.9e9,
             ),
         ),
+        moe_routed_experts=128,
+        moe_active_experts=8,
     ),
     "glm45": Model(
         "glm45",
@@ -1047,6 +1056,8 @@ TEXT_MODELS: dict[str, Model] = {
                 resident_params=5.8e9,
             ),
         ),
+        moe_routed_experts=160,
+        moe_active_experts=8,
     ),
     "glm46": Model(
         "glm46",
@@ -1073,6 +1084,8 @@ TEXT_MODELS: dict[str, Model] = {
                 resident_params=5.8e9,
             ),
         ),
+        moe_routed_experts=160,
+        moe_active_experts=8,
     ),
     "glm47": Model(
         "glm47",
@@ -1099,6 +1112,8 @@ TEXT_MODELS: dict[str, Model] = {
                 resident_params=5.8e9,
             ),
         ),
+        moe_routed_experts=160,
+        moe_active_experts=8,
     ),
     "glm47f": Model(
         "glm47f",
@@ -1129,6 +1144,8 @@ TEXT_MODELS: dict[str, Model] = {
                 resident_params=0.65e9,
             ),
         ),
+        moe_routed_experts=64,
+        moe_active_experts=4,
     ),
     "glm5": Model(
         "glm5",
@@ -1501,6 +1518,8 @@ TEXT_MODELS: dict[str, Model] = {
         linear_attention_conv_kernel=4,
         attention_label="20 KDA + 7 MLA · 1M context",
         max_context_tokens=1_048_576,
+        moe_routed_experts=256,
+        moe_active_experts=8,
     ),
     "inkling": Model(
         "inkling",
@@ -1525,6 +1544,8 @@ TEXT_MODELS: dict[str, Model] = {
         global_head_dim=128,
         attention_label="55 SWA 512 + 11 global; relative position + SConv; native 8-layer MTP",
         max_context_tokens=1_048_576,
+        moe_routed_experts=256,
+        moe_active_experts=6,
     ),
     "inkling-small-preview": Model(
         "inkling-small-preview",
@@ -1548,6 +1569,8 @@ TEXT_MODELS: dict[str, Model] = {
         global_head_dim=128,
         attention_label="35 SWA 512 + 7 global; relative position + SConv; native 8-layer MTP",
         max_context_tokens=1_048_576,
+        moe_routed_experts=256,
+        moe_active_experts=6,
     ),
     "command-a-plus-05-2026": Model(
         "command-a-plus-05-2026",
@@ -1568,6 +1591,8 @@ TEXT_MODELS: dict[str, Model] = {
         local_attention_heads=128,
         attention_label="24 SWA 4k + 8 global",
         max_context_tokens=131072,
+        moe_routed_experts=128,
+        moe_active_experts=8,
     ),
     "command-a-03-2025": Model(
         "command-a-03-2025",
@@ -1624,6 +1649,8 @@ TEXT_MODELS: dict[str, Model] = {
         local_attention_heads=32,
         attention_label="13 full + 36 SWA 4k",
         max_context_tokens=262144,
+        moe_routed_experts=128,
+        moe_active_experts=8,
     ),
     "tiny-aya-global": _tiny_aya_model(
         "tiny-aya-global",
@@ -1755,6 +1782,8 @@ TEXT_MODELS: dict[str, Model] = {
         kv_layers=8,
         hidden_dim=4096,
         max_context_tokens=1_048_576,
+        moe_routed_experts=512,
+        moe_active_experts=22,
     ),
     "nem3n": Model(
         "nem3n",
@@ -1802,17 +1831,7 @@ TEXT_MODELS: dict[str, Model] = {
         moe_shared_experts=1,
         extra_capabilities=frozenset({"reasoning"}),
         max_context_tokens=1_048_576,
-        speculative_profiles=(
-            _dspark_profile(
-                967e6,
-                0.7644254016,
-                "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4-DSpark",
-                "Official seven-token DSpark checkpoint; SPEED-Bench mean accepted length is 3.75. NVIDIA recommends topology-specific proposal depths, so the modeled speedup remains deployment dependent.",
-                exact_weight_bytes=1.934e9,
-                draft_layers=6,
-                default_k=7,
-            ),
-        ),
+        speculative_profiles=(NEMOTRON_LIGHTNING_DSPARK,),
         native_precision="bf16",
         native_precision_label="BF16 vendor checkpoint · 65.8 GB",
         native_precision_note="Exact BF16 release checkpoint; NVIDIA separately validates serving to 1M context beyond the checkpoint's 262,144 positional configuration.",
@@ -1833,6 +1852,8 @@ TEXT_MODELS: dict[str, Model] = {
         kv_layers=6,
         hidden_dim=2688,
         max_context_tokens=262144,
+        moe_routed_experts=128,
+        moe_active_experts=6,
     ),
     "ds3": Model(
         "ds3",
@@ -1974,7 +1995,7 @@ TEXT_MODELS: dict[str, Model] = {
         sparse_attention_top_k=512,
         sparse_indexer_heads=64,
         sparse_indexer_head_dim=128,
-        sparse_indexer_layers=20,
+        sparse_indexer_layers=21,
         attention_compression_ratios=DEEPSEEK_V4_FLASH_TARGET_COMPRESSION_RATIOS,
         compressed_attention_window=128,
         compressed_attention_indexer_ratio=4,
@@ -1983,7 +2004,7 @@ TEXT_MODELS: dict[str, Model] = {
         # Its optional MXFP4 indexer is smaller (68 B), but the planner does not
         # expose that runtime toggle yet.
         sparse_indexer_cache_bytes_per_token=132.0,
-        attention_label="HCA/CSA compressed sparse attention · top-k 512 indexer · 1M context",
+        attention_label="2 SWA + 21 CSA C4 + 20 HCA C128 · top-k 512 indexer · 1M context",
         moe_intermediate_dim=2048,
         moe_routed_experts=256,
         moe_active_experts=6,
@@ -1994,16 +2015,7 @@ TEXT_MODELS: dict[str, Model] = {
         native_precision="mxfp4",
         native_precision_label="MXFP4 experts + mixed higher precision",
         native_precision_note="Exact released 0731 checkpoint mix; routed experts are native MXFP4 and remaining components stay at their published higher precisions.",
-        speculative_profiles=(
-            _dspark_profile(
-                20e9,
-                0.773565,
-                "https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731",
-                "The official 0731 release includes an attached seven-token DSpark checkpoint. Acceptance alpha is a provisional Kimi-DSpark transfer prior pending DeepSeek acceptance traces; draft size is the reported artifact-versus-backbone delta.",
-                exact_weight_bytes=40e9,
-                draft_layers=1,
-            ),
-        ),
+        speculative_profiles=(DEEPSEEK_FLASH_DSPARK,),
     ),
     "mi7": Model(
         "mi7",
@@ -2034,6 +2046,8 @@ TEXT_MODELS: dict[str, Model] = {
         128,
         False,
         max_context_tokens=32768,
+        moe_routed_experts=8,
+        moe_active_experts=2,
     ),
     "cs22": Model(
         "cs22",
@@ -2083,6 +2097,7 @@ TEXT_MODELS: dict[str, Model] = {
         hidden_dim=5120,
         max_context_tokens=131072,
         quality_confidence=0.0,
+        extra_capabilities=frozenset({"images"}),
     ),
     "mm31": Model(
         "mm31",
@@ -2222,6 +2237,7 @@ TEXT_MODELS: dict[str, Model] = {
         False,
         hidden_dim=3072,
         max_context_tokens=262144,
+        extra_capabilities=frozenset({"images"}),
     ),
     "granite42-3b": Model(
         "granite42-3b",
@@ -2286,6 +2302,7 @@ TEXT_MODELS: dict[str, Model] = {
         False,
         hidden_dim=4096,
         max_context_tokens=262144,
+        extra_capabilities=frozenset({"images"}),
     ),
     "n14": Model(
         "n14",
@@ -2302,6 +2319,7 @@ TEXT_MODELS: dict[str, Model] = {
         False,
         hidden_dim=5120,
         max_context_tokens=262144,
+        extra_capabilities=frozenset({"images"}),
     ),
     "dv24": Model(
         "dv24",
@@ -2318,6 +2336,7 @@ TEXT_MODELS: dict[str, Model] = {
         False,
         hidden_dim=5120,
         max_context_tokens=393216,
+        extra_capabilities=frozenset({"images"}),
     ),
     "dv123": Model(
         "dv123",
@@ -2353,6 +2372,8 @@ TEXT_MODELS: dict[str, Model] = {
         attention_layers=40,
         attention_query_heads=8,
         attention_label="CCA/CCGQA 2x Q, 8x KV",
+        moe_routed_experts=16,
+        moe_active_experts=1,
     ),
     "zaya1-74b-preview": Model(
         "zaya1-74b-preview",
@@ -2374,6 +2395,8 @@ TEXT_MODELS: dict[str, Model] = {
         local_attention_window=4096,
         hidden=True,
         attention_label="Legacy proxy",
+        moe_routed_experts=24,
+        moe_active_experts=1,
     ),
     "laguna-m1": Model(
         "laguna-m1",
@@ -2391,6 +2414,8 @@ TEXT_MODELS: dict[str, Model] = {
         hidden_dim=4096,
         attention_label="70 global attention · 3 dense + 67 MoE",
         max_context_tokens=262144,
+        moe_routed_experts=256,
+        moe_active_experts=16,
     ),
     "laguna-xs2": Model(
         "laguna-xs2",
@@ -2430,6 +2455,8 @@ TEXT_MODELS: dict[str, Model] = {
         local_attention_heads=64,
         attention_label="10 global + 30 SWA 512 (XS.2 architecture proxy)",
         max_context_tokens=256 * 1024,
+        moe_routed_experts=256,
+        moe_active_experts=8,
     ),
     "laguna-s-2-1": Model(
         "laguna-s-2-1",
@@ -2450,6 +2477,8 @@ TEXT_MODELS: dict[str, Model] = {
         local_attention_heads=72,
         attention_label="12 global + 36 SWA 512 (per-head gating)",
         max_context_tokens=1024 * 1024,
+        moe_routed_experts=256,
+        moe_active_experts=10,
     ),
     "mimo-v2.5-pro": Model(
         "mimo-v2.5-pro",
@@ -2495,6 +2524,8 @@ TEXT_MODELS: dict[str, Model] = {
                 "The 3B draft size and alpha=.78 are explicit unmeasured planning assumptions.",
             ),
         ),
+        moe_routed_experts=384,
+        moe_active_experts=8,
     ),
     "mimo-v2.5": Model(
         "mimo-v2.5",
@@ -2532,6 +2563,8 @@ TEXT_MODELS: dict[str, Model] = {
                 resident_params=6.5e9,
             ),
         ),
+        moe_routed_experts=256,
+        moe_active_experts=8,
     ),
     "cr13": Model(
         "cr13",
@@ -2629,8 +2662,11 @@ TEXT_MODELS.update(
             name="MiMo V2.6 Distill Qwen 9B",
             cat="MiMo",
             total_params=9409813744,
-            active_params=9409813744,
-            prefill_active_params=9409813744,
+            # Release headers include 456,010,480 vision elements and a
+            # 248,320-row untied input table. Retain the output projection.
+            active_params=8_953_803_264 - 248_320 * 4096,
+            prefill_active_params=8_953_803_264 - 248_320 * 4096,
+            active_weight_params=8_953_803_264 - 248_319 * 4096,
             speculative_profiles=(),
             extra_capabilities=frozenset({"images", "reasoning"}),
             quality_confidence=0.0,
@@ -2785,14 +2821,18 @@ TEXT_MODELS.update(
             native_precision_label="BF16 release",
             native_precision_note="Exact complete checkpoint residency. Hybrid Mamba-2 state and custom low-bit kernels use conservative planning proxies.",
             attention_label="40 Mamba-2 + 40 LatentMoE + 8 GQA · vision",
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Vision weights included; encoder latency is not simulated. LatentMoE compute and Mamba state are conservative proxies. Bolt uses layer-specific expert shapes, so uniform expert metadata is intentionally omitted. No speculative speedup enabled.",
+            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Vision weights included; encoder latency is not simulated. LatentMoE compute and Mamba state are conservative proxies. Expert traffic assumes uniform routing.",
         ),
         "nemotron35-bolt-74b": replace(
             TEXT_MODELS["nem3s"],
             key="nemotron35-bolt-74b",
+            # Pruning varies the expert count by layer. Do not inherit Super's router.
+            moe_routed_experts=0,
+            moe_active_experts=9,
             name="Nemotron 3.5 Bolt 74B-A9B 24GB",
             total_params=74000000000.0,
             active_params=9000000000.0,
+            active_weight_params=9000000000.0,
             prefill_active_params=9000000000.0,
             attention_layers=8,
             linear_attention_layers=40,
@@ -2808,7 +2848,7 @@ TEXT_MODELS.update(
             native_precision_label="IQ2 packed + BF16 vision",
             native_precision_note="Exact complete checkpoint residency. Hybrid Mamba-2 state and custom low-bit kernels use conservative planning proxies.",
             attention_label="40 Mamba-2 + 40 LatentMoE + 8 GQA · vision",
-            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Vision weights included; encoder latency is not simulated. LatentMoE compute and Mamba state are conservative proxies. Bolt uses layer-specific expert shapes, so uniform expert metadata is intentionally omitted. No speculative speedup enabled.",
+            architecture_note="Quality and token efficiency are uncalibrated placeholders; no comparable independent benchmark anchor. Vision weights included; encoder latency is not simulated. LatentMoE compute and Mamba state are conservative proxies. Top-9 routing with layer-specific expert counts. The bandwidth estimate assumes disjoint expert reads until the resident budget is exhausted.",
         ),
         "muse-spark-open-816b-a42b": Model(
             key="muse-spark-open-816b-a42b",

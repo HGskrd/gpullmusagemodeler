@@ -100,6 +100,8 @@ def plan_model_add(
     Manual selection prefers the released precision on free GPUs. Automatic
     selection minimizes the GPU count and never stages an idle model.
     """
+    if automatic and model.local_capacity_proxy:
+        return None
     formats = _automatic_formats(model)
     best: ModelAddPlan | None = None
     best_rank: tuple | None = None

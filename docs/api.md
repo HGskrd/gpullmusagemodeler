@@ -24,6 +24,14 @@ Discover valid identifiers from `GET /api/v1/catalog` before constructing your
 own request. GPU and model keys are case-sensitive. The catalog describes the
 installed version; it is not a live pricing or availability feed.
 
+For speculative decoding, use a model's `spec_methods[].id` as `spec_method`.
+Use `off` to disable speculation and `spec_k: 0` for Auto, which can keep it off.
+An empty `supported_ks` permits manual depths 1 through 32. Qwen 3.8 27B exposes
+`qwen35-4b`, `qwen35-08b` and `llama32-1b` as distinct standalone drafts.
+Legacy `draft_model` imports retain their prior 4B behavior. A model with no
+available methods rejects non-off selections in the API. Scenario imports
+normalize unavailable methods to Off.
+
 Each visible model has a `source` and `source_status`. `pinned` identifies an
 immutable official release reference; the source note states when it was captured
 and whether it is a provenance backfill rather than a geometry audit. `unpublished`

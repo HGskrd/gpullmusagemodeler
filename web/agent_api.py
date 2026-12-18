@@ -84,10 +84,7 @@ def _validate_request(payload: Any) -> None:
         for idx, row in enumerate(panel.get("models", [])):
             model = MODELS[row["model_key"]]
             method = row.get("spec_method", "off")
-            allowed = {"off", *(profile.method for profile in model.speculative_profiles)}
-            if _model_kind(model) == "llm":
-                allowed.add("ngram")
-            if method not in allowed:
+            if method != "off" and model.spec_profile(method) is None:
                 raise ValueError(f"scenario.{label}.models.{idx}.spec_method: unsupported method.")
 
 
@@ -171,11 +168,23 @@ def catalog():
                 "name": model.name,
                 "kind": _model_kind(model),
                 **({"decision_profile": model.decision_profile} if model.is_decision_model else {}),
+                **(
+                    {"embedding_profile": model.embedding_profile}
+                    if model.is_embedding_model
+                    else {}
+                ),
                 "total_params": model.total_params,
                 "active_params": model.active_params,
+                "local_capacity_proxy": model.local_capacity_proxy,
                 "max_context_tokens": model.max_context_tokens,
+                "max_input_tokens": model.max_input_tokens or model.max_context_tokens,
+                "max_output_tokens": model.max_output_tokens or model.max_context_tokens,
                 "native_precision": model.native_precision_key,
                 "artifacts": artifact_options(model),
+                "spec_methods": [
+                    {"id": p.method, "label": p.label, "supported_ks": p.supported_ks}
+                    for p in model.available_spec_profiles
+                ],
                 "weight_bytes_by_precision": {
                     prec: model.gpu_weight_bytes(prec) for prec in PRECISION_SPECS
                 },

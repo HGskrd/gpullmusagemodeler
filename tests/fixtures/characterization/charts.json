@@ -9,15 +9,15 @@
       "data": [
         {
           "x": 1,
-          "y": 2929
+          "y": 2710
         },
         {
           "x": 4,
-          "y": 9400
+          "y": 8716
         },
         {
           "x": 16,
-          "y": 21173
+          "y": 19717
         }
       ],
       "fill": true,
@@ -57,43 +57,19 @@
       "data": [
         {
           "x": 1,
-          "y": 75
+          "y": 81
         },
         {
           "x": 4,
-          "y": 287
+          "y": 309
         },
         {
           "x": 16,
-          "y": 991
+          "y": 1056
         }
       ],
       "fill": false,
       "label": "Qwen 3.8 27B",
-      "pointRadius": 1.5,
-      "spanGaps": false,
-      "tension": 0.3
-    },
-    {
-      "borderColor": "#DE7A2477",
-      "borderDash": [],
-      "borderWidth": 1,
-      "data": [
-        {
-          "x": 1,
-          "y": 225
-        },
-        {
-          "x": 4,
-          "y": 706
-        },
-        {
-          "x": 16,
-          "y": 1521
-        }
-      ],
-      "fill": false,
-      "label": "Voxtral Mini Realtime 4B",
       "pointRadius": 1.5,
       "spanGaps": false,
       "tension": 0.3
@@ -115,42 +91,42 @@
         {
           "asr_mode": "streaming",
           "language": "English",
-          "max_users": 66,
+          "max_users": 54,
           "placeholder": false,
           "source": "Mistral FLEURS benchmark, 480 ms streaming delay, English WER.",
           "wer": 4.9,
           "x": 4.9,
-          "y": 66
+          "y": 54
         },
         {
           "asr_mode": "streaming",
           "language": "French MLS",
-          "max_users": 66,
+          "max_users": 54,
           "placeholder": false,
           "source": "Hugging Face Open ASR multilingual eval, French MLS row; closest current source-backed long-form French proxy.",
           "wer": 5.64,
           "x": 5.64,
-          "y": 66
+          "y": 54
         },
         {
           "asr_mode": "streaming",
           "language": "French FLEURS",
-          "max_users": 66,
+          "max_users": 54,
           "placeholder": false,
           "source": "Hugging Face Open ASR multilingual eval, French FLEURS row; closest current source-backed French formal/read-speech proxy.",
           "wer": 8.44,
           "x": 8.44,
-          "y": 66
+          "y": 54
         },
         {
           "asr_mode": "streaming",
           "language": "French CoVoST",
-          "max_users": 66,
+          "max_users": 54,
           "placeholder": false,
           "source": "Hugging Face Open ASR multilingual eval, French CoVoST row; closest current source-backed proxy for AA-AgentTalk-style short prompted speech.",
           "wer": 9.68,
           "x": 9.68,
-          "y": 66
+          "y": 54
         }
       ],
       "fill": false,
@@ -171,11 +147,11 @@
       "data": [
         {
           "x": 1,
-          "y": 191176
+          "y": 190700
         },
         {
           "x": 4,
-          "y": 702703
+          "y": 700994
         },
         {
           "x": 16,
@@ -197,46 +173,20 @@
       "data": [
         {
           "x": 1,
-          "y": 5159
+          "y": 5579
         },
         {
           "x": 4,
-          "y": 20312
+          "y": 21935
         },
         {
           "x": 16,
-          "y": 22119
+          "y": 23837
         }
       ],
       "fill": true,
       "hardware": "2× H100 80GB SXM",
       "label": "Qwen 3.8 27B TP2xPP1xDP1 BF16",
-      "pointRadius": 2.5,
-      "spanGaps": false,
-      "tension": 0.3
-    },
-    {
-      "backgroundColor": "#DE7A2412",
-      "borderColor": "#DE7A24",
-      "borderDash": [],
-      "borderWidth": 2,
-      "data": [
-        {
-          "x": 1,
-          "y": 16497
-        },
-        {
-          "x": 4,
-          "y": 61466
-        },
-        {
-          "x": 16,
-          "y": 72112
-        }
-      ],
-      "fill": true,
-      "hardware": "1× H100 80GB SXM",
-      "label": "Voxtral Mini Realtime 4B TP1xPP1xDP1 BF16",
       "pointRadius": 2.5,
       "spanGaps": false,
       "tension": 0.3
@@ -252,15 +202,15 @@
       "data": [
         {
           "x": 1,
-          "y": 212832
+          "y": 196279
         },
         {
           "x": 4,
-          "y": 784481
+          "y": 722929
         },
         {
           "x": 16,
-          "y": 940548
+          "y": 870154
         }
       ],
       "fill": false,
@@ -344,7 +294,7 @@
           "spec_reason": "",
           "spec_speedup": 1.0,
           "x": 1,
-          "y": 75
+          "y": 81
         },
         {
           "spec_alpha": 0.0,
@@ -356,7 +306,7 @@
           "spec_reason": "",
           "spec_speedup": 1.0,
           "x": 4,
-          "y": 287
+          "y": 309
         },
         {
           "spec_alpha": 0.0,
@@ -368,7 +318,7 @@
           "spec_reason": "",
           "spec_speedup": 1.0,
           "x": 16,
-          "y": 991
+          "y": 1056
         }
       ],
       "fill": true,
@@ -399,10 +349,10 @@
           "bytes_per_doc": 1536.0,
           "decontaminated_beir_quality": null,
           "decontaminated_beir_source": "",
-          "docs_per_second": 6500.95,
+          "docs_per_second": 9791.3601239,
           "max_batch": 14657,
           "mode": "single-vector",
-          "output_mb_s": 9.99,
+          "output_mb_s": 15.0395291503,
           "peak_batch": 1,
           "placeholder": false,
           "published_quality": 0.428,
@@ -411,17 +361,17 @@
           "quality_metric": "Published retrieval nDCG@10 fallback",
           "seq_len": 1478,
           "source": "Mixedbread xsmall release blog, MTEB retrieval average nDCG@10.",
-          "tokens_per_second": 9610997,
+          "tokens_per_second": 14475547,
           "uses_decontaminated_beir": false,
           "vectors_per_input": 1.0,
-          "vectors_per_second": 6501,
-          "x": 6500.95,
+          "vectors_per_second": 9791.3601239,
+          "x": 9791.3601239,
           "y": 0.428
         }
       ],
       "fill": false,
       "hardware": "1× H100 80GB SXM",
-      "label": "MXBAI Embed XSmall v1 TP1xPP1xDP1 BF16",
+      "label": "MXBAI Embed XSmall v1 TP1xPP1xDP1 FP16",
       "pointRadius": 5,
       "showLine": false,
       "spanGaps": false,
@@ -439,11 +389,11 @@
           "bytes_per_doc": 3072.0,
           "decontaminated_beir_quality": 0.5771,
           "decontaminated_beir_source": "LightOn DenseOn/LateOn blog, Full Decontaminated BEIR Results, DenseOn row, average nDCG@10 over 12 datasets.",
-          "docs_per_second": 9284.59,
-          "max_batch": 47476,
+          "docs_per_second": 12256.6667482,
+          "max_batch": 47268,
           "mode": "single-vector",
-          "output_mb_s": 28.52,
-          "peak_batch": 2,
+          "output_mb_s": 37.6524802505,
+          "peak_batch": 4,
           "placeholder": false,
           "published_quality": 0.562,
           "published_quality_source": "LightOn DenseOn HF model card, BEIR average nDCG@10 table.",
@@ -451,17 +401,17 @@
           "quality_metric": "Decontaminated BEIR nDCG@10",
           "seq_len": 454,
           "source": "LightOn DenseOn/LateOn blog, Full Decontaminated BEIR Results, DenseOn row, average nDCG@10 over 12 datasets.",
-          "tokens_per_second": 4218916,
+          "tokens_per_second": 5569429,
           "uses_decontaminated_beir": true,
           "vectors_per_input": 1.0,
-          "vectors_per_second": 9285,
-          "x": 9284.59,
+          "vectors_per_second": 12256.6667482,
+          "x": 12256.6667482,
           "y": 0.5771
         }
       ],
       "fill": false,
       "hardware": "2× H100 80GB SXM",
-      "label": "DenseOn TP1xPP1xDP2 BF16",
+      "label": "DenseOn TP1xPP1xDP2 FP32",
       "pointRadius": 5,
       "showLine": false,
       "spanGaps": false,
@@ -479,52 +429,52 @@
         {
           "max_batch": 14657,
           "mode": "single-vector",
-          "output_mb_s": 9.99,
+          "output_mb_s": 15.0395291503,
           "p50_seq_len": 1024,
           "p90_seq_len": 2048,
           "p99_seq_len": 4096,
-          "rps": 6500.95,
+          "rps": 9791.3601239,
           "seq_len": 1478,
-          "tps": 9610997,
+          "tps": 14475547,
           "vectors_per_input": 1.0,
-          "vectors_per_second": 6501,
+          "vectors_per_second": 9791.3601239,
           "x": 1,
-          "y": 6500.95
+          "y": 9791.3601239
         },
         {
           "max_batch": 14657,
           "mode": "single-vector",
-          "output_mb_s": 9.99,
+          "output_mb_s": 15.0395291503,
           "p50_seq_len": 1024,
           "p90_seq_len": 2048,
           "p99_seq_len": 4096,
-          "rps": 6500.95,
+          "rps": 9791.3601239,
           "seq_len": 1478,
-          "tps": 9610997,
+          "tps": 14475547,
           "vectors_per_input": 1.0,
-          "vectors_per_second": 6501,
+          "vectors_per_second": 9791.3601239,
           "x": 4,
-          "y": 6500.95
+          "y": 9791.3601239
         },
         {
           "max_batch": 14657,
           "mode": "single-vector",
-          "output_mb_s": 9.99,
+          "output_mb_s": 15.0395291503,
           "p50_seq_len": 1024,
           "p90_seq_len": 2048,
           "p99_seq_len": 4096,
-          "rps": 6500.95,
+          "rps": 9791.3601239,
           "seq_len": 1478,
-          "tps": 9610997,
+          "tps": 14475547,
           "vectors_per_input": 1.0,
-          "vectors_per_second": 6501,
+          "vectors_per_second": 9791.3601239,
           "x": 16,
-          "y": 6500.95
+          "y": 9791.3601239
         }
       ],
       "fill": false,
       "hardware": "1× H100 80GB SXM",
-      "label": "MXBAI Embed XSmall v1 TP1xPP1xDP1 BF16",
+      "label": "MXBAI Embed XSmall v1 TP1xPP1xDP1 FP16",
       "pointRadius": 2.5,
       "spanGaps": false,
       "tension": 0.3
@@ -537,54 +487,54 @@
       "borderWidth": 2,
       "data": [
         {
-          "max_batch": 47476,
+          "max_batch": 47268,
           "mode": "single-vector",
-          "output_mb_s": 14.26,
+          "output_mb_s": 16.6813479064,
           "p50_seq_len": 512,
           "p90_seq_len": 512,
           "p99_seq_len": 512,
-          "rps": 4642.29,
+          "rps": 5430.1262716,
           "seq_len": 454,
-          "tps": 2109458,
+          "tps": 2467449,
           "vectors_per_input": 1.0,
-          "vectors_per_second": 4642,
+          "vectors_per_second": 5430.1262716,
           "x": 1,
-          "y": 4642.29
+          "y": 5430.1262716
         },
         {
-          "max_batch": 47476,
+          "max_batch": 47268,
           "mode": "single-vector",
-          "output_mb_s": 28.52,
+          "output_mb_s": 37.6524802505,
           "p50_seq_len": 512,
           "p90_seq_len": 512,
           "p99_seq_len": 512,
-          "rps": 9284.59,
+          "rps": 12256.6667482,
           "seq_len": 454,
-          "tps": 4218916,
+          "tps": 5569429,
           "vectors_per_input": 1.0,
-          "vectors_per_second": 9285,
+          "vectors_per_second": 12256.6667482,
           "x": 4,
-          "y": 9284.59
+          "y": 12256.6667482
         },
         {
-          "max_batch": 47476,
+          "max_batch": 47268,
           "mode": "single-vector",
-          "output_mb_s": 28.52,
+          "output_mb_s": 37.6524802505,
           "p50_seq_len": 512,
           "p90_seq_len": 512,
           "p99_seq_len": 512,
-          "rps": 9284.59,
+          "rps": 12256.6667482,
           "seq_len": 454,
-          "tps": 4218916,
+          "tps": 5569429,
           "vectors_per_input": 1.0,
-          "vectors_per_second": 9285,
+          "vectors_per_second": 12256.6667482,
           "x": 16,
-          "y": 9284.59
+          "y": 12256.6667482
         }
       ],
       "fill": false,
       "hardware": "2× H100 80GB SXM",
-      "label": "DenseOn TP1xPP1xDP2 BF16",
+      "label": "DenseOn TP1xPP1xDP2 FP32",
       "pointRadius": 2.5,
       "spanGaps": false,
       "tension": 0.3
@@ -607,7 +557,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 0.38,
+          "x": 0.380404597664,
           "y": 2629
         },
         {
@@ -620,7 +570,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 0.41,
+          "x": 0.412203594538,
           "y": 4852
         },
         {
@@ -633,7 +583,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 0.48,
+          "x": 0.475801588285,
           "y": 8407
         },
         {
@@ -646,7 +596,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 0.6,
+          "x": 0.602997575781,
           "y": 13267
         },
         {
@@ -659,7 +609,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 0.86,
+          "x": 0.857389550772,
           "y": 18661
         },
         {
@@ -672,7 +622,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 1.37,
+          "x": 1.36617350075,
           "y": 23423
         },
         {
@@ -685,7 +635,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 2.38,
+          "x": 2.38374140072,
           "y": 26849
         },
         {
@@ -698,7 +648,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 4.42,
+          "x": 4.41887720065,
           "y": 28967
         },
         {
@@ -711,7 +661,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 8.49,
+          "x": 8.4891488005,
           "y": 30156
         },
         {
@@ -724,7 +674,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 16.63,
+          "x": 16.6296920002,
           "y": 30788
         },
         {
@@ -737,7 +687,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 32.91,
+          "x": 32.9107783996,
           "y": 31114
         }
       ],
@@ -771,8 +721,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 13.39,
-          "y": 75
+          "x": 12.39054687,
+          "y": 81
         },
         {
           "bs": 2,
@@ -784,8 +734,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 13.57,
-          "y": 147
+          "x": 12.574692977,
+          "y": 159
         },
         {
           "bs": 4,
@@ -797,8 +747,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 13.94,
-          "y": 287
+          "x": 12.9429851909,
+          "y": 309
         },
         {
           "bs": 8,
@@ -810,8 +760,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 14.68,
-          "y": 545
+          "x": 13.6795696188,
+          "y": 585
         },
         {
           "bs": 16,
@@ -823,8 +773,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 16.15,
-          "y": 991
+          "x": 15.1527384745,
+          "y": 1056
         },
         {
           "bs": 32,
@@ -836,8 +786,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 19.1,
-          "y": 1676
+          "x": 18.099076186,
+          "y": 1768
         },
         {
           "bs": 64,
@@ -849,8 +799,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 24.99,
-          "y": 2561
+          "x": 23.9917516088,
+          "y": 2668
         }
       ],
       "hardware": "2× H100 80GB SXM",
@@ -878,32 +828,32 @@
         {
           "in_len": 9139,
           "out_len": 775,
-          "rps": 3.69,
-          "tps": 36537,
+          "rps": 3.67,
+          "tps": 36374,
           "unavailable_reason": null,
           "workload": "Chat",
           "x": 1,
-          "y": 3.69
+          "y": 3.67
         },
         {
           "in_len": 9139,
           "out_len": 775,
-          "rps": 11.86,
-          "tps": 117559,
+          "rps": 11.8,
+          "tps": 117010,
           "unavailable_reason": null,
           "workload": "Chat",
           "x": 4,
-          "y": 11.86
+          "y": 11.8
         },
         {
           "in_len": 9139,
           "out_len": 775,
-          "rps": 26.52,
-          "tps": 262904,
+          "rps": 26.7,
+          "tps": 264702,
           "unavailable_reason": null,
           "workload": "Chat",
           "x": 16,
-          "y": 26.52
+          "y": 26.7
         }
       ],
       "fill": false,
@@ -922,32 +872,32 @@
         {
           "in_len": 21670,
           "out_len": 977,
-          "rps": 2.64,
-          "tps": 59741,
+          "rps": 2.67,
+          "tps": 60365,
           "unavailable_reason": null,
           "workload": "RAG",
           "x": 1,
-          "y": 2.64
+          "y": 2.67
         },
         {
           "in_len": 21670,
           "out_len": 977,
-          "rps": 7.23,
-          "tps": 163767,
+          "rps": 7.25,
+          "tps": 164147,
           "unavailable_reason": null,
           "workload": "RAG",
           "x": 4,
-          "y": 7.23
+          "y": 7.25
         },
         {
           "in_len": 21670,
           "out_len": 977,
-          "rps": 12.85,
-          "tps": 290973,
+          "rps": 12.94,
+          "tps": 293048,
           "unavailable_reason": null,
           "workload": "RAG",
           "x": 16,
-          "y": 12.85
+          "y": 12.94
         }
       ],
       "fill": false,
@@ -966,32 +916,32 @@
         {
           "in_len": 51092,
           "out_len": 1813,
-          "rps": 1.19,
-          "tps": 62978,
+          "rps": 1.2,
+          "tps": 63505,
           "unavailable_reason": null,
           "workload": "Long doc",
           "x": 1,
-          "y": 1.19
+          "y": 1.2
         },
         {
           "in_len": 51092,
           "out_len": 1813,
-          "rps": 2.56,
-          "tps": 135688,
+          "rps": 2.57,
+          "tps": 135713,
           "unavailable_reason": null,
           "workload": "Long doc",
           "x": 4,
-          "y": 2.56
+          "y": 2.57
         },
         {
           "in_len": 51092,
           "out_len": 1813,
-          "rps": 3.67,
-          "tps": 194052,
+          "rps": 3.68,
+          "tps": 194949,
           "unavailable_reason": null,
           "workload": "Long doc",
           "x": 16,
-          "y": 3.67
+          "y": 3.68
         }
       ],
       "fill": false,
@@ -1011,7 +961,7 @@
           "in_len": 12319,
           "out_len": 1212,
           "rps": 2.29,
-          "tps": 31044,
+          "tps": 30946,
           "unavailable_reason": null,
           "workload": "Code",
           "x": 1,
@@ -1020,22 +970,22 @@
         {
           "in_len": 12319,
           "out_len": 1212,
-          "rps": 6.98,
-          "tps": 94444,
+          "rps": 6.99,
+          "tps": 94556,
           "unavailable_reason": null,
           "workload": "Code",
           "x": 4,
-          "y": 6.98
+          "y": 6.99
         },
         {
           "in_len": 12319,
           "out_len": 1212,
-          "rps": 14.43,
-          "tps": 195185,
+          "rps": 14.54,
+          "tps": 196735,
           "unavailable_reason": null,
           "workload": "Code",
           "x": 16,
-          "y": 14.43
+          "y": 14.54
         }
       ],
       "fill": false,
@@ -1054,32 +1004,32 @@
         {
           "in_len": 9884,
           "out_len": 86,
-          "rps": 33.21,
-          "tps": 331106,
+          "rps": 32.96,
+          "tps": 328630,
           "unavailable_reason": null,
           "workload": "Classify",
           "x": 1,
-          "y": 33.21
+          "y": 32.96
         },
         {
           "in_len": 9884,
           "out_len": 86,
-          "rps": 77.1,
-          "tps": 768665,
+          "rps": 77.26,
+          "tps": 770282,
           "unavailable_reason": null,
           "workload": "Classify",
           "x": 4,
-          "y": 77.1
+          "y": 77.26
         },
         {
           "in_len": 9884,
           "out_len": 86,
-          "rps": 77.1,
-          "tps": 768668,
+          "rps": 77.26,
+          "tps": 770285,
           "unavailable_reason": null,
           "workload": "Classify",
           "x": 16,
-          "y": 77.1
+          "y": 77.26
         }
       ],
       "fill": false,
@@ -1099,40 +1049,49 @@
       "borderWidth": 2,
       "data": [
         {
-          "max_slots": 66,
-          "max_users": 66,
-          "per_user_tps": 246.0,
+          "chunk_latency_ms": 4.3819445855,
+          "max_slots": 54,
+          "max_users": 54,
+          "per_user_tps": 228.21,
+          "pipeline_interval_ms": 4.3819445855,
+          "reference_streams": 0,
           "required_tps": 12.5,
-          "step_ms": 4.06,
+          "step_ms": 4.3819445855,
           "target_delay_ms": 480,
-          "total_tps": 246,
+          "total_tps": 228,
           "users": 1,
           "x": 1,
-          "y": 19.68
+          "y": 18.256734753
         },
         {
-          "max_slots": 66,
-          "max_users": 66,
-          "per_user_tps": 193.75,
+          "chunk_latency_ms": 6.45520023754,
+          "max_slots": 54,
+          "max_users": 54,
+          "per_user_tps": 154.91,
+          "pipeline_interval_ms": 6.45520023754,
+          "reference_streams": 0,
           "required_tps": 12.5,
-          "step_ms": 5.16,
+          "step_ms": 6.45520023754,
           "target_delay_ms": 480,
-          "total_tps": 775,
+          "total_tps": 620,
           "users": 4,
           "x": 4,
-          "y": 15.5
+          "y": 12.3931089751
         },
         {
-          "max_slots": 66,
-          "max_users": 66,
-          "per_user_tps": 104.38,
+          "chunk_latency_ms": 14.7482228457,
+          "max_slots": 54,
+          "max_users": 54,
+          "per_user_tps": 67.8,
+          "pipeline_interval_ms": 14.7482228457,
+          "reference_streams": 0,
           "required_tps": 12.5,
-          "step_ms": 9.58,
+          "step_ms": 14.7482228457,
           "target_delay_ms": 480,
-          "total_tps": 1670,
+          "total_tps": 1085,
           "users": 16,
           "x": 16,
-          "y": 8.35
+          "y": 5.42438237047
         }
       ],
       "fill": false,
@@ -1150,166 +1109,166 @@
       "borderWidth": 2,
       "data": [
         {
-          "arrival_rps": 3.4,
-          "decode_step_ms": 0.38,
+          "arrival_rps": 3.3919741995,
+          "decode_step_ms": 0.380404597664,
           "inflight": 1.0,
-          "response_s": 0.31,
-          "ttft_ms": 12.2,
-          "x": 3.4,
-          "y": 0.31
+          "response_s": 0.307019713613,
+          "ttft_ms": 12.2061504234,
+          "x": 3.3919741995,
+          "y": 0.307019713613
         },
         {
-          "arrival_rps": 6.29,
-          "decode_step_ms": 0.41,
+          "arrival_rps": 6.26060809631,
+          "decode_step_ms": 0.412203594538,
           "inflight": 2.0,
-          "response_s": 0.34,
-          "ttft_ms": 24.4,
-          "x": 6.29,
-          "y": 0.34
+          "response_s": 0.343870086614,
+          "ttft_ms": 24.4123008468,
+          "x": 6.26060809631,
+          "y": 0.343870086614
         },
         {
-          "arrival_rps": 10.75,
-          "decode_step_ms": 0.48,
+          "arrival_rps": 10.8475685026,
+          "decode_step_ms": 0.475801588285,
           "inflight": 4.0,
-          "response_s": 0.42,
-          "ttft_ms": 48.8,
-          "x": 10.75,
-          "y": 0.42
+          "response_s": 0.417570832615,
+          "ttft_ms": 48.8246016936,
+          "x": 10.8475685026,
+          "y": 0.417570832615
         },
         {
-          "arrival_rps": 17.2,
-          "decode_step_ms": 0.6,
+          "arrival_rps": 17.1187763596,
+          "decode_step_ms": 0.602997575781,
           "inflight": 8.0,
-          "response_s": 0.56,
-          "ttft_ms": 97.6,
-          "x": 17.2,
-          "y": 0.56
+          "response_s": 0.564972324617,
+          "ttft_ms": 97.6492033871,
+          "x": 17.1187763596,
+          "y": 0.564972324617
         },
         {
-          "arrival_rps": 21.21,
-          "decode_step_ms": 0.73,
+          "arrival_rps": 21.2051594899,
+          "decode_step_ms": 0.730193563277,
           "inflight": 12.0,
-          "response_s": 0.71,
-          "ttft_ms": 146.5,
-          "x": 21.21,
-          "y": 0.71
+          "response_s": 0.71237381662,
+          "ttft_ms": 146.473805081,
+          "x": 21.2051594899,
+          "y": 0.71237381662
         },
         {
-          "arrival_rps": 24.01,
-          "decode_step_ms": 0.86,
+          "arrival_rps": 24.0790913205,
+          "decode_step_ms": 0.857389550772,
           "inflight": 16.0,
-          "response_s": 0.86,
-          "ttft_ms": 195.3,
-          "x": 24.01,
-          "y": 0.86
+          "response_s": 0.859775308623,
+          "ttft_ms": 195.298406774,
+          "x": 24.0790913205,
+          "y": 0.859775308623
         },
         {
-          "arrival_rps": 27.9,
-          "decode_step_ms": 1.11,
+          "arrival_rps": 27.8541612879,
+          "decode_step_ms": 1.11178152576,
           "inflight": 24.0,
-          "response_s": 1.15,
-          "ttft_ms": 292.9,
-          "x": 27.9,
-          "y": 1.15
+          "response_s": 1.15457829263,
+          "ttft_ms": 292.947610161,
+          "x": 27.8541612879,
+          "y": 1.15457829263
         },
         {
-          "arrival_rps": 30.14,
-          "decode_step_ms": 1.37,
+          "arrival_rps": 30.2233373417,
+          "decode_step_ms": 1.36617350075,
           "inflight": 32.0,
-          "response_s": 1.45,
-          "ttft_ms": 390.6,
-          "x": 30.14,
-          "y": 1.45
+          "response_s": 1.44938127663,
+          "ttft_ms": 390.596813549,
+          "x": 30.2233373417,
+          "y": 1.44938127663
         },
         {
-          "arrival_rps": 33.12,
-          "decode_step_ms": 1.87,
+          "arrival_rps": 33.0330076806,
+          "decode_step_ms": 1.87495745074,
           "inflight": 48.0,
-          "response_s": 2.04,
-          "ttft_ms": 585.9,
-          "x": 33.12,
-          "y": 2.04
+          "response_s": 2.03898724464,
+          "ttft_ms": 585.895220323,
+          "x": 33.0330076806,
+          "y": 2.03898724464
         },
         {
-          "arrival_rps": 34.7,
-          "decode_step_ms": 2.38,
+          "arrival_rps": 34.6432902228,
+          "decode_step_ms": 2.38374140072,
           "inflight": 64.0,
-          "response_s": 2.63,
-          "ttft_ms": 781.2,
-          "x": 34.7,
-          "y": 2.63
+          "response_s": 2.62859321265,
+          "ttft_ms": 781.193627097,
+          "x": 34.6432902228,
+          "y": 2.62859321265
         },
         {
-          "arrival_rps": 36.43,
-          "decode_step_ms": 3.4,
+          "arrival_rps": 36.4186131844,
+          "decode_step_ms": 3.40130930068,
           "inflight": 96.0,
-          "response_s": 3.81,
-          "ttft_ms": 1171.8,
-          "x": 36.43,
-          "y": 3.81
+          "response_s": 3.80780514867,
+          "ttft_ms": 1171.79044065,
+          "x": 36.4186131844,
+          "y": 3.80780514867
         },
         {
-          "arrival_rps": 37.37,
-          "decode_step_ms": 4.42,
+          "arrival_rps": 37.3763023554,
+          "decode_step_ms": 4.41887720065,
           "inflight": 128.0,
-          "response_s": 4.99,
-          "ttft_ms": 1562.4,
-          "x": 37.37,
-          "y": 4.99
+          "response_s": 4.9870170847,
+          "ttft_ms": 1562.38725419,
+          "x": 37.3763023554,
+          "y": 4.9870170847
         },
         {
-          "arrival_rps": 38.41,
-          "decode_step_ms": 6.45,
+          "arrival_rps": 38.385719933,
+          "decode_step_ms": 6.45401300058,
           "inflight": 192.0,
-          "response_s": 7.34,
-          "ttft_ms": 2343.6,
-          "x": 38.41,
-          "y": 7.34
+          "response_s": 7.34544095674,
+          "ttft_ms": 2343.58088129,
+          "x": 38.385719933,
+          "y": 7.34544095674
         },
         {
-          "arrival_rps": 38.91,
-          "decode_step_ms": 8.49,
+          "arrival_rps": 38.9111545112,
+          "decode_step_ms": 8.4891488005,
           "inflight": 256.0,
-          "response_s": 9.7,
-          "ttft_ms": 3124.8,
-          "x": 38.91,
-          "y": 9.7
+          "response_s": 9.70386482878,
+          "ttft_ms": 3124.77450839,
+          "x": 38.9111545112,
+          "y": 9.70386482878
         },
         {
-          "arrival_rps": 39.45,
-          "decode_step_ms": 12.56,
+          "arrival_rps": 39.4511733164,
+          "decode_step_ms": 12.5594204004,
           "inflight": 384.0,
-          "response_s": 14.42,
-          "ttft_ms": 4687.2,
-          "x": 39.45,
-          "y": 14.42
+          "response_s": 14.4207125729,
+          "ttft_ms": 4687.16176258,
+          "x": 39.4511733164,
+          "y": 14.4207125729
         },
         {
-          "arrival_rps": 39.73,
-          "decode_step_ms": 16.63,
+          "arrival_rps": 39.7268428833,
+          "decode_step_ms": 16.6296920002,
           "inflight": 512.0,
-          "response_s": 19.14,
-          "ttft_ms": 6249.5,
-          "x": 39.73,
-          "y": 19.14
+          "response_s": 19.1375603169,
+          "ttft_ms": 6249.54901678,
+          "x": 39.7268428833,
+          "y": 19.1375603169
         },
         {
-          "arrival_rps": 40.01,
-          "decode_step_ms": 24.77,
+          "arrival_rps": 40.0063921048,
+          "decode_step_ms": 24.7702351999,
           "inflight": 768.0,
-          "response_s": 28.57,
-          "ttft_ms": 9374.3,
-          "x": 40.01,
-          "y": 28.57
+          "response_s": 28.5712558051,
+          "ttft_ms": 9374.32352516,
+          "x": 40.0063921048,
+          "y": 28.5712558051
         },
         {
-          "arrival_rps": 40.15,
-          "decode_step_ms": 32.91,
+          "arrival_rps": 40.1476472703,
+          "decode_step_ms": 32.9107783996,
           "inflight": 1024.0,
-          "response_s": 38.0,
-          "ttft_ms": 12499.1,
-          "x": 40.15,
-          "y": 38.0
+          "response_s": 38.0049512933,
+          "ttft_ms": 12499.0980336,
+          "x": 40.1476472703,
+          "y": 38.0049512933
         }
       ],
       "fill": false,
@@ -1326,194 +1285,108 @@
       "borderWidth": 2,
       "data": [
         {
-          "arrival_rps": 0.1,
-          "decode_step_ms": 13.39,
+          "arrival_rps": 0.104137661895,
+          "decode_step_ms": 12.39054687,
           "inflight": 1.0,
-          "response_s": 10.81,
-          "ttft_ms": 430.2,
-          "x": 0.1,
-          "y": 10.81
+          "response_s": 10.0026199139,
+          "ttft_ms": 399.946089582,
+          "x": 0.104137661895,
+          "y": 10.0026199139
         },
         {
-          "arrival_rps": 0.19,
-          "decode_step_ms": 13.57,
+          "arrival_rps": 0.205225301803,
+          "decode_step_ms": 12.574692977,
           "inflight": 2.0,
-          "response_s": 11.38,
-          "ttft_ms": 860.2,
-          "x": 0.19,
-          "y": 11.38
+          "response_s": 10.5449727898,
+          "ttft_ms": 799.585732587,
+          "x": 0.205225301803,
+          "y": 10.5449727898
         },
         {
-          "arrival_rps": 0.37,
-          "decode_step_ms": 13.94,
+          "arrival_rps": 0.398771245307,
+          "decode_step_ms": 12.9429851909,
           "inflight": 4.0,
-          "response_s": 12.52,
-          "ttft_ms": 1720.0,
-          "x": 0.37,
-          "y": 12.52
+          "response_s": 11.6296785416,
+          "ttft_ms": 1598.8650186,
+          "x": 0.398771245307,
+          "y": 11.6296785416
         },
         {
-          "arrival_rps": 0.7,
-          "decode_step_ms": 14.68,
+          "arrival_rps": 0.754598348692,
+          "decode_step_ms": 13.6795696188,
           "inflight": 8.0,
-          "response_s": 14.82,
-          "ttft_ms": 3439.8,
-          "x": 0.7,
-          "y": 14.82
+          "response_s": 13.7990900452,
+          "ttft_ms": 3197.42359062,
+          "x": 0.754598348692,
+          "y": 13.7990900452
         },
         {
-          "arrival_rps": 1.0,
-          "decode_step_ms": 15.42,
+          "arrival_rps": 1.07406392285,
+          "decode_step_ms": 14.4161540467,
           "inflight": 12.0,
-          "response_s": 17.11,
-          "ttft_ms": 5159.5,
-          "x": 1.0,
-          "y": 17.11
+          "response_s": 15.9685015488,
+          "ttft_ms": 4795.98216264,
+          "x": 1.07406392285,
+          "y": 15.9685015488
         },
         {
-          "arrival_rps": 1.28,
-          "decode_step_ms": 16.15,
+          "arrival_rps": 1.36247064021,
+          "decode_step_ms": 15.1527384745,
           "inflight": 16.0,
-          "response_s": 19.4,
-          "ttft_ms": 6879.3,
-          "x": 1.28,
-          "y": 19.4
+          "response_s": 18.1379130524,
+          "ttft_ms": 6394.54073466,
+          "x": 1.36247064021,
+          "y": 18.1379130524
         },
         {
-          "arrival_rps": 1.76,
-          "decode_step_ms": 17.63,
+          "arrival_rps": 1.86261966462,
+          "decode_step_ms": 16.6259073302,
           "inflight": 24.0,
-          "response_s": 23.98,
-          "ttft_ms": 10318.8,
-          "x": 1.76,
-          "y": 23.98
+          "response_s": 22.4767360596,
+          "ttft_ms": 9591.6578787,
+          "x": 1.86261966462,
+          "y": 22.4767360596
         },
         {
-          "arrival_rps": 2.16,
-          "decode_step_ms": 19.1,
+          "arrival_rps": 2.28134973058,
+          "decode_step_ms": 18.099076186,
           "inflight": 32.0,
-          "response_s": 28.56,
-          "ttft_ms": 13758.2,
-          "x": 2.16,
-          "y": 28.56
+          "response_s": 26.8155590669,
+          "ttft_ms": 12788.7750227,
+          "x": 2.28134973058,
+          "y": 26.8155590669
         },
         {
-          "arrival_rps": 2.33,
-          "decode_step_ms": 22.04,
+          "arrival_rps": 2.50221428881,
+          "decode_step_ms": 21.0454138974,
           "inflight": 48.0,
-          "response_s": 37.72,
-          "ttft_ms": 20637.2,
-          "x": 2.33,
-          "y": 37.72
+          "response_s": 35.4932050813,
+          "ttft_ms": 19183.0093108,
+          "x": 2.50221428881,
+          "y": 35.4932050813
+        },
+        {
+          "arrival_rps": 2.50222428201,
+          "decode_step_ms": 23.9917516088,
+          "inflight": 64.0,
+          "response_s": 44.1708510958,
+          "ttft_ms": 25577.2435989,
+          "x": 2.50222428201,
+          "y": 44.1708510958
+        },
+        {
+          "arrival_rps": 2.50223427528,
+          "decode_step_ms": 29.8844270317,
+          "inflight": 96.0,
+          "response_s": 61.5261431247,
+          "ttft_ms": 38365.7121751,
+          "x": 2.50223427528,
+          "y": 61.5261431247
         }
       ],
       "fill": false,
       "hardware": "2× H100 80GB SXM",
       "label": "Qwen 3.8 27B TP2xPP1xDP1 BF16",
-      "pointRadius": 3,
-      "showLine": true,
-      "spanGaps": false,
-      "tension": 0.3
-    },
-    {
-      "borderColor": "#DE7A24",
-      "borderDash": [],
-      "borderWidth": 2,
-      "data": [
-        {
-          "arrival_rps": 0.29,
-          "decode_step_ms": 4.45,
-          "inflight": 1.0,
-          "response_s": 3.6,
-          "ttft_ms": 149.8,
-          "x": 0.29,
-          "y": 3.6
-        },
-        {
-          "arrival_rps": 0.53,
-          "decode_step_ms": 4.86,
-          "inflight": 2.0,
-          "response_s": 4.07,
-          "ttft_ms": 299.6,
-          "x": 0.53,
-          "y": 4.07
-        },
-        {
-          "arrival_rps": 0.91,
-          "decode_step_ms": 5.67,
-          "inflight": 4.0,
-          "response_s": 4.99,
-          "ttft_ms": 599.3,
-          "x": 0.91,
-          "y": 4.99
-        },
-        {
-          "arrival_rps": 1.42,
-          "decode_step_ms": 7.28,
-          "inflight": 8.0,
-          "response_s": 6.84,
-          "ttft_ms": 1198.5,
-          "x": 1.42,
-          "y": 6.84
-        },
-        {
-          "arrival_rps": 1.74,
-          "decode_step_ms": 8.9,
-          "inflight": 12.0,
-          "response_s": 8.7,
-          "ttft_ms": 1797.8,
-          "x": 1.74,
-          "y": 8.7
-        },
-        {
-          "arrival_rps": 1.96,
-          "decode_step_ms": 10.52,
-          "inflight": 16.0,
-          "response_s": 10.55,
-          "ttft_ms": 2397.1,
-          "x": 1.96,
-          "y": 10.55
-        },
-        {
-          "arrival_rps": 2.25,
-          "decode_step_ms": 13.75,
-          "inflight": 24.0,
-          "response_s": 14.25,
-          "ttft_ms": 3595.6,
-          "x": 2.25,
-          "y": 14.25
-        },
-        {
-          "arrival_rps": 2.43,
-          "decode_step_ms": 16.98,
-          "inflight": 32.0,
-          "response_s": 17.95,
-          "ttft_ms": 4794.1,
-          "x": 2.43,
-          "y": 17.95
-        },
-        {
-          "arrival_rps": 2.64,
-          "decode_step_ms": 23.45,
-          "inflight": 48.0,
-          "response_s": 25.36,
-          "ttft_ms": 7191.2,
-          "x": 2.64,
-          "y": 25.36
-        },
-        {
-          "arrival_rps": 2.76,
-          "decode_step_ms": 29.92,
-          "inflight": 64.0,
-          "response_s": 32.78,
-          "ttft_ms": 9588.3,
-          "x": 2.76,
-          "y": 32.78
-        }
-      ],
-      "fill": false,
-      "hardware": "1× H100 80GB SXM",
-      "label": "Voxtral Mini Realtime 4B TP1xPP1xDP1 BF16",
       "pointRadius": 3,
       "showLine": true,
       "spanGaps": false,
@@ -1528,7 +1401,7 @@
       "borderWidth": 2,
       "data": [
         {
-          "lat": 0.38,
+          "lat": 0.380404597664,
           "spec_alpha": 0.0,
           "spec_auto": false,
           "spec_beneficial": false,
@@ -1543,7 +1416,7 @@
           "y": 2629.0
         },
         {
-          "lat": 0.48,
+          "lat": 0.475801588285,
           "spec_alpha": 0.0,
           "spec_auto": false,
           "spec_beneficial": false,
@@ -1558,7 +1431,7 @@
           "y": 2101.75
         },
         {
-          "lat": 0.86,
+          "lat": 0.857389550772,
           "spec_alpha": 0.0,
           "spec_auto": false,
           "spec_beneficial": false,
@@ -1595,7 +1468,7 @@
       "borderWidth": 2,
       "data": [
         {
-          "lat": 13.39,
+          "lat": 12.39054687,
           "spec_alpha": 0.0,
           "spec_auto": false,
           "spec_beneficial": false,
@@ -1604,13 +1477,13 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "total_tps": 75,
+          "total_tps": 81,
           "users": 1,
           "x": 1,
-          "y": 75.0
+          "y": 81.0
         },
         {
-          "lat": 13.94,
+          "lat": 12.9429851909,
           "spec_alpha": 0.0,
           "spec_auto": false,
           "spec_beneficial": false,
@@ -1619,13 +1492,13 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "total_tps": 287,
+          "total_tps": 309,
           "users": 4,
           "x": 4,
-          "y": 71.75
+          "y": 77.25
         },
         {
-          "lat": 16.15,
+          "lat": 15.1527384745,
           "spec_alpha": 0.0,
           "spec_auto": false,
           "spec_beneficial": false,
@@ -1634,10 +1507,10 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "total_tps": 991,
+          "total_tps": 1056,
           "users": 16,
           "x": 16,
-          "y": 61.94
+          "y": 66.0
         }
       ],
       "hardware": "2× H100 80GB SXM",

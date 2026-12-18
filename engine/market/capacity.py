@@ -13,11 +13,15 @@ from data.use_case_modalities import model_workload_kind
 from engine.inference.constants import DATA_BATCH_SIZES
 from engine.inference.decision import compute_decision
 from engine.inference.embedding import compute_embedding
+from engine.inference.geometry import attention_residual_scratch_bytes
+from engine.inference.memory import compute_memory, sequence_capacity
+from engine.inference.overheads import effective_prefill_length
 from engine.inference.processing import compute_data, compute_data_capacity
 from engine.inference.results import DeploymentPeakResult
 from engine.inference.runtime import spec_runtime_for
 from engine.inference.speech import compute_realtime_max_users
 from engine.inference.sweeps import batch_axis_sweep
+from engine.market.demand import generated_tokens, local_context_supported
 
 
 def native_deployment_capacity(state, am, gpu: GPU, profile: dict) -> tuple[float, float]:
@@ -48,7 +52,15 @@ def native_deployment_capacity(state, am, gpu: GPU, profile: dict) -> tuple[floa
         return 0.0, 0.0
     seq = max(1, math.ceil(profile["in_len"]))
     native_profile = model.decision_profile if model.is_decision_model else model.embedding_profile
-    if native_profile is None or seq > native_profile.max_sequence_length:
+    if native_profile is None:
+        return 0.0, 0.0
+    query = bool(profile.get("embedding_query"))
+    limit = (
+        model.embedding_profile.input_limit(query=query)
+        if model.embedding_profile
+        else native_profile.max_sequence_length
+    )
+    if seq > limit:
         return 0.0, 0.0
     best_rps = 0.0
     for bs in DATA_BATCH_SIZES:
@@ -79,10 +91,39 @@ def native_deployment_capacity(state, am, gpu: GPU, profile: dict) -> tuple[floa
                 state.profiled_non_kv_gb,
                 am.prec,
                 state.prefill_efficiency,
+                query=query,
             )
             rps = embedding.rps if embedding else 0.0
         best_rps = max(best_rps, rps)
     return best_rps * 86400.0 * seq, best_rps
+
+
+def deployment_fits_request(state, me, prefix):
+    """Reuse the two phase budgets to check every shape before averaging."""
+    am, m, gpu = me["am"], me["model"], me["gpu"]
+    tp, pp, prec = am.tp, am.pp, am.prec
+    spec = spec_runtime_for(state, am, m)
+    draft_limit = spec.profile.draft_max_context if spec else 0
+    args = (m, tp, pp, gpu, state.mu, state.profiled_non_kv_gb, prec)
+    pre, dec = state.prefill_efficiency, state.decode_efficiency
+    pf_mem = compute_memory(*args, pre, spec)
+    dec_mem = compute_memory(*args, dec, spec)
+    prompts: dict[int, bool] = {}
+
+    def fits(shape):
+        if not pf_mem or not dec_mem or not local_context_supported(m, shape, draft_limit):
+            return False
+        prompt = shape["in_len"]
+        if prompt not in prompts:
+            fresh = effective_prefill_length(prompt, prefix)
+            scratch = attention_residual_scratch_bytes(m, fresh, prec, pp, tp)
+            prompts[prompt] = (
+                sequence_capacity(m, prompt, prec, pp, tp, spec, pf_mem, pre, scratch) > 0
+            )
+        mean = prompt + generated_tokens(m, shape) / 2
+        return prompts[prompt] and sequence_capacity(m, mean, prec, pp, tp, spec, dec_mem, dec) > 0
+
+    return fits
 
 
 def _deployment_capacity_for_profile(
@@ -100,7 +141,7 @@ def _deployment_capacity_for_profile(
     spend an interchangeable blended token budget.
     """
     in_len = int(profile["in_len"])
-    out_len = int(profile["out_len"])
+    out_len = generated_tokens(am.model, profile)
     prefix_rate = (
         state.prefix_hit_rate
         if prefix_hit_rate is None
@@ -135,7 +176,11 @@ def _deployment_capacity_for_profile(
         prefix_rate,
     )
     peak_rps = best.rps if best and best.rps > 0 else 0.0
-    tokens_per_request = max(float(profile["tokens_per_request"]), 1.0)
+    # Booking divides actual token capacity by the verbosity multiplier
+    # once. Only the inference probe needs integral output positions.
+    tokens_per_request = max(
+        float(profile["in_len"]) + profile["out_len"] / max(am.model.token_efficiency, 1e-6), 1.0
+    )
     daily_tokens = (
         peak_rps * 86400.0 * tokens_per_request / max(float(peak_factor), 1.0)
         if peak_rps > 0

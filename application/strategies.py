@@ -16,29 +16,9 @@ def set_model_spec(state: PlannerState, model_uid: int, method: str, spec_k: int
     am = state.find_model(model_uid)
     if am is None:
         return
-    method = str(method or "off")
-    selected_profile = None
-    if method != "off":
-        model = MODELS.get(am.model_key)
-        if model is None:
-            method = "off"
-        profiles = getattr(model, "speculative_profiles", ()) or ()
-        profile_methods = {getattr(p, "method", "") for p in profiles}
-        if method == "ngram":
-            # ngram needs no draft weights: available on any plain text model.
-            if (
-                model is None
-                or model.is_asr_model
-                or model.is_embedding_model
-                or model.is_decision_model
-            ):
-                method = "off"
-        elif method not in profile_methods:
-            method = "off"
-        else:
-            selected_profile = next(
-                (p for p in profiles if getattr(p, "method", "") == method), None
-            )
+    model = MODELS.get(am.model_key)
+    selected_profile = model.spec_profile(method) if model else None
+    method = selected_profile.method if selected_profile else "off"
     try:
         spec_k = int(spec_k)
     except (TypeError, ValueError):

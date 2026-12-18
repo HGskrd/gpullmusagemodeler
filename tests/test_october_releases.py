@@ -108,15 +108,15 @@ def test_ternary_residency_includes_vision_and_does_not_claim_fp4_compute(
 def test_embedding_serving_limits_and_pruned_hybrid_geometry():
     small = MODELS["pplx-embed-v2-late-0.6b"]
     assert (small.layers, small.attention_layers, small.linear_attention_layers) == (12, 6, 6)
-    assert small.total_params == 594321600
-    assert small.weight_bytes("bf16") == 594321600 * 4
+    assert small.total_params == 594_321_600 + 1024 * 128
+    assert small.weight_bytes("bf16") == (594_321_600 + 1024 * 128) * 4
     assert (small.embedding_profile.query_length, small.embedding_profile.document_length) == (
         1024,
         4096,
     )
     gemma = MODELS["embeddinggemma-2"]
     assert gemma.max_context_tokens == gemma.embedding_profile.max_sequence_length == 8192
-    assert (gemma.local_attention_window, gemma.global_head_dim) == (512, 512)
+    assert (gemma.local_attention_window, gemma.global_head_dim) == (1025, 512)
     assert gemma.embedding_profile.output_dim == 768
 
 

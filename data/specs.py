@@ -160,6 +160,9 @@ class QuantizationProfile:
     runtime_evidence: str = "runtime support requires a matching serving recipe"
     scheme: QuantizationScheme | None = None
     source_url: str = ""
+    # Extra expert matrices available beyond the first routed position.
+    # Excludes non-text towers, lookup tables and bundled draft modules.
+    inactive_expert_bytes: float | None = None
 
     def __post_init__(self) -> None:
         _storage_bytes(self.storage_format_counts)
@@ -175,6 +178,11 @@ class QuantizationProfile:
             or self.host_weight_bytes_override < 0
         ):
             raise ValueError("Invalid host weight byte total")
+        if (
+            self.inactive_expert_bytes is not None
+            and not 0 <= self.inactive_expert_bytes <= self.total_weight_bytes
+        ):
+            raise ValueError("Invalid inactive expert payload")
         shares = self.compute_precision_shares
         if shares and (
             any(

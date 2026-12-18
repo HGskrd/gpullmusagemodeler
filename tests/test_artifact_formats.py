@@ -81,7 +81,11 @@ def test_all_existing_artifacts_are_discoverable_including_larger_casts():
     for (key, artifact_id), profile in MODEL_ARTIFACT_PROFILES.items():
         assert artifact_id.endswith(profile.source_revision)
         assert len(profile.source_revision) == 40
-        assert any(o["key"] == artifact_id for o in artifact_options(MODELS[key]))
+        model = MODELS[key]
+        if profile.source_kind == "historical":
+            assert not any(o["key"] == artifact_id for o in artifact_options(model))
+            model = assignment(key, profile.precision_key, artifact_id=artifact_id).model
+        assert any(o["key"] == artifact_id for o in artifact_options(model))
         assert "estimated" in profile.compute_evidence
 
 

@@ -17,7 +17,7 @@ from engine.inference.geometry import (
     per_replica_kv_cache_bytes,
     per_replica_token_kv_cache_bytes,
 )
-from engine.inference.parallelism import kv_shards_for_heads, tp_supported
+from engine.inference.parallelism import pp_supported, tp_supported
 from engine.inference.results import MemoryResult
 from engine.inference.speculation import SpecRuntime
 
@@ -54,6 +54,18 @@ def peak_stage_weight_bytes(m: Model, prec: str, pp: int) -> float:
     )
 
 
+def draft_state_bytes(spec: SpecRuntime, pp: int, tp: int) -> float:
+    """Fixed recurrent and convolution histories per sequence on the busiest rank."""
+    state = spec.profile.draft_recurrent
+    if not state:
+        return 0.0
+    values = state.value_heads / math.gcd(state.value_heads, tp)
+    keys = state.key_heads / math.gcd(state.key_heads, tp)
+    matrix = values * state.head_dim**2 * state.matrix_bytes
+    conv = (2 * keys + values) * state.head_dim * (state.conv_kernel - 1) * state.conv_bytes
+    return math.ceil(state.layers / pp) * (matrix + conv)
+
+
 def draft_cache_bytes(
     spec: SpecRuntime, seq: float, pp: int, tp: int, target_bytes: float, *, read: bool = False
 ) -> float:
@@ -70,13 +82,17 @@ def draft_cache_bytes(
     length = max(min(seq, window) if window else seq, 0)
     top_k = p.draft_sparse_top_k
     kv_length = min(length, top_k) if read and top_k else length
-    row = 2 * heads * p.draft_head_dim * p.draft_kv_bytes
-    if p.weights_in_target and p.draft_kv_bytes == 1:
+    planes = 1 if p.draft_joint_kv else 2
+    row = planes * heads * p.draft_head_dim * p.draft_kv_bytes
+    if p.draft_index_bytes_per_token and p.draft_kv_bytes == 1:
         row += 4 * (row // 128)
     kv = row * kv_length
     # Each rank scans all index keys, even when the main cache is sharded.
     index = p.draft_index_bytes_per_token * length
-    return math.ceil(p.draft_layers / pp) * (kv / kv_shards_for_heads(heads, tp) + index)
+    # A standalone draft can have fewer heads than the target. For layouts
+    # lacking an exact head split, budget only complete aligned shards.
+    shards = math.gcd(heads, tp)
+    return math.ceil(p.draft_layers / pp) * (kv / shards + index) + draft_state_bytes(spec, pp, tp)
 
 
 def draft_flops(g: GPU, m: Model, prec: str, spec: SpecRuntime) -> float:
@@ -149,6 +165,8 @@ def sequence_capacity(
     empty_capacity: int = 0,
 ) -> int:
     """Concurrent sequences per replica, limited by the first stage to fill."""
+    if spec and not spec.supports_context(seq):
+        return 0
     if m.hybrid_moe:
         caches = hybrid_stage_cache_bytes(m, seq, prec, pp, tp, spec)
         weights = hybrid_stage_weights(m, tp, pp, prec, spec)
@@ -161,7 +179,7 @@ def sequence_capacity(
             for weight, cache in zip(weights, caches)
             if cache + scratch > 0
         )
-    cache = per_replica_kv_cache_bytes(m, seq, prec, pp, tp)
+    cache = per_replica_kv_cache_bytes(m, seq, prec, pp, tp, spec_tokens=spec.k if spec else 0)
     if spec:
         cache += draft_cache_bytes(spec, seq, pp, tp, cache)
     return int(mem.kv_budget / (cache + scratch)) if cache + scratch > 0 else empty_capacity
@@ -175,7 +193,11 @@ def resident_weights_per_gpu(
         return max(hybrid_stage_weights(m, tp, pp, prec, spec))
     resident = peak_stage_weight_bytes(m, prec, pp)
     if spec is not None:
-        resident += spec.additional_weight_bytes * _pp_peak_fraction(m, pp)
+        # A small companion cannot be spread across more stages than it
+        # has layers. Assume balanced, whole-layer placement for extra bytes.
+        state = spec.profile.draft_recurrent
+        layers = max(1, spec.profile.draft_layers + (state.layers if state else 0))
+        resident += spec.additional_weight_bytes * math.ceil(layers / pp) / layers
     return resident / tp
 
 
@@ -190,7 +212,7 @@ def compute_memory(
     eff: EfficiencyParams,
     spec: Optional[SpecRuntime] = None,
 ) -> Optional[MemoryResult]:
-    if not 1 <= pp <= m.pipeline_blocks or not tp_supported(m, tp):
+    if not pp_supported(m, pp) or not tp_supported(m, tp):
         return None
     if resolve_execution(g, m, prec).status == "unsupported":
         return None
@@ -202,13 +224,19 @@ def compute_memory(
         return None
     kv_reserved = available - weights
     kv_budget = kv_reserved * (1 - eff.kv_slack)
+    if m.hybrid_moe:
+        kv_per_token = max(hybrid_stage_cache_bytes(m, 1, prec, pp, tp, spec, tokens_only=True))
+    else:
+        kv_per_token = per_replica_token_kv_cache_bytes(m, 1.0, prec, pp, tp)
+        if spec:
+            kv_per_token += draft_cache_bytes(spec, 1, pp, tp, kv_per_token) - draft_state_bytes(
+                spec, pp, tp
+            )
     return MemoryResult(
         requested=requested,
         weights=weights,
         profiled_non_kv=profiled_non_kv,
         kv_reserved=kv_reserved,
         kv_budget=kv_budget,
-        kv_per_token=max(hybrid_stage_cache_bytes(m, 1, prec, pp, tp, spec, tokens_only=True))
-        if m.hybrid_moe
-        else per_replica_token_kv_cache_bytes(m, 1.0, prec, pp, tp),
+        kv_per_token=kv_per_token,
     )

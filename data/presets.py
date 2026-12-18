@@ -54,6 +54,7 @@ EMBEDDING_DOC_PRESETS = {
     "Passage": [0, 10, 75, 15, 0, 0, 0],
     "Doc": [0, 5, 15, 40, 30, 10, 0],
     "Long doc": [0, 0, 2, 8, 15, 55, 20],
+    "Extended": [0, 0, 0, 0, 0, 0, 100],
 }
 
 TASK_PRESETS = {

@@ -108,8 +108,7 @@ class ModelCatalogTests(unittest.TestCase):
             with self.subTest(model=key):
                 self.assertIn(archived.replaced_by, MODELS)
                 self.assertTrue(archived.source.startswith("https://"))
-                if archived.source_revision:
-                    self.assertRegex(archived.source_revision, r"^[0-9a-f]{40}$")
+                self.assertRegex(archived.source_revision, r"^[0-9a-f]{40}$")
 
     def test_audited_open_models_have_pinned_primary_sources(self):
         for key, source in OPEN_MODEL_ARCHITECTURE_SOURCES.items():
@@ -126,12 +125,11 @@ class ModelCatalogTests(unittest.TestCase):
                 self.assertRegex(source.revision, r"^[0-9a-f]{40}$")
                 self.assertIn(source.revision, source.config_url)
 
-    def test_every_visible_model_has_pinned_sources_or_an_explicit_unpublished_reason(self):
+    def test_every_model_has_pinned_sources_or_an_explicit_unpublished_reason(self):
         from data.model_sources import UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES
 
-        visible = {key for key, model in MODELS.items() if not model.hidden}
         self.assertEqual(
-            visible - OPEN_MODEL_ARCHITECTURE_SOURCES.keys(),
+            MODELS.keys() - OPEN_MODEL_ARCHITECTURE_SOURCES.keys(),
             UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES.keys(),
         )
         for source in UNPUBLISHED_MODEL_ARCHITECTURE_SOURCES.values():
@@ -169,10 +167,10 @@ class ModelCatalogTests(unittest.TestCase):
             "gemini-flash-lite": ("Gemini 3.5 Flash-Lite", 0.30, 0.03, 2.50),
             "mistral-medium": ("Mistral Medium 3.5", 1.50, 0.15, 7.50),
             "mistral-large": ("Mistral Large 3", 0.50, 0.05, 1.50),
-            "mistral-small": ("Mistral Small 4", 0.15, 0.015, 0.60),
+            "mistral-small": ("Mistral Small 4", 0.15, 0.15, 0.60),
             "codestral-2501": ("Codestral", 0.30, 0.03, 0.90),
             "grok-4.6": ("Grok 4.6", 2.00, 0.50, 6.00),
-            "deepseek-v4-flash": ("DeepSeek V4.1 Flash 1017", 0.18125, 0.003625, 0.725),
+            "deepseek-v4-flash": ("DeepSeek V4.1 Flash 1214", 0.18125, 0.003625, 0.725),
             "deepseek-v4-pro": ("DeepSeek V4 Pro 0813", 0.7975, 0.026583333333333334, 2.3925),
         }
 
@@ -240,7 +238,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(CLOUD_MODELS["gemini-flash-lite"]["max_context_tokens"], 1_048_576)
         self.assertEqual(CLOUD_MODELS["claude-opus"]["api_model"], "claude-opus-5")
         self.assertEqual(CLOUD_MODELS["claude-fable"]["api_model"], "claude-fable-5-1")
-        self.assertEqual(CLOUD_MODELS["grok-4.6"]["api_model"], "grok-4-6")
+        self.assertEqual(CLOUD_MODELS["grok-4.6"]["api_model"], "grok-4.6")
         self.assertEqual(CLOUD_MODELS["kimi-k3"]["api_model"], "kimi-k3")
         self.assertEqual(CLOUD_MODELS["command-a-03-2025"]["api_model"], "command-a-03-2025")
         self.assertEqual(CLOUD_MODELS["command-r7b-12-2024"]["api_model"], "command-r7b-12-2024")
@@ -249,10 +247,7 @@ class ModelCatalogTests(unittest.TestCase):
         for name, preset in CORPO_CLOUD_PRESETS.items():
             with self.subTest(preset=name):
                 self.assertTrue(set(preset["models"]) <= set(CLOUD_MODELS))
-                if name != "with_kimi":
-                    self.assertFalse(
-                        any(CLOUD_MODELS[key].get("legacy") for key in preset["models"])
-                    )
+                self.assertFalse(any(CLOUD_MODELS[key].get("legacy") for key in preset["models"]))
 
         self.assertIn("mistral-small", CORPO_CLOUD_PRESETS["current"]["models"])
         self.assertNotIn("mistral-large-2", CORPO_CLOUD_PRESETS["current"]["models"])
@@ -380,7 +375,7 @@ class ModelCatalogTests(unittest.TestCase):
 
         self.assertEqual(model.name, "Inkling 975B-A41B")
         self.assertEqual(model.cat, "Thinking Machines")
-        self.assertEqual(model.total_params, 975e9)
+        self.assertEqual(model.total_params, 952_377_623_626)
         self.assertEqual(model.active_params, 41e9)
         self.assertEqual(model.layers, 66)
         self.assertEqual(model.hidden_size, 6144)
@@ -401,7 +396,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertAlmostEqual(model.weight_gb("nvfp4"), 592.005, places=3)
 
         self.assertEqual(small.name, "Inkling-Small 276B-A12B")
-        self.assertEqual(small.total_params, 276e9)
+        self.assertEqual(small.total_params, 265_956_439_090)
         self.assertEqual(small.active_params, 12e9)
         self.assertEqual(small.layers, 42)
         self.assertEqual(small.local_attention_layers, 35)
@@ -416,7 +411,7 @@ class ModelCatalogTests(unittest.TestCase):
 
         self.assertEqual(model.name, "Command A+ 05-2026")
         self.assertEqual(model.cat, "Cohere")
-        self.assertEqual(model.size_label, "218B-A25B")
+        self.assertEqual(model.size_label, "219B-A25B")
         self.assertTrue(model.is_moe)
         self.assertEqual(model.layers, 32)
         self.assertEqual(model.num_heads, 128)
@@ -451,8 +446,8 @@ class ModelCatalogTests(unittest.TestCase):
             "command-a-plus-05-2026",
         )
 
-        self.assertEqual(command_r7b.size_label, "7B")
-        self.assertEqual(command_r7b.total_params, 7e9)
+        self.assertEqual(command_r7b.size_label, "8B")
+        self.assertEqual(command_r7b.total_params, 8_028_033_024)
         self.assertTrue({"tools", "ctx_128k"} <= command_r7b.capabilities)
         self.assertIn("proxy", command_r7b.attention_label)
         self.assertAlmostEqual(command_r7b.quality_confidence, 0.60)
@@ -460,7 +455,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(north.name, "North Mini Code 1.0 30B-A3B")
         self.assertEqual(north.size_label, "30B-A3B")
         self.assertTrue(north.is_moe)
-        self.assertEqual(north.total_params, 30e9)
+        self.assertEqual(north.total_params, 30_484_303_872)
         self.assertEqual(north.active_params, 3e9)
         self.assertTrue({"tools", "ctx_128k"} <= north.capabilities)
         self.assertEqual(north.layers, 49)
@@ -475,8 +470,8 @@ class ModelCatalogTests(unittest.TestCase):
                 tiny = MODELS[key]
 
                 self.assertEqual(tiny.name, name)
-                self.assertEqual(tiny.size_label, "3.4B")
-                self.assertEqual(tiny.total_params, 3.35e9)
+                self.assertEqual(tiny.size_label, "3.3B")
+                self.assertEqual(tiny.total_params, 3_349_227_520)
                 self.assertFalse(tiny.is_moe)
                 self.assertEqual(tiny.capabilities, frozenset())
                 self.assertEqual(tiny.local_attention_layers, 24)
@@ -517,15 +512,16 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(model.sparse_attention_top_k, 512)
         self.assertEqual(model.sparse_indexer_heads, 64)
         self.assertEqual(model.sparse_indexer_head_dim, 128)
-        self.assertEqual(model.sparse_indexer_layers, 20)
+        self.assertEqual(model.sparse_indexer_layers, 21)
         self.assertEqual(
             model.attention_compression_ratios,
             DEEPSEEK_V4_FLASH_TARGET_COMPRESSION_RATIOS,
         )
         self.assertEqual(len(model.attention_compression_ratios), model.layers)
-        self.assertEqual(model.attention_compression_ratios.count(0), 4)
-        self.assertEqual(model.attention_compression_ratios.count(4), 20)
-        self.assertEqual(model.attention_compression_ratios.count(128), 19)
+        self.assertEqual(model.attention_compression_ratios.count(0), 2)
+        self.assertEqual(model.attention_compression_ratios.count(4), 21)
+        self.assertEqual(model.attention_compression_ratios.count(128), 20)
+        self.assertEqual(model.attention_compression_ratios[-2:], (128, 4))
         self.assertEqual(model.compressed_attention_window, 128)
         self.assertEqual(model.compressed_attention_indexer_ratio, 4)
         self.assertEqual(model.sparse_indexer_cache_bytes_per_token, 132.0)
@@ -540,7 +536,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(dspark.default_k, 7)
         self.assertIn(7, dspark.supported_ks)
         self.assertIn("DeepSeek-V4-Flash-0731", dspark.source)
-        self.assertEqual(DEEPSEEK_V4_FLASH_ARCH_CAPTURED_AT, "2026-08-19")
+        self.assertEqual(DEEPSEEK_V4_FLASH_ARCH_CAPTURED_AT, "2026-12-18")
         self.assertTrue(
             all(source.startswith("https://") for source in DEEPSEEK_V4_FLASH_ARCH_SOURCES)
         )
@@ -561,9 +557,9 @@ class ModelCatalogTests(unittest.TestCase):
 
         self.assertEqual(model.name, "Laguna M.1 225B-A23B")
         self.assertEqual(model.cat, "Poolside")
-        self.assertEqual(model.size_label, "225B-A23B")
+        self.assertEqual(model.size_label, "226B-A23B")
         self.assertTrue(model.is_moe)
-        self.assertEqual(model.total_params, 225e9)
+        self.assertEqual(model.total_params, 225_795_725_568)
         self.assertEqual(model.active_params, 23e9)
         self.assertEqual(model.layers, 70)
         self.assertEqual(model.num_heads, 64)
@@ -586,7 +582,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(model.cat, "Poolside")
         self.assertEqual(model.size_label, "33B-A3B")
         self.assertTrue(model.is_moe)
-        self.assertEqual(model.total_params, 33e9)
+        self.assertEqual(model.total_params, 33_442_617_088)
         self.assertEqual(model.active_params, 3e9)
         self.assertEqual(model.max_context_tokens, 256 * 1024)
         self.assertEqual(model.layers, 40)
@@ -607,7 +603,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(model.cat, "Poolside")
         self.assertEqual(model.size_label, "118B-A8B")
         self.assertTrue(model.is_moe)
-        self.assertEqual(model.total_params, 118e9)
+        self.assertEqual(model.total_params, 117_561_977_600)
         self.assertEqual(model.active_params, 8e9)
         self.assertEqual(model.max_context_tokens, 1024 * 1024)
         self.assertEqual(model.layers, 48)
@@ -635,8 +631,8 @@ class ModelCatalogTests(unittest.TestCase):
         model = MODELS["glm53"]
 
         self.assertEqual(model.name, "GLM-5.3 744B-A40B")
-        self.assertEqual(model.total_params, 744e9)
-        self.assertEqual(model.active_params, 40e9)
+        self.assertEqual(model.total_params, 743_377_019_904)
+        self.assertEqual(model.active_params, 40_298_947_584)
         self.assertEqual(model.layers, 78)
         self.assertEqual(model.hidden_size, 6144)
         self.assertEqual(model.num_heads, 64)
@@ -677,7 +673,8 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(model.sparse_attention_top_k, 2048)
         self.assertEqual(model.sparse_indexer_layers, 11)
         self.assertEqual(model.sparse_indexer_compression_ratio, 4)
-        self.assertEqual(model.sparse_indexer_cache_elements_per_compressed_token, 4096)
+        self.assertEqual(model.sparse_indexer_cache_elements_per_compressed_token, 128)
+        self.assertEqual(model.sparse_indexer_cache_bytes_per_token, 132)
         self.assertEqual(model.max_context_tokens, 1024 * 1024)
         self.assertEqual(model.moe_routed_experts, 288)
         self.assertEqual(model.moe_active_experts, 8)
@@ -701,7 +698,11 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertIsNotNone(runtime)
         assert runtime is not None
         self.assertEqual(runtime.k, 1)
-        self.assertEqual(runtime.draft_weight_bytes, GLM53_FLASH_MTP_FP8_WEIGHT_BYTES)
+        self.assertEqual(runtime.additional_weight_bytes, GLM53_FLASH_MTP_FP8_WEIGHT_BYTES)
+        self.assertAlmostEqual(
+            runtime.draft_weight_bytes / runtime.additional_weight_bytes,
+            GLM53_FLASH_MTP_ACTIVE_PARAMS / GLM53_FLASH_MTP_RESIDENT_PARAMS,
+        )
 
     def test_audited_hybrid_and_long_context_entries_use_published_geometry(self):
         q397 = MODELS["qwen38-2.4t-a95b"]
@@ -721,7 +722,7 @@ class ModelCatalogTests(unittest.TestCase):
         mimo = MODELS["mimo-v2.5"]
         self.assertEqual((mimo.layers, mimo.hidden_size), (48, 4096))
         self.assertEqual((mimo.local_attention_layers, mimo.local_attention_window), (39, 128))
-        self.assertEqual((mimo.local_kv_heads, mimo.global_kv_heads), (4, 8))
+        self.assertEqual((mimo.local_kv_heads, mimo.global_kv_heads), (8, 4))
         self.assertEqual(mimo.max_context_tokens, 1024 * 1024)
 
         self.assertEqual(MODELS["laguna-m1"].layers, 70)
@@ -734,8 +735,8 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(model.cat, "Gemma")
         self.assertEqual(model.size_label, "12B")
         self.assertFalse(model.is_moe)
-        self.assertEqual(model.total_params, 11.95e9)
-        self.assertEqual(model.active_params, 11.95e9)
+        self.assertEqual(model.total_params, 11_959_730_224)
+        self.assertEqual(model.active_params, 11_907_350_320)
         self.assertEqual(model.layers, 48)
         self.assertEqual(model.attention_layer_count, 48)
         self.assertEqual(model.local_attention_layers, 40)
@@ -752,13 +753,13 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertAlmostEqual(model.quality, aa_intelligence_to_quality(25.0))
         self.assertAlmostEqual(model.token_efficiency, aa_output_tokens_to_efficiency(12.0))
         self.assertAlmostEqual(model.quality_confidence, 0.65)
-        self.assertEqual(kv_bytes_per_token(model, "bf16"), 172_032)
-        self.assertEqual(kv_cache_bytes_for_sequence(model, 32_768, "bf16"), 436_207_616)
+        self.assertEqual(kv_bytes_per_token(model, "bf16"), 344_064)
+        self.assertEqual(kv_cache_bytes_for_sequence(model, 32_768, "bf16"), 872_415_232)
 
     def test_gemma4_31b_catalog_and_assistant_match_official_configs(self):
         model = MODELS["g31"]
 
-        self.assertEqual(model.total_params, 30.7e9)
+        self.assertEqual(model.total_params, 31_273_088_876)
         self.assertEqual(model.layers, 60)
         self.assertEqual(model.hidden_size, 5376)
         self.assertEqual(model.num_heads, 32)
@@ -812,7 +813,8 @@ class ModelCatalogTests(unittest.TestCase):
                     self.assertEqual(mtp.supported_ks, (1,))
                 else:
                     self.assertEqual(
-                        {p.method for p in model.speculative_profiles}, {"dspine", "draft_model"}
+                        {p.method for p in model.speculative_profiles},
+                        {"dspine", "qwen35-4b", "qwen35-08b", "llama32-1b"},
                     )
 
     def test_qwen38_27b_fp8_artifact_is_exact_and_smaller_than_native(self):
@@ -850,7 +852,7 @@ class ModelCatalogTests(unittest.TestCase):
             "lfm2-700m": ("LFM2 700M", 742_489_344, 742_489_344, 16, 6, 1536, 24, 8, False),
             "lfm2.5-2.6b": ("LFM2.5 2.6B", 2_697_198_592, 2_697_198_592, 30, 8, 2048, 32, 8, False),
             "lfm2.5-8b-a1b": ("LFM2.5 8B-A1.5B", 8_467_856_832, 1.5e9, 24, 6, 2048, 32, 8, False),
-            "lfm2-24b-a2b": ("LFM2 24B-A2.3B", 24e9, 2.3e9, 40, 10, 2048, 32, 8, False),
+            "lfm2-24b-a2b": ("LFM2 24B-A2.3B", 23_843_661_440, 2.3e9, 40, 10, 2048, 32, 8, False),
         }
 
         for key, (
@@ -906,7 +908,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertIn("language self-attention BF16", profile.retained)
         expected_storage = 2 * 10_464_098_156 + 10_404_495_360 + 1_300_561_920 + 4 * 360
         self.assertAlmostEqual(
-            model.weight_bytes_per_param("nvfp4"), expected_storage / 30.7e9, places=9
+            model.weight_bytes_per_param("nvfp4"), expected_storage / 31_273_088_876, places=9
         )
         self.assertAlmostEqual(model.kv_cache_bytes_per_elem("nvfp4"), 1.0)
 
@@ -915,18 +917,20 @@ class ModelCatalogTests(unittest.TestCase):
         qwen = MODELS["qwen38-2.4t-a95b"]
 
         self.assertEqual(get_quantization_profile("q35", "nvfp4").source_kind, "exact")
-        self.assertAlmostEqual(q35.weight_bytes_per_param("nvfp4"), 0.726225620, places=6)
+        self.assertAlmostEqual(
+            q35.weight_bytes_per_param("nvfp4"), 25_417_896_688 / 35_107_181_936, places=6
+        )
         self.assertEqual(qwen.quantization_profile("nvfp4").total_weight_bytes, 1_444_420_107_432)
         self.assertLess(qwen.weight_gb("nvfp4"), qwen.weight_gb("fp8"))
 
     def test_rwkv7_g1_catalog_family_uses_recurrent_state(self):
         expected = {
-            "rwkv7-g1d-01b": (0.1e9, 12, 768, False),
-            "rwkv7-g1d-04b": (0.4e9, 24, 1024, False),
-            "rwkv7-g1f-15b": (1.5e9, 24, 2048, True),
-            "rwkv7-g1f-29b": (2.9e9, 32, 2560, True),
-            "rwkv7-g1g-72b": (7.2e9, 32, 4096, True),
-            "rwkv7-g1g-133b": (13.3e9, 61, 4096, True),
+            "rwkv7-g1d-01b": (191_084_544, 12, 768, False),
+            "rwkv7-g1d-04b": (450_834_432, 24, 1024, False),
+            "rwkv7-g1f-15b": (1_527_668_736, 24, 2048, True),
+            "rwkv7-g1f-29b": (2_948_065_280, 32, 2560, True),
+            "rwkv7-g1g-72b": (7_199_932_416, 32, 4096, True),
+            "rwkv7-g1g-133b": (13_270_298_624, 61, 4096, True),
         }
 
         for key, (params, layers, hidden_dim, supports_tools) in expected.items():
@@ -935,7 +939,8 @@ class ModelCatalogTests(unittest.TestCase):
 
                 self.assertEqual(model.cat, "RWKV")
                 self.assertEqual(model.total_params, params)
-                self.assertEqual(model.active_params, params)
+                self.assertEqual(model.active_params, params - 65_536 * hidden_dim)
+                self.assertEqual(model.gpu_weight_bytes("bf16"), 2 * params)
                 self.assertFalse(model.is_moe)
                 self.assertEqual(model.layers, layers)
                 self.assertEqual(model.hidden_size, hidden_dim)
@@ -951,7 +956,10 @@ class ModelCatalogTests(unittest.TestCase):
                 self.assertNotIn("ctx_128k", model.capabilities)
                 self.assertEqual("tools" in model.capabilities, supports_tools)
                 self.assertEqual(kv_cache_bytes_for_sequence(model, 8192, "bf16"), 0.0)
-                self.assertGreater(linear_attention_state_bytes(model, "bf16"), 0.0)
+                self.assertEqual(
+                    linear_attention_state_bytes(model, "bf16"),
+                    layers * hidden_dim * (4 * 64 + 2 * 2),
+                )
 
     def test_voxtral_realtime_catalog_entry_uses_streaming_profile(self):
         model = MODELS["voxtral-realtime-mini-4b"]
@@ -959,7 +967,7 @@ class ModelCatalogTests(unittest.TestCase):
 
         self.assertEqual(model.name, "Voxtral Mini Realtime 4B")
         self.assertEqual(model.cat, "Audio")
-        self.assertEqual(model.total_params, 4.37e9)
+        self.assertEqual(model.total_params, 4_429_679_360)
         self.assertEqual(model.layers, 26)
         self.assertEqual(model.num_heads, 32)
         self.assertEqual(model.kv_heads, 8)
@@ -974,7 +982,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertAlmostEqual(profile.audio_ms_per_token, 80.0)
         self.assertAlmostEqual(profile.tokens_per_second, 12.5)
         self.assertEqual(profile.state_tokens, 8192)
-        self.assertEqual(profile.audio_encoder_params, 0.97e9)
+        self.assertEqual(profile.audio_encoder_params, 970_395_392)
         self.assertEqual(profile.audio_tokens_per_step, 4)
         self.assertEqual(profile.audio_attention_layers, 32)
         self.assertEqual(profile.audio_attention_heads, 32)
@@ -989,7 +997,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(model.cat, "Audio")
         self.assertEqual(model.size_label, "8B")
         self.assertFalse(model.is_moe)
-        self.assertEqual(model.total_params, 8.0e9)
+        self.assertEqual(model.total_params, 8_018_587_648)
         self.assertEqual(model.layers, 36)
         self.assertEqual(model.num_heads, 32)
         self.assertEqual(model.kv_heads, 8)
@@ -1006,9 +1014,9 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(profile.state_tokens, 8192)
         self.assertAlmostEqual(profile.audio_ms_per_token, 160.0)
         self.assertAlmostEqual(profile.tokens_per_second, 6.25)
-        self.assertEqual(profile.audio_encoder_params, 1.2e9)
+        self.assertEqual(profile.audio_encoder_params, 117_472_256)
         self.assertEqual(profile.audio_tokens_per_step, 1)
-        self.assertEqual(profile.audio_attention_layers, 16)
+        self.assertEqual(profile.audio_attention_layers, 6)
         self.assertEqual(profile.audio_attention_heads, 64)
         self.assertEqual(profile.audio_attention_head_dim, 16)
 
@@ -1064,7 +1072,7 @@ class ModelCatalogTests(unittest.TestCase):
         expected = {
             "gemma-4-e2b-asr": ("Gemma 4 E2B ASR", 5_123_178_051, False),
             "gemma-4-e4b-asr": ("Gemma 4 E4B ASR", 7_996_156_490, False),
-            "gemma-4-12b-unified-asr": ("Gemma 4 12B Unified ASR", 11.95e9, False),
+            "gemma-4-12b-unified-asr": ("Gemma 4 12B Unified ASR", 11_959_730_224, False),
             "microsoft-vibevoice-asr-streaming-1.5b": (
                 "Microsoft VibeVoice ASR Streaming 1.5B",
                 2_814_116_321,
@@ -1077,12 +1085,12 @@ class ModelCatalogTests(unittest.TestCase):
             ),
             "nvidia-nemotron-speech-streaming-0.6b": (
                 "NVIDIA Nemotron Speech Streaming 0.6B",
-                0.6e9,
+                618_084_865,
                 True,
             ),
             "nvidia-nemotron-3.5-asr-streaming-0.6b": (
                 "NVIDIA Nemotron 3.5 ASR Streaming 0.6B",
-                0.6e9,
+                637_997_088,
                 True,
             ),
             "nvidia-parakeet-unified-0.6b": ("NVIDIA Parakeet Unified 0.6B", 0.6e9, True),
@@ -1092,15 +1100,15 @@ class ModelCatalogTests(unittest.TestCase):
                 0.6e9,
                 True,
             ),
-            "kyutai-stt-1b-en-fr": ("Kyutai STT 1B EN/FR", 1.0e9, True),
-            "kyutai-stt-2.6b-en": ("Kyutai STT 2.6B EN", 2.6e9, True),
-            "moonshine-streaming-tiny": ("Moonshine Streaming Tiny 34M", 34e6, True),
-            "moonshine-streaming-small": ("Moonshine Streaming Small 123M", 123e6, True),
-            "moonshine-streaming-medium": ("Moonshine Streaming Medium 245M", 245e6, True),
+            "kyutai-stt-1b-en-fr": ("Kyutai STT 1B EN/FR", 1_085_355_873, True),
+            "kyutai-stt-2.6b-en": ("Kyutai STT 2.6B EN", 2_713_270_113, True),
+            "moonshine-streaming-tiny": ("Moonshine Streaming Tiny 34M", 44_054_721, True),
+            "moonshine-streaming-small": ("Moonshine Streaming Small 123M", 140_135_225, True),
+            "moonshine-streaming-medium": ("Moonshine Streaming Medium 245M", 265_898_113, True),
             "fun-asr-nano-2512": ("Fun-ASR-Nano 2512 800M", 800e6, True),
-            "granite-4.0-1b-speech": ("Granite 4.0 1B Speech", 1.0e9, False),
-            "cohere-transcribe-03-2026": ("Cohere Transcribe 03-2026 2B", 2.0e9, False),
-            "nvidia-parakeet-tdt-0.6b-v3": ("NVIDIA Parakeet TDT 0.6B v3", 0.6e9, False),
+            "granite-4.0-1b-speech": ("Granite 4.0 1B Speech", 2_313_207_132, False),
+            "cohere-transcribe-03-2026": ("Cohere Transcribe 03-2026 2B", 2_065_804_048, False),
+            "nvidia-parakeet-tdt-0.6b-v3": ("NVIDIA Parakeet TDT 0.6B v3", 627_057_286, False),
         }
 
         for key, (name, params, streaming) in expected.items():
@@ -1141,7 +1149,8 @@ class ModelCatalogTests(unittest.TestCase):
                 self.assertEqual(model.capabilities, frozenset())
                 self.assertFalse(profile.streaming)
                 self.assertEqual(profile.audio_ms_per_token, 40.0)
-                self.assertEqual(profile.tokens_per_second, 25.0)
+                self.assertEqual(profile.audio_embedding_rate, 25.0)
+                self.assertEqual(profile.tokens_per_second, 6)
                 self.assertEqual(profile.state_tokens, 750)
                 self.assertEqual(profile.target_delay_ms, 30000)
                 self.assertEqual(profile.audio_encoder_params, audio_encoder_params)
@@ -1158,9 +1167,9 @@ class ModelCatalogTests(unittest.TestCase):
 
         self.assertEqual(model.name, "NVIDIA Nemotron 3.5 ASR Streaming 0.6B")
         self.assertEqual(model.cat, "Audio")
-        self.assertEqual(model.size_label, "0.6B")
+        self.assertEqual(model.size_label, "0.64B")
         self.assertFalse(model.is_moe)
-        self.assertEqual(model.total_params, 0.6e9)
+        self.assertEqual(model.total_params, 637_997_088)
         self.assertEqual(model.layers, 24)
         self.assertEqual(model.hidden_size, 1024)
         self.assertEqual(model.local_attention_layers, 24)
@@ -1172,8 +1181,8 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(profile.source, "nvidia/nemotron-3.5-asr-streaming-0.6b")
         self.assertEqual(profile.state_tokens, 56)
         self.assertEqual(profile.target_delay_ms, 560)
-        self.assertAlmostEqual(profile.audio_ms_per_token, 560.0)
-        self.assertAlmostEqual(profile.tokens_per_second, 1000.0 / 560.0)
+        self.assertAlmostEqual(profile.audio_ms_per_token, 80.0)
+        self.assertAlmostEqual(profile.audio_chunk_seconds, 0.56)
 
     def test_embedding_catalog_entries_cover_dense_and_late_modes(self):
         expected = {
@@ -1185,13 +1194,13 @@ class ModelCatalogTests(unittest.TestCase):
             "mxbai-embed-2d-large-v1": ("single", 1024, 512),
             "mxbai-embed-xsmall-v1": ("single", 384, 4096),
             "deepset-mxbai-embed-de-large-v1": ("single", 1024, 512),
-            "mxbai-edge-colbert-v0-17m": ("late", 48, 32000),
-            "mxbai-edge-colbert-v0-32m": ("late", 64, 32000),
+            "mxbai-edge-colbert-v0-17m": ("late", 48, 512),
+            "mxbai-edge-colbert-v0-32m": ("late", 64, 512),
             "modernbert-embed-base": ("single", 768, 8192),
             "kalm-mini-it-v15": ("single", 896, 512),
             "pplx-embed-v1-0.6b": ("single", 1024, 32768),
             "pplx-embed-v1-4b": ("single", 2560, 32768),
-            "pplx-embed-v1-late-0.6b": ("late", 128, 32768),
+            "pplx-embed-v1-late-0.6b": ("late", 128, 512),
             "cohere-embed-v4-0": ("single", 1536, 128000),
             "nvidia-nemotron-3-embed-8b": ("single", 4096, 32768),
             "nvidia-nemotron-3-embed-1b": ("single", 2048, 32768),
@@ -1221,8 +1230,8 @@ class ModelCatalogTests(unittest.TestCase):
 
     def test_nemotron_3_embed_entries_use_official_encoder_configs(self):
         expected = {
-            "nvidia-nemotron-3-embed-8b": (8.36e9, 34, 4096, 32, 8, 128, 4096),
-            "nvidia-nemotron-3-embed-1b": (1.14e9, 16, 2048, 24, 8, 128, 2048),
+            "nvidia-nemotron-3-embed-8b": (7_952_683_008, 34, 4096, 32, 8, 128, 4096),
+            "nvidia-nemotron-3-embed-1b": (1_140_918_272, 16, 2048, 24, 8, 128, 2048),
         }
         for key, (
             params,
@@ -1262,7 +1271,7 @@ class ModelCatalogTests(unittest.TestCase):
         model = MODELS["minimax3"]
 
         self.assertEqual(model.name, "MiniMax M3 428B-A23B")
-        self.assertEqual(model.total_params, 428e9)
+        self.assertEqual(model.total_params, 427_040_140_160)
         self.assertEqual(model.active_params, 23e9)
         self.assertTrue(model.is_moe)
         self.assertEqual(model.layers, 60)
@@ -1435,7 +1444,9 @@ class ModelCatalogTests(unittest.TestCase):
             "dflash": (0.0, 0.2),
             "dspark": (0.0, 0.25),
             "dspine": (0.0, 0.25),
-            "draft_model": (0.0, 1.0),
+            "qwen35-4b": (0.0, 1.0),
+            "qwen35-08b": (0.0, 1.0),
+            "llama32-1b": (0.0, 1.0),
             "ngram": (0.0, 0.0),
         }
         seen = 0
@@ -1580,7 +1591,9 @@ class ModelCatalogTests(unittest.TestCase):
     def test_hy4_preview_geometry_and_uncalibrated_mtp_boundary(self):
         model = MODELS["hy4-preview"]
 
-        self.assertEqual((model.total_params, model.active_params), (770e9, 49e9))
+        self.assertEqual(
+            (model.total_params, model.active_params), (779_960_992_733, 48_315_154_333)
+        )
         self.assertEqual((model.layers, model.hidden_size), (78, 6144))
         self.assertEqual((model.mla_kv_dim, model.mla_rope_dim), (512, 64))
         self.assertEqual(model.sparse_attention_top_k, 2048)

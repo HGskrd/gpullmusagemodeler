@@ -39,7 +39,7 @@ def fixed_paged_oh(seq_len: float, eff: EfficiencyParams, scale: float = 1.0) ->
 def effective_prefill_length(seq_len: int, prefix_hit_rate: float) -> int:
     hit_rate = min(max(prefix_hit_rate, 0.0), 1.0)
     miss_rate = 1.0 - hit_rate
-    if seq_len <= 0 or miss_rate <= 0:
+    if seq_len <= 0:
         return 0
     return max(1, math.ceil(seq_len * miss_rate))
 
@@ -48,5 +48,55 @@ def _moe_tail_multiplier(m: Model, eff: EfficiencyParams) -> float:
     return eff.moe_imbalance if m.is_moe else 1.0
 
 
-def _active_weight_bytes(m: Model, prec: str, phase: str = "decode") -> float:
-    return m.active_weight_bytes(prec, phase) * max(m.parameter_passes, 1.0)
+def _active_weight_bytes(
+    m: Model, prec: str, phase: str = "decode", *, positions: int = 1
+) -> float:
+    """Expected bytes read per forward, before TP/PP, for one microbatch.
+
+    The first position reads its shared trunk and selected experts. Each
+    previously untouched expert has probability (1 - k/E) of staying unused
+    per additional position, under independent uniform routing. Use remaining
+    GPU-resident bytes as a conservative proxy for the unselected pool.
+    Offloaded tables and separately charged lookup tables never enter it.
+    """
+    active = m.active_weight_bytes(prec, phase)
+    if m.is_moe and positions > 1 and not m.hybrid_moe:
+        resident = m.gpu_weight_bytes(prec)
+        if not m.conditional_memory_on_host:
+            resident -= m.conditional_memory_weight_bytes
+        remaining = max(resident - active, 0.0)
+        profile = m.quantization_profile(prec)
+        if (
+            profile
+            and profile.inactive_expert_bytes is not None
+            and m.execution_backend != "expanded"
+        ):
+            remaining = min(remaining, profile.inactive_expert_bytes)
+        if m.key == "qwen38-flash-next":
+            # Qwen 3.8: the 51B N-gram table and prediction layers stay
+            # resident, but only the 48 target layers route these matrices.
+            inactive = (
+                m.layers
+                * (m.moe_routed_experts - m.moe_active_experts)
+                * 3
+                * m.hidden_size
+                * m.moe_intermediate_dim
+            )
+            packed = {"bf16": 2.0, "fp8": 1 + 2 / 128**2, "nvfp4": 9 / 16, "mxfp4": 17 / 32}
+            width = (
+                2.0
+                if m.execution_backend == "expanded"
+                else packed.get(prec, m.weight_bytes_per_param(prec))
+            )
+            remaining = min(remaining, inactive * width)
+        experts, top_k = m.moe_routed_experts, m.moe_active_experts
+        if 0 < top_k < experts:
+            coverage = -math.expm1((positions - 1) * math.log1p(-top_k / experts))
+            # Heterogeneous widths and inactive towers can inflate the
+            # resident proxy. Never exceed a separate read per position.
+            active += min(remaining * coverage, (positions - 1) * active)
+        elif experts == 0:
+            # Heterogeneous/pruned routers lack one global E. A disjoint
+            # read bound is safer than silently reusing one token's experts.
+            active += min(remaining, (positions - 1) * active)
+    return active * max(m.parameter_passes, 1.0)

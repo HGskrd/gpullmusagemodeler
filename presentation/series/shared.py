@@ -11,6 +11,7 @@ from data import (
 from engine.inference.parallelism import strategy_label
 from engine.inference.runtime import spec_optimization_for
 from engine.inference.speculation import SpecRuntime, resolve_spec_runtime
+from presentation.cards.labels import STANDALONE_DRAFT_LABELS
 
 
 def _style(model: Model, is_b: bool) -> dict:
@@ -85,14 +86,13 @@ def _label(
     decode_label = strategy_label(am.tp, am.pp, am.dp)
     spec_suffix = ""
     if spec_meta is not None:
-        if spec_meta["spec_method"] == "off":
+        method = spec_meta["spec_method"]
+        name = STANDALONE_DRAFT_LABELS.get(method, method.upper())
+        if method == "off":
             spec_suffix = " · Spec off"
         elif spec_meta["spec_beneficial"]:
             auto = " Auto→" if spec_meta["spec_auto"] else " "
-            spec_suffix = (
-                f" · {spec_meta['spec_method'].upper()}{auto}k={spec_meta['spec_k']} "
-                f"α={spec_meta['spec_alpha']:.0%}"
-            )
+            spec_suffix = f" · {name}{auto}k={spec_meta['spec_k']} α={spec_meta['spec_alpha']:.0%}"
         else:
             candidate = (
                 f"best k={spec_meta['spec_k']}"
@@ -100,8 +100,7 @@ def _label(
                 else "no feasible candidate"
             )
             spec_suffix = (
-                f" · Spec off (Auto {spec_meta['spec_method'].upper()} @"
-                f"{spec_meta['spec_probe_concurrency']}, {candidate})"
+                f" · Spec off (Auto {name} @{spec_meta['spec_probe_concurrency']}, {candidate})"
             )
     precision_label = model.weight_precision_display(am.prec, am.prec.upper())
     if include_prefill:

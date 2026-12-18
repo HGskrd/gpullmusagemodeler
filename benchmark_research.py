@@ -151,6 +151,8 @@ def _iter_pairs(
             "total_parameters": model.total_params,
             "active_parameters": model.active_params,
             "max_context_tokens": model.max_context_tokens,
+            "max_input_tokens": model.max_input_tokens or model.max_context_tokens,
+            "max_output_tokens": model.max_output_tokens or model.max_context_tokens,
             "architecture_note": model.architecture_note,
             "source": {
                 "repository": source.repository,

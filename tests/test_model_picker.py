@@ -81,7 +81,7 @@ class ModelPickerRouteTests(unittest.TestCase):
         self.assertIn("fit-fits", small)
         self.assertIn("fits on 1", small)
         self.assertIn('data-pass-fit="1"', small)
-        self.assertIn("16.0 GB BF16", small)
+        self.assertIn("16.1 GB BF16", small)
         huge = _row_html(html, HUGE)
         self.assertIn("doesn&#39;t fit", huge)
         self.assertIn('data-pass-fit="0"', huge)

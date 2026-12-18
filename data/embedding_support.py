@@ -88,6 +88,7 @@ def _modernbert_embed_model(
     key: str,
     name: str,
     color: str,
+    params: int,
     profile: EmbeddingProfile,
 ) -> Model:
     return Model(
@@ -95,8 +96,8 @@ def _modernbert_embed_model(
         name,
         "Embeddings",
         color,
-        149e6,
-        149e6,
+        params,
+        params,
         False,
         22,
         12,
@@ -162,6 +163,7 @@ def _cohere_embed_v4_model() -> Model:
         hidden_dim=2048,
         local_attention_layers=24,
         local_attention_window=4096,
+        max_context_tokens=128000,
         attention_label="managed multimodal encoder proxy, ctx 128k",
         capabilities_override=frozenset(),
         embedding_profile=EmbeddingProfile(

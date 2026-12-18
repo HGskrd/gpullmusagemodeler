@@ -141,6 +141,8 @@ def draft_seconds(
     reads = 0.0
     if prefill:
         prefix = max(length - positions, 0)
+        if prefix:
+            reads = batch * draft_cache_bytes(spec, prefix, 1, tp, 0, read=True)
         pairs = _causal_attention_pairs(length, m.sparse_attention_top_k) - _causal_attention_pairs(
             prefix, m.sparse_attention_top_k
         )

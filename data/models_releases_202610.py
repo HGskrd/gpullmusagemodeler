@@ -38,9 +38,10 @@ def _register(
     artifact_exact: bool = True,
     container: str = "safetensors",
     source_note: str = "",
+    captured_at: str = RELEASE_CAPTURED_AT,
 ) -> None:
     note = (
-        f"License: {license_name}. Captured {RELEASE_CAPTURED_AT}. "
+        f"License: {license_name}. Captured {captured_at}. "
         "Closed-form capacity estimate; throughput and quality are uncalibrated. "
         + model.architecture_note
     )
@@ -80,7 +81,7 @@ def _register(
         "repository": repository,
         "revision": revision,
         "license": license_name,
-        "captured_at": RELEASE_CAPTURED_AT,
+        "captured_at": captured_at,
         "checkpoint_bytes": artifact_bytes,
         "storage_evidence": storage_evidence,
         "notes": note + " " + source_note,
@@ -107,7 +108,7 @@ def _register(
         notes=note + " " + source_note,
         quant_algo="Unquantized" if precision == "bf16" else model.native_precision_display,
         kv_cache_format="BF16",
-        captured_at=RELEASE_CAPTURED_AT,
+        captured_at=captured_at,
         storage_evidence=storage_evidence,
         container=container,
         scheme=scheme,
@@ -143,6 +144,7 @@ _register(
             active_weight_params=595776512,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=151_669,
             kind="single",
             output_dim=1024,
             max_sequence_length=32768,
@@ -184,6 +186,7 @@ _register(
             active_weight_params=4021774336,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=151_665,
             kind="single",
             output_dim=2560,
             max_sequence_length=32768,
@@ -225,6 +228,7 @@ _register(
             active_weight_params=7567295488,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=151_665,
             kind="single",
             output_dim=4096,
             max_sequence_length=32768,
@@ -257,7 +261,6 @@ _register(
             hidden_dim=768,
             max_context_tokens=512,
             quality_confidence=0.0,
-            bf16_weight_bytes_per_param=4.0,
             moe_routed_experts=8,
             moe_active_experts=2,
             moe_intermediate_dim=3072,
@@ -270,6 +273,7 @@ _register(
             capabilities_override=frozenset(),
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=250_048,
             kind="single",
             output_dim=768,
             max_sequence_length=512,
@@ -285,6 +289,7 @@ _register(
     "apache-2.0",
     1901171712,
     dtype_counts={"F32": 475292928},
+    active_bpp=4.0,  # FP32 routed tensors even when using BF16 compute
 )
 
 
@@ -311,6 +316,7 @@ _register(
             active_weight_params=268098176,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=262_144,
             kind="single",
             output_dim=640,
             max_sequence_length=32768,
@@ -352,6 +358,7 @@ _register(
             active_weight_params=596049920,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=151_936,
             kind="single",
             output_dim=1024,
             max_sequence_length=32768,
@@ -395,6 +402,7 @@ _register(
             active_weight_params=27009346304,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=262_208,
             kind="single",
             output_dim=5376,
             max_sequence_length=32768,
@@ -436,6 +444,7 @@ _register(
             active_weight_params=494032768,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=151_936,
             kind="single",
             output_dim=896,
             max_sequence_length=32768,
@@ -477,6 +486,7 @@ _register(
             active_weight_params=1543714304,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=151_936,
             kind="single",
             output_dim=1536,
             max_sequence_length=32768,
@@ -518,6 +528,7 @@ _register(
             active_weight_params=1720574976,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=151_936,
             kind="single",
             output_dim=2048,
             max_sequence_length=32768,
@@ -559,6 +570,7 @@ _register(
             active_weight_params=7568405504,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=151_936,
             kind="single",
             output_dim=4096,
             max_sequence_length=32768,
@@ -607,6 +619,7 @@ _register(
             active_weight_params=752721024,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=248_320,
             kind="late",
             output_dim=320,
             max_sequence_length=4096,
@@ -656,6 +669,7 @@ _register(
             active_weight_params=4206570816,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=248_320,
             kind="late",
             output_dim=320,
             max_sequence_length=4096,
@@ -705,6 +719,7 @@ _register(
             active_weight_params=7937995584,
         ),
         embedding_profile=EmbeddingProfile(
+            vocab_size=248_320,
             kind="late",
             output_dim=320,
             max_sequence_length=4096,
@@ -731,6 +746,7 @@ DECISION_PROFILES["d3"] = DecisionProfile(
     causal_attention=False,
     forward_per_question=True,
     max_options=255,
+    vocab_size=248_320,
 )
 
 
@@ -787,6 +803,7 @@ DECISION_PROFILES["d3-flash"] = DecisionProfile(
     causal_attention=False,
     forward_per_question=True,
     max_options=255,
+    vocab_size=248_320,
 )
 
 
@@ -843,6 +860,7 @@ DECISION_PROFILES["julia-1"] = DecisionProfile(
     causal_attention=False,
     forward_per_question=True,
     max_options=20,
+    vocab_size=256_000,
 )
 
 
@@ -895,6 +913,7 @@ DECISION_PROFILES["laya-multilingual"] = DecisionProfile(
     causal_attention=False,
     forward_per_question=True,
     max_options=0,
+    vocab_size=256_000,
 )
 
 
@@ -941,6 +960,7 @@ _register(
 )
 
 
+# Adapter-only releases use the 248,320-row vocabulary of the pinned Qwen3.5 bases.
 DECISION_PROFILES["strands-decider-2b-qwen35-v1"] = DecisionProfile(
     max_sequence_length=4096,
     source="https://huggingface.co/StrandsAgents/strands-decider-2B-qwen3.5-v1-2610/blob/216d1ccb46a9e9b036eb9187b248db98480f77d4/README.md",
@@ -948,6 +968,7 @@ DECISION_PROFILES["strands-decider-2b-qwen35-v1"] = DecisionProfile(
     causal_attention=True,
     forward_per_question=True,
     max_options=0,
+    vocab_size=248_320,
 )
 
 
@@ -1009,6 +1030,7 @@ DECISION_PROFILES["kev-4b"] = DecisionProfile(
     causal_attention=True,
     forward_per_question=True,
     max_options=0,
+    vocab_size=248_320,
 )
 
 
@@ -1069,6 +1091,7 @@ DECISION_PROFILES["granite-switch-4.1-8b-decision"] = DecisionProfile(
     causal_attention=True,
     forward_per_question=True,
     max_options=0,
+    vocab_size=100_355,
 )
 
 
@@ -1147,6 +1170,7 @@ DECISION_PROFILES["granite-switch-4.1-30b-decision"] = DecisionProfile(
     causal_attention=True,
     forward_per_question=True,
     max_options=0,
+    vocab_size=100_355,
 )
 
 
@@ -1263,8 +1287,6 @@ _register(
             audio_embedding_rate=13.0,
             decoder_params=751632384,
             cross_attention=False,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
         ),
     ),
     "Qwen/Qwen3-ASR-0.6B",
@@ -1308,12 +1330,12 @@ _register(
         ),
         realtime_profile=RealtimeProfile(
             label="Streaming ASR",
-            tokens_per_second=8.5,
-            audio_ms_per_token=117.6470588235294,
+            tokens_per_second=6,
+            audio_ms_per_token=1000 / 6,
             target_delay_ms=2000,
             state_tokens=634,
             source="https://huggingface.co/Qwen/Qwen3-ASR-0.6B/blob/5eb144179a02acc5e5ba31e748d22b0cf3e303b0/config.json",
-            note="Pinned checkpoint metadata and exact storage; throughput is a closed-form proxy, not a benchmark. Uses30s representative audio; transcript demand 8.5tokens/s is a workload assumption. Official vLLM streaming wrapper resends accumulated audio every2s;30s reference session gives8x encoder/prefill replay and5-token rollback every2s. Session duration/runtime prefix reuse change capacity; no batching or timestamps in this wrapper.",
+            note="Pinned checkpoint metadata and exact storage; throughput is a closed-form proxy, not a benchmark. The single-stream vLLM wrapper resends accumulated audio every 2 s. Model a 30 s session with six new transcript tokens/s and five regenerated tokens per update. Size for the last update, including prior text, without batch weight reuse or prefix caching.",
             audio_encoder_params=186376192,
             audio_tokens_per_step=1,
             audio_attention_layers=18,
@@ -1326,8 +1348,8 @@ _register(
             audio_embedding_rate=13.0,
             decoder_params=751632384,
             cross_attention=False,
-            audio_replay_factor=8,
-            prefill_replay_factor=8,
+            update_seconds=2,
+            rollback_tokens=5,
         ),
     ),
     "Qwen/Qwen3-ASR-0.6B",
@@ -1390,8 +1412,6 @@ _register(
             audio_embedding_rate=13.0,
             decoder_params=2031739904,
             cross_attention=False,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
         ),
     ),
     "Qwen/Qwen3-ASR-1.7B",
@@ -1437,12 +1457,12 @@ _register(
         ),
         realtime_profile=RealtimeProfile(
             label="Streaming ASR",
-            tokens_per_second=8.5,
-            audio_ms_per_token=117.6470588235294,
+            tokens_per_second=6,
+            audio_ms_per_token=1000 / 6,
             target_delay_ms=2000,
             state_tokens=634,
             source="https://huggingface.co/Qwen/Qwen3-ASR-1.7B/blob/7278e1e70fe206f11671096ffdd38061171dd6e5/config.json",
-            note="Pinned checkpoint metadata and exact storage; throughput is a closed-form proxy, not a benchmark. Uses30s representative audio; transcript demand 8.5tokens/s is a workload assumption. Official vLLM streaming wrapper resends accumulated audio every2s;30s reference session gives8x encoder/prefill replay and5-token rollback every2s. Session duration/runtime prefix reuse change capacity; no batching or timestamps in this wrapper.",
+            note="Pinned checkpoint metadata and exact storage; throughput is a closed-form proxy, not a benchmark. The single-stream vLLM wrapper resends accumulated audio every 2 s. Model a 30 s session with six new transcript tokens/s and five regenerated tokens per update. Size for the last update, including prior text, without batch weight reuse or prefix caching.",
             audio_encoder_params=317477504,
             audio_tokens_per_step=1,
             audio_attention_layers=24,
@@ -1455,8 +1475,8 @@ _register(
             audio_embedding_rate=13.0,
             decoder_params=2031739904,
             cross_attention=False,
-            audio_replay_factor=8,
-            prefill_replay_factor=8,
+            update_seconds=2,
+            rollback_tokens=5,
         ),
     ),
     "Qwen/Qwen3-ASR-1.7B",
@@ -1521,8 +1541,6 @@ _register(
             audio_embedding_rate=10,
             decoder_params=1837275136,
             cross_attention=False,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
         ),
     ),
     "ibm-granite/granite-speech-5.0-2b",
@@ -1584,8 +1602,6 @@ _register(
             audio_embedding_rate=0.0,
             decoder_params=906521600,
             cross_attention=True,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
         ),
     ),
     "openai/whisper-large-v3",
@@ -1647,8 +1663,6 @@ _register(
             audio_embedding_rate=0.0,
             decoder_params=171909120,
             cross_attention=True,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
         ),
     ),
     "openai/whisper-large-v3-turbo",
@@ -1710,8 +1724,6 @@ _register(
             audio_embedding_rate=12.5,
             decoder_params=596049920,
             cross_attention=False,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
         ),
     ),
     "OpenMOSS-Team/MOSS-Transcribe-Diarize",
@@ -1774,8 +1786,6 @@ _register(
             audio_embedding_rate=12.5,
             decoder_params=651710848,
             cross_attention=False,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
         ),
     ),
     "Edge0/ARK-ASR-0.6B",
@@ -1837,8 +1847,6 @@ _register(
             audio_embedding_rate=12.5,
             decoder_params=3397103616,
             cross_attention=False,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
         ),
     ),
     "Edge0/ARK-ASR-3B",
@@ -1904,8 +1912,6 @@ _register(
             audio_embedding_rate=0,
             decoder_params=0,
             cross_attention=False,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
             audio_tokens_per_step=1,
         ),
     ),
@@ -1971,8 +1977,6 @@ _register(
             audio_embedding_rate=50.0,
             decoder_params=1311866880,
             cross_attention=False,
-            audio_replay_factor=1.0,
-            prefill_replay_factor=1.0,
             audio_tokens_per_step=1,
         ),
     ),
@@ -2040,7 +2044,7 @@ _register(
         cat="Nanbeige",
         color="#537C88",
         total_params=33118977024,
-        active_params=33118977024,
+        active_params=33118977024 - 166_912 * 7168,
         is_moe=False,
         layers=52,
         num_heads=56,
@@ -2051,7 +2055,7 @@ _register(
         max_context_tokens=524288,
         architecture_note="Pinned release config and tensor inventory. No calibrated quality or speculative speedup is credited.",
         capabilities_override=frozenset({"tools", "reasoning", "ctx_128k"}),
-        active_weight_params=33118977024,
+        active_weight_params=33118977024 - 166_911 * 7168,
     ),
     "Nanbeige/Nanbeige4.3-33B",
     "84c54883993f9053b058f95ddc8f591b203e92bf",
@@ -2070,7 +2074,7 @@ _register(
         name="Nemotron 3.5 Bolt E4B",
         cat="Nemotron",
         color="#537C88",
-        total_params=7996157418,
+        total_params=7996156490,
         active_params=4000000000.0,
         is_moe=False,
         layers=42,
@@ -2099,13 +2103,15 @@ _register(
         active_weight_params=4000000000.0,
     ),
     "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16",
-    "49843eed8db1f1c616c47af75cfd36e07aec0667",
+    "45cdd367821cb229f1484dfa665954f738f710dc",
     "openmdw-1.1",
     15992314836,
     dtype_counts={"BF16": 7996157418},
-    storage_evidence="Pinned safetensors data_offsets headers; excludes separately provisioned drafter",
+    storage_evidence="Rechecked 2026-12-18 at the public replacement revision, including frozen shared KV and 928 BF16 calibration scalars.",
+    source_note="The previous revision was unavailable. The replacement agrees in bytes, but historical tensor equivalence is unverified.",
+    captured_at="2026-12-18",
     compute_shares={"bf16": 1.0},
-    active_bpp=None,
+    active_bpp=2.0,
 )
 
 
@@ -2218,6 +2224,17 @@ _register(
 )
 
 
+# 2026-12-18. Subtract untouched expert matrices (E4M3 + one FP32
+# scale per 128x128 block) and all but one BF16 input row. The untied output
+# projection stays active. Ling 3.2 adds a vision tower to the same text path.
+LING_TEXT_READ_BYTES = (
+    565_541_421_184 - 68 * (512 - 8) * 3 * 4096 * 1280 * (1 + 4 / 128**2) - (157_184 - 1) * 4096 * 2
+)
+_KOLIBRI_TEXT_READ_BYTES = (
+    78_827_029_120 - 50 * (384 - 6) * 3 * 2560 * 512 * (1 + 4 / 128**2) - (128_000 - 1) * 2560 * 2
+)
+
+
 _register(
     Model(
         key="kolibri-1-78b-a3.46b",
@@ -2252,7 +2269,7 @@ _register(
     dtype_counts={"F32": 4724000, "BF16": 705058560, "F8_E4M3": 77398016000},
     storage_evidence="Pinned safetensors data_offsets headers; excludes separately provisioned drafter",
     compute_shares={"bf16": 1.0},
-    active_bpp=None,
+    active_bpp=_KOLIBRI_TEXT_READ_BYTES / 3_457_573_120,
 )
 
 
@@ -2263,7 +2280,7 @@ _register(
         cat="Apertus",
         color="#537C88",
         total_params=8903547555,
-        active_params=8609083456,
+        active_params=8609083456 - 266_752 * 4096,
         is_moe=False,
         layers=32,
         num_heads=32,
@@ -2275,16 +2292,18 @@ _register(
         attention_label="Dense GQA; early-fusion image/audio tokens; FP32 tokenizers",
         architecture_note="Exact official config/index Gitblobs verified identical with ungated mirror. Actual LMparams8.609B/71.711B due expanded266752 input vocabulary; outputvocab131072. Resident FP32 tokenizers294464099params add1177856396bytes. Audio40tokens/s, nativeimage/audio→text; multimodal preprocessing compute not represented by text-only throughput. Officialruntime forks required; capabilities thinking andtooluse are individually supported but officialcard warns against combining them.",
         capabilities_override=frozenset({"reasoning", "images", "ctx_128k", "tools", "audio"}),
-        active_weight_params=8609083456,
+        active_weight_params=8609083456 - 266_751 * 4096,
     ),
     "swiss-ai/Apertus-v1.5-8B",
     "0be762a6a58dad2a3b3f71b2e0f46d34339fa836",
     "apache-2.0",
     18396023436,
-    dtype_counts={"BF16": 8609083456, "F32": 294464099},
-    storage_evidence="Official index blob and mirror index blob identical; mirror safetensors summary.",
+    # The gated index exceeds public dtype totals by 4 bytes per layer.
+    # Preserve the residual as opaque bytes until the buffer dtype is confirmed.
+    dtype_counts={"BF16": 8609083456, "F32": 294464099, "U8": 32 * 4},
+    storage_evidence="Pinned index and public dtype counts. U8 denotes unclassified residual bytes, 4 per layer.",
     compute_shares={"bf16": 1.0},
-    active_bpp=None,
+    active_bpp=2.0,
 )
 
 
@@ -2295,7 +2314,7 @@ _register(
         cat="Apertus",
         color="#537C88",
         total_params=72005819139,
-        active_params=71711355040,
+        active_params=71711355040 - 266_752 * 8192,
         is_moe=False,
         layers=80,
         num_heads=64,
@@ -2307,16 +2326,18 @@ _register(
         attention_label="Dense GQA; early-fusion image/audio tokens; FP32 tokenizers",
         architecture_note="Exact official config/index Gitblobs verified identical with ungated mirror. Actual LMparams8.609B/71.711B due expanded266752 input vocabulary; outputvocab131072. Resident FP32 tokenizers294464099params add1177856396bytes. Audio40tokens/s, nativeimage/audio→text; multimodal preprocessing compute not represented by text-only throughput. Officialruntime forks required; capabilities thinking andtooluse are individually supported but officialcard warns against combining them.",
         capabilities_override=frozenset({"reasoning", "images", "ctx_128k", "tools", "audio"}),
-        active_weight_params=71711355040,
+        active_weight_params=71711355040 - 266_751 * 8192,
     ),
     "swiss-ai/Apertus-v1.5-70B",
     "18af3fe329469e7ed0060e82dc0229bdb99a3af0",
     "apache-2.0",
     144600566796,
-    dtype_counts={"BF16": 71711355040, "F32": 294464099},
-    storage_evidence="Official index blob and mirror index blob identical; mirror safetensors summary.",
+    # The gated index exceeds public dtype totals by 4 bytes per layer.
+    # Preserve the residual as opaque bytes until the buffer dtype is confirmed.
+    dtype_counts={"BF16": 71711355040, "F32": 294464099, "U8": 80 * 4},
+    storage_evidence="Pinned index and public dtype counts. U8 denotes unclassified residual bytes, 4 per layer.",
     compute_shares={"bf16": 1.0},
-    active_bpp=None,
+    active_bpp=2.0,
 )
 
 
@@ -2364,7 +2385,7 @@ _register(
     dtype_counts={"F8_E4M3": 562489982976, "F32": 34886752, "BF16": 1455945600},
     storage_evidence="Pinned safetensors data_offsets headers; excludes separately provisioned drafter",
     compute_shares={"bf16": 1.0},
-    active_bpp=None,
+    active_bpp=LING_TEXT_READ_BYTES / 25e9,
 )
 
 

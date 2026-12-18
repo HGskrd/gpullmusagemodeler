@@ -24,8 +24,17 @@ def short_artifact_label(model: Model, option: dict) -> str:
     return precision or str(option.get("label", ""))
 
 
-def short_spec_label(label: str) -> str:
+STANDALONE_DRAFT_LABELS = {
+    "qwen35-4b": "Qwen 4B",
+    "qwen35-08b": "Qwen 0.8B",
+    "llama32-1b": "Llama 1B",
+}
+
+
+def short_spec_label(label: str, method: str = "") -> str:
     """Speculative-decoding profile label -> a word: 'Gemma 4 assistant MTP' -> 'MTP'."""
+    if method in STANDALONE_DRAFT_LABELS:
+        return STANDALONE_DRAFT_LABELS[method]
     text = str(label or "")
     for token, short in (
         ("MTP", "MTP"),

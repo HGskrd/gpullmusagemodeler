@@ -25,10 +25,16 @@ def model_serves_project(model: Model, project: Project) -> bool:
                 return False
         else:
             profile = model.decision_profile if model.is_decision_model else model.embedding_profile
-            if (
-                profile is None
-                or float(project.scale_kind["token_multiplier"]) > profile.max_sequence_length
-            ):
+            if profile is None:
+                return False
+            limit = (
+                model.embedding_profile.input_limit(
+                    query=getattr(project, "kind_key", "") == "search_queries"
+                )
+                if model.embedding_profile
+                else profile.max_sequence_length
+            )
+            if float(project.scale_kind["token_multiplier"]) > limit:
                 return False
         return project.requires <= model.capabilities
     domain = getattr(project, "quality_domain", "general")

@@ -15,7 +15,11 @@ from data import (
 )
 from data.release_quality_202610 import RELEASE_EMBEDDING_METRICS
 from engine.inference.constants import EMBEDDING_BATCH_SIZES
-from engine.inference.embedding import compute_embedding_distribution, embedding_doc_stats
+from engine.inference.embedding import (
+    compute_embedding_distribution,
+    embedding_doc_stats,
+    embedding_length_options,
+)
 from engine.inference.sweeps import embedding_doc_dist_for_state, iter_resolved_models
 from presentation.series.shared import _hardware_label, _label, _style
 
@@ -43,7 +47,13 @@ def chart_embedding_quality(state, panel_suffix: str = "") -> list[dict]:
         if fallback_quality is None:
             continue
 
-        stats = embedding_doc_stats(model, doc_dist, EMBEDDING_DOC_BUCKETS, am.prec)
+        stats = embedding_doc_stats(
+            model,
+            doc_dist,
+            EMBEDDING_DOC_BUCKETS,
+            am.prec,
+            **embedding_length_options(state),
+        )
 
         best = None
         for bs in EMBEDDING_BATCH_SIZES:
@@ -58,6 +68,7 @@ def chart_embedding_quality(state, panel_suffix: str = "") -> list[dict]:
                 state.profiled_non_kv_gb,
                 am.prec,
                 state.prefill_efficiency,
+                **embedding_length_options(state),
             )
             if result is None:
                 continue
@@ -137,7 +148,13 @@ def chart_embedding_throughput(
         if profile is None:
             continue
 
-        stats = embedding_doc_stats(model, doc_dist, EMBEDDING_DOC_BUCKETS, am.prec)
+        stats = embedding_doc_stats(
+            model,
+            doc_dist,
+            EMBEDDING_DOC_BUCKETS,
+            am.prec,
+            **embedding_length_options(state),
+        )
         pts = []
         for bs in batch_sizes:
             result = compute_embedding_distribution(
@@ -151,6 +168,7 @@ def chart_embedding_throughput(
                 state.profiled_non_kv_gb,
                 am.prec,
                 state.prefill_efficiency,
+                **embedding_length_options(state),
             )
             if result is None:
                 pts.append(

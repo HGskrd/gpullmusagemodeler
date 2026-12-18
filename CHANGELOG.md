@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-18
+
+- Reconciled local text checkpoints with release inventories. Ministral 3, Devstral 2 and legacy MiMo V2.5 use mixed FP8 storage. Croissant separates the FP32 file from an estimated BF16 load. Text reads exclude identified inactive towers and untied input rows, and compressed weights keep their storage costs under BF16 compute estimates.
+- Pinned DeepSeek V4 Flash 0731 and Pro 0813. Flash uses the 43 target compression ratios. Both NVIDIA NVFP4 options include converted scale storage.
+- Corrected cache residency, sparse reads, recurrent state, pipeline placement and expert traffic. A reused prefix still contributes keys, and a full hit reserves room for the final logits pass.
+- Separated draft identity, residency and execution. Qwen 3.8 can restore all three companion choices. The speculative verifier budgets its sampled token and Auto compares the result with ordinary decode.
+- Split isolated latency from sustained throughput for embedding and decision models. Updated forward scratch, speech frame and transcript costs, streaming limits and model cards.
+- Checked expanded requests against local capacity and hosted terms before allocating demand. Updated cache billing, price overrides, service tiers, context limits, redirects and retirement dates. See the [catalog review](docs/catalog-audit-2026-12-18.md).
+
 ## 2026-12-09
 
 - Added native FP8 Ling 3.2 Flash with a pinned 566.445 GB target, separate optional MTP weights, and the 262K base context. Added BF16 Cohere Transcribe 2 and Nano as offline ASR with checkpoint-specific encoder and decoder work and distinct Open ASR WER evidence.

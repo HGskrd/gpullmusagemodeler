@@ -1,8 +1,7 @@
 import unittest
 from dataclasses import replace
-from types import SimpleNamespace
 
-from data import MODELS
+from data import MODELS, SpeculativeProfile
 from placement import get_deployed
 from planner_service import deserialize_scenario, set_model_spec
 from presentation.model_cards import get_model_info
@@ -16,7 +15,7 @@ from state import (
 
 
 def _fake_profile(method, supported_ks=()):
-    return SimpleNamespace(
+    return SpeculativeProfile(
         label=f"Fake {method}",
         method=method,
         draft_params=1e9,
@@ -91,7 +90,8 @@ class SpecStateTests(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual(spec["alpha_source"], "unmeasured profile prior")
         self.assertTrue(spec["unmeasured_prior"])
-        self.assertAlmostEqual(spec["draft_gb"], 7.493399168)
+        self.assertAlmostEqual(spec["draft_resident_gb"], 7.493399168)
+        self.assertAlmostEqual(spec["draft_gb"], 0.38931748)
 
     def test_set_model_spec_rejects_unknown_method(self):
         self._patch_profiles("q08", (_fake_profile("eagle3"),))

@@ -25,6 +25,7 @@ def _swap_candidate_shortlist(current: Model, state, current_kind: str, per_slot
     for cand_key, cand in MODELS.items():
         if (
             cand_key == current.key
+            or cand.local_capacity_proxy
             or getattr(cand, "hidden", False)
             or _model_kind_for_swap(cand) != current_kind
         ):

@@ -41,10 +41,10 @@ Both totals include scales and keep BF16 KV/convolution caches. Compute shares
 come from quantized versus retained parameter counts, not measured kernel time.
 Unpinned formats remain explicitly labeled conversion estimates.
 
-Audio/Omni remain audio-capable LLMs with text-token throughput estimates, rather
-than receiving an invented ASR/voice capacity calibration. Full checkpoint weights
-are charged as a conservative text-compute proxy. Image/audio encoding, video,
-speech generation, codec latency and multimodal activation memory are unmodeled.
+VL, Audio and Omni retain all released weights. The 2026-12-18 tensor-header
+review identified 1,728,801,536 BF16 language parameters in each. Ordinary text
+reads and compute use this shared backbone. Image/audio encoding, video, speech
+generation, codec latency and multimodal activation memory are unmodeled.
 d1 entries use the Decision tab and single-forward request units with zero generated
 tokens. Their `d1_attention="set"` mask is conservatively approximated as noncausal
 attention; detailed question-set sharing is not simulated. Quality and token

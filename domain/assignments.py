@@ -15,8 +15,8 @@ from data import (
     Model,
     artifact_precision,
     configured_model,
-    default_artifact_id,
     normalize_precision,
+    saved_artifact_id,
     validate_runtime,
     validate_settings,
 )
@@ -118,7 +118,7 @@ class ModelAssignment:
     def __post_init__(self):
         self.prec = normalize_precision(self.prec)
         model = MODELS[self.model_key]
-        self.artifact_id = self.artifact_id or default_artifact_id(model, self.prec)
+        self.artifact_id = saved_artifact_id(model, self.prec, self.artifact_id)
         if artifact_precision(model, self.artifact_id) != self.prec:
             raise ValueError("Artifact precision does not match assignment precision.")
         validate_settings(self.execution_backend, self.kv_precision, self.recurrent_precision)
@@ -149,26 +149,16 @@ class ModelAssignment:
 
 def normalize_assignment_spec(am: ModelAssignment) -> None:
     model = MODELS.get(am.model_key)
-    allowed = {"off"}
-    if model is not None:
-        allowed.update(p.method for p in model.speculative_profiles)
-        if not model.is_asr_model and not model.is_embedding_model and not model.is_decision_model:
-            allowed.add("ngram")
-    am.spec_method = str(getattr(am, "spec_method", "off") or "off")
-    if am.spec_method not in allowed:
-        am.spec_method = "off"
+    profile = model.spec_profile(am.spec_method) if model else None
+    am.spec_method = profile.method if profile else "off"
     try:
         am.spec_k = min(max(int(getattr(am, "spec_k", 0)), 0), 32)
     except (TypeError, ValueError):
         am.spec_k = 0
     if am.spec_method == "off":
         am.spec_k = 0
-    elif am.spec_k > 0 and model is not None and am.spec_method != "ngram":
-        profile = next(
-            (p for p in model.speculative_profiles if p.method == am.spec_method),
-            None,
-        )
-        supported_ks = tuple(getattr(profile, "supported_ks", ()) or ())
+    elif am.spec_k > 0 and profile:
+        supported_ks = profile.supported_ks
         if supported_ks and am.spec_k not in supported_ks:
             # Imported scenarios may predate per-profile depth bounds.
             # Preserve the method but migrate the stale manual value to

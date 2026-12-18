@@ -1,4 +1,4 @@
-"""Primary-source hosted pricing snapshot captured 2026-11-11 and refreshed through 2026-12-06.
+"""Primary-source hosted pricing snapshot captured 2026-11-11 and refreshed through 2026-12-18.
 
 Quality/verbosity are explicit predecessor proxies, assigned by cloud.py.
 Rates are USD per million tokens; storage is USD per million token-hours.
@@ -57,7 +57,7 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             multipliers["background_8h"] = 0.6
             tiers.extend(("background_2h", "background_8h"))
         if has_ultrafast:
-            multipliers["ultrafast"] = 3.0
+            multipliers["ultrafast"] = 3.0 if suffix.startswith("6.2-") else 6.0
             tiers.append("ultrafast")
         models[key] = {
             "label": "GPT-" + suffix.replace("-", " ").title(),
@@ -85,7 +85,7 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             "pricing_source": f"https://developers.openai.com/api/docs/models/{key}",
             "price_note": (
                 "Ultrafast promotion is 3x Standard through 2027-02-28 (6x starting 2027-03-01). "
-                if has_ultrafast
+                if suffix.startswith("6.2-")
                 else ""
             )
             + (
@@ -95,9 +95,9 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             )
             + proxy_note,
         }
-        if has_ultrafast:
+        if suffix.startswith("6.2-"):
             models[key]["future_pricing"] = {
-                "effective_at": "2027-03-01",
+                "effective_at": "2027-03-01T00:00:00-08:00",
                 "service_tier_price_multipliers": {**multipliers, "ultrafast": 6.0},
             }
         # Existing releases keep their own identities and captured prices.
@@ -169,8 +169,6 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
         "default_cache_write_ttl": "5m",
         "max_context_tokens": 1_000_000,
         "max_output_tokens": 128_000,
-        "supported_service_tiers": ("standard", "fast", "batch"),
-        "service_tier_price_multipliers": {"fast": 2.0, "batch": 0.5},
         "pricing_source": "https://platform.claude.com/docs/en/about-claude/pricing",
         "price_note": proxy_note,
     }
@@ -187,8 +185,6 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             "max_context_tokens": 1_048_576,
             "max_output_tokens": 65_536,
             "cache_mode": "implicit_only",
-            "supported_service_tiers": ("standard", "batch", "flex", "priority"),
-            "service_tier_price_multipliers": {"batch": 0.5, "flex": 0.5, "priority": 1.8},
             "future_pricing": {
                 "effective_at": "2026-12-01",
                 "in_per_m": 4.0,
@@ -216,13 +212,14 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             "max_context_tokens": 1_048_576,
             "max_output_tokens": 65_536,
             "cache_mode": "implicit_only",
-            "supported_service_tiers": ("standard", "batch", "flex", "priority"),
-            "service_tier_price_multipliers": {"batch": 0.5, "flex": 0.5, "priority": 1.8},
             "pricing_source": "https://aistudio.google.com/docs/pricing",
             "price_note": "Standard GA rates. Unified input/thinking/output context. Ordinary "
             "synchronous output cap; multihop long-decode continuation and repeated-input "
             "billing are not simulated. " + proxy_note,
         }
+    models["gemini-4-argon"].update(
+        legacy=True, redirect_at="2026-12-15", redirect_to="gemini-4-carbon"
+    )
     models["gemini-4-argon"]["price_note"] = (
         "Deprecated 2026-12-01; effective 2026-12-15 removed from Google AI Studio and "
         "API calls auto-route to gemini-4-carbon at Carbon rates ($4/$0.20/$20). "
@@ -284,12 +281,23 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
         "supported_service_tiers": ("standard", "batch"),
         "service_tier_price_multipliers": {"batch": 0.5},
         "cache_disabled_service_tiers": ("batch",),
-        "region_price_multipliers": {"global": 1.413 / 1.50},
+        "max_output_tokens": 131_072,
+        "max_thinking_output_tokens": 262_144,
+        "region_prices": {
+            "global": {
+                "in_per_m": 1.413,
+                "cached_in_per_m": 0.071,
+                "out_per_m": 4.24,
+                "cache_write_per_m": None,
+                "cache_write_1h_per_m": None,
+                "service_tier_component_multipliers": {"batch": {"in_per_m": 0.707 / 1.413}},
+            }
+        },
         "pricing_source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
         "price_note": "Alibaba Cloud Model Studio International (Singapore) list rates "
         "($1.50/$0.075/$4.50; 5m write $1.875, 1h write $3.00). Global/Beijing region "
-        "rates are $1.413/$0.071/$4.24 (Batch $0.707/$2.12). Max output cap unverified "
-        "in public pricing table. Model Studio file Batch does not receive cache discounts. "
+        "rates are $1.413/$0.071/$4.24 (Batch $0.707/$2.12). Cap is 131,072 by default, "
+        "262,144 including thinking in thinking mode. File Batch has no cache discount. "
         + proxy_note,
     }
     # USD comparison uses the exchange-rate approximation implied by Tencent's
@@ -309,6 +317,8 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             **{field: rate * 0.5 for field, rate in standard.items()},
             "future_pricing": {"effective_at": standard_from, **standard},
             "max_context_tokens": 1_048_576,
+            "max_input_tokens": 960_000,
+            "max_output_tokens": 64_000,
             "cache_mode": "implicit_only",
             "supported_service_tiers": ("standard",),
             "pricing_source": "https://cloud.tencent.com/document/product/1823/130055/",
@@ -317,7 +327,8 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
                 f"/ output): {cny_rates[0]:g} / {cny_rates[1]:g} / {cny_rates[2]:g}. "
                 f"50% promotion ends at {standard_from} Beijing time. USD values are estimates "
                 f"using Tencent's launch conversion (USD {usd_per_cny} per CNY). "
-                "Output cap is unpublished. " + proxy_note
+                "TokenHub lists 960K input and 64K output. K is conservatively decimal. "
+                + proxy_note
             ),
         }
     models["qwen4-35b-a3b"] = {
@@ -326,21 +337,20 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
         "api_model": "qwen4-35b-a3b",
         "released_at": "2026-12-03",
         "in_per_m": 0.06,
-        "cached_in_per_m": 0.006,
+        "cached_in_per_m": 0.06,
         "out_per_m": 0.36,
-        "cache_write_per_m": 0.075,
         "default_cache_write_ttl": "5m",
         "max_context_tokens": 1_048_576,
         "supported_service_tiers": ("standard", "batch"),
         "service_tier_price_multipliers": {"batch": 0.5},
         "cache_disabled_service_tiers": ("batch",),
-        "region_price_multipliers": {"global": 0.057 / 0.06},
+        "region_prices": {
+            "global": {"in_per_m": 0.057, "cached_in_per_m": 0.057, "out_per_m": 0.339}
+        },
         "pricing_source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
         "price_note": (
             "Alibaba Cloud Model Studio International (Singapore) list rates "
-            "($0.06/$0.36; Global/Beijing $0.057/$0.339; 0<Token<=1M). Explicit context "
-            "cache uses documented 125% write / 10% read multipliers (implicit cache hits "
-            "are typically 20%). Model Studio file Batch is 50% off without cache discounts. "
+            "($0.06/$0.36, Global/Beijing $0.057/$0.339). File Batch is 50% off without caching. "
             "Output cap unverified in public table. " + proxy_note
         ),
     }
@@ -361,25 +371,30 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
         "price_note": (
             "Z.ai public metered API rates captured 2026-12-06 (pricing doc modified "
             "2026-12-02); cached input storage is listed as limited-time free. Always-on "
-            "thinking mode. Also hosted on Mistral Cloud at $1.40/$0.14/$4.40 (+10% "
-            "regional toggle). Open weights remain unreleased. " + proxy_note
+            "thinking mode. Separate Mistral pricing is excluded. "
+            "Open weights remain unreleased. " + proxy_note
         ),
     }
     models["amazon-ergo"] = {
         "label": "Amazon Ergo 1.0 · Bedrock",
         "vendor": "Amazon",
-        "api_model": "amazon.ergo-1.0",
+        "api_model": "global.amazon.ergo-1.0",
+        "region_api_models": {"us": "us.amazon.ergo-1.0"},
+        "region_price_multipliers": {"global": 1.0, "us": 1.1},
         "released_at": "2026-12-01",
         "in_per_m": 1.00,
         "cached_in_per_m": 0.03,
         "out_per_m": 3.00,
         "max_context_tokens": 1_048_576,
         "max_output_tokens": 131_072,
-        "cache_mode": "implicit_only",
-        "supported_service_tiers": ("standard",),
+        "min_cache_tokens": 1024,
+        "cache_write_per_m": 1.25,
+        "default_cache_write_ttl": "30m",
+        "supported_service_tiers": ("standard", "flex", "batch"),
         "pricing_source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
         "price_note": (
             "Amazon Bedrock standard rates ($1.00/$0.03/$3.00, zero data retention; "
+            "30m writes modeled at explicit system or tool checkpoints. "
             "US and Global cross-region profiles us.amazon.ergo-1.0 / global.amazon.ergo-1.0; "
             "no single-region endpoint). Turbo mode (~2,200 tok/s on Trainium3SR) is limited "
             "preview with pricing TBA and is excluded. " + proxy_note
@@ -404,19 +419,16 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
     models["gemini-pro"].update(
         cache_storage_per_m_hour=4.5,
         service_tier_component_multipliers={
-            "batch": {
-                "in_per_m": 0.5,
-                "out_per_m": 0.5,
-                "cached_in_per_m": 1.0,
-                "cache_storage_per_m_hour": 1.0,
-            }
+            "batch": {"cached_in_per_m": 1.0},
+            "flex": {"cached_in_per_m": 1.0},
+            "priority": {"cache_storage_per_m_hour": 1.8},
         },
     )
     models["gemini-flash-lite"].update(
         cache_storage_per_m_hour=1.0,
         service_tier_component_multipliers={
-            "batch": {"in_per_m": 0.5, "out_per_m": 0.5, "cached_in_per_m": 0.5},
-            "flex": {"in_per_m": 0.5, "out_per_m": 0.5, "cached_in_per_m": 2 / 3},
+            "flex": {"cached_in_per_m": 0.02 / 0.03},
+            "priority": {"cached_in_per_m": 0.05 / 0.03},
         },
     )
     models["command-a-03-2025"]["max_output_tokens"] = 8_000

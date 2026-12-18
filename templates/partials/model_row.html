@@ -4,12 +4,14 @@
    ▸ opens a full-width row with every remaining setting and engine detail. #}
 {% set is_llm = not m.is_embedding_model and not m.is_asr_model and not m.is_decision_model %}
 {% set notes = namespace(items=[]) %}
+{% if m.local_capacity_proxy %}{% set notes.items = ['Hosted release with no public checkpoint. Local fit, speed and cost are hypothetical.'] %}{% endif %}
 {% for alert in info.precision_alerts + info.prefill_alerts + info.decode_alerts %}
   {% if alert not in notes.items %}{% set notes.items = notes.items + [alert] %}{% endif %}
 {% endfor %}
 {% if info.decode_exceeds_node or info.prefill_exceeds_node %}{% set notes.items = notes.items + ['Tensor parallelism spans nodes; cross-node all-reduce dominates.'] %}{% endif %}
 {% if info.spec and info.spec.unmeasured_prior %}{% set notes.items = notes.items + ['Speculative acceptance is an unmeasured profile prior, not a benchmark for this deployment.'] %}{% endif %}
 {% if info.spec and info.spec.speedup > 0 and info.spec.speedup < 1 %}{% set notes.items = notes.items + ['Speculative decoding is modeled slower than baseline at ' ~ info.spec.probe_bs ~ ' users.'] %}{% endif %}
+{% if m.speculative_profiles and not m.available_spec_profiles %}{% set notes.items = notes.items + [m.speculative_profiles[0].method|upper ~ ' speculative decoding is unavailable for this workload. Estimates exclude the companion draft.'] %}{% endif %}
 {% set more_id = "mr-" ~ panel ~ "-" ~ am.uid %}
 {% set layout_phase = 'prefill' if (m.is_embedding_model or m.is_decision_model) else 'both' %}
 <div class="mr-c mr-name" data-fast-card>
@@ -111,18 +113,19 @@
 </div>
 <div class="mr-c">
   {% if is_llm %}
-  {% set cur_spec = (m.available_spec_profiles|selectattr('method', 'equalto', am.spec_method)|first) if am.spec_method != 'off' else none %}
+  {% set cur_spec = m.spec_profile(am.spec_method) %}
   <label class="pick" title="{{ cur_spec.label if cur_spec else 'Speculative decoding off' }}">
-    <span class="lbl">{{ short_spec_label(cur_spec.label) if cur_spec else 'off' }}</span><span class="car">▾</span>
+    <span class="lbl">{{ short_spec_label(cur_spec.label, cur_spec.method) if cur_spec else 'off' }}</span><span class="car">▾</span>
     <select name="method" aria-label="Speculative decoding for {{ m.name }}"
             hx-post="/model/spec" hx-target="#main-content" hx-trigger="change" hx-include="this"
             hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}","spec_k":"{{ am.spec_k }}"}'>
       <option value="off" {{ 'selected' if am.spec_method == 'off' else '' }}>Off</option>
       {% for sp in m.available_spec_profiles %}
-      <option value="{{ sp.method }}" {{ 'selected' if am.spec_method == sp.method else '' }}>{{ sp.label }}</option>
+      <option value="{{ sp.method }}" {{ 'selected' if sp == cur_spec else '' }}>{{ sp.label }}</option>
       {% endfor %}
     </select>
   </label>
+  {% elif m.speculative_profiles %}<span class="T" title="{{ m.speculative_profiles[0].label }} is unavailable for this workload">Unavailable</span>
   {% else %}<span class="T">—</span>{% endif %}
 </div>
 <div class="mr-c">
@@ -177,10 +180,13 @@
   {% if info.spec %}
   <div class="T" style="margin-bottom:3px;" title="{{ info.spec.profile.note }} Source: {{ info.spec.profile.source }}.">
     {{ info.spec.profile.label }} · {% if am.spec_k == 0 %}Auto {{ 'chose' if info.spec.active else ('tested' if info.spec.candidate_feasible else 'cannot fit; profile') }} {% endif %}k={{ info.spec.k }} · α={{ "%.0f"|format(info.spec.alpha * 100) }}% ({{ info.spec.alpha_source }}) · τ≈{{ "%.2f"|format(info.spec.tau) }} tok/cycle
-    {% if info.spec.profile.weights_in_target %}
+    {% if info.spec.bundled %}
+    · Draft weights included in checkpoint · {{ "%.2f"|format(info.spec.draft_gb) }} GB read for one draft token
+    {% elif info.spec.profile.weights_in_target and m.hybrid_moe %}
     · {{ "%.2f"|format(info.spec.draft_gb) }} GB read for one draft token · {{ "%.2f"|format(info.spec.draft_resident_gb) }} GB optional MTP weights{{ " (candidate only)" if not info.spec.active else "" }}
     {% elif info.spec.draft_gb > 0 %}
-    · {{ "%.2f"|format(info.spec.draft_gb) }} GB draft weights/copy{{ " (candidate only; not allocated)" if not info.spec.active else "" }}
+    · {{ "%.2f"|format(info.spec.draft_resident_gb) }} GB draft weights/copy{{ " (candidate only; not allocated)" if not info.spec.active else "" }}
+    {% if info.spec.draft_resident_gb != info.spec.draft_gb %} · {{ "%.2f"|format(info.spec.draft_gb) }} GB read for one draft token{% endif %}
     {% endif %}
     {% if info.spec.speedup > 0 %}· {{ "%.2f"|format(info.spec.speedup) }}× decode @{{ info.spec.probe_bs }} users{% endif %}
   </div>
@@ -188,13 +194,18 @@
     <summary>Speculative decoding assumptions · {{ 'active' if info.spec.active else 'off; candidate estimate' }}</summary>
     <div style="margin-top:4px;">
       <p>Draft: {{ info.spec.proposed_tokens }} proposed tokens in {{ info.spec.draft_passes }} pass{{ 'es' if info.spec.draft_passes != 1 else '' }} per cycle.
-        {% if info.spec.profile.weights_in_target %}
+        {% if info.spec.bundled %}
+        The draft shares the target output head. Both modes keep the bundled weights resident.
+        {% elif info.spec.profile.weights_in_target and m.hybrid_moe %}
         The checkpoint includes the draft weights. Only active MTP loads them. The first pass processes the prompt or verification window, then each remaining pass advances one position.
-        {% else %}
-        Draft weight reads, compute, and cache consume resources; weights above are per model copy, before placement across GPUs.
+        {% elif info.spec.draft_gb > 0 %}
+        Draft weight figures are per copy before GPU placement. {{ info.spec.prefill_note }}
+        {% endif %}
+        {% if info.spec.routed %}
+        Draft traffic assumes independent expert selection across positions. Repeated routes can lower it.
         {% endif %}
       </p>
-      <p>Verification: {{ info.spec.verify_positions }} target positions per cycle, including {{ info.spec.anchor_positions }} anchor position{{ 's' if info.spec.anchor_positions != 1 else '' }}. Expected accepted draft tokens: {{ '%.2f'|format(info.spec.accepted_tokens) }}; including the target token, {{ '%.2f'|format(info.spec.tau) }} emitted tokens/cycle before short-output adjustment.</p>
+      <p>Verification: {{ info.spec.verify_positions }} target positions per cycle, including {{ info.spec.anchor_positions }} anchor position{{ 's' if info.spec.anchor_positions != 1 else '' }}. {{ info.spec.anchor_note }} Expected accepted draft tokens: {{ '%.2f'|format(info.spec.accepted_tokens) }}; including the target token, {{ '%.2f'|format(info.spec.tau) }} emitted tokens/cycle before short-output adjustment.</p>
       <p>Profile for {{ m.name }}. This is a capacity estimate; selecting a serving runtime does not establish that it supports this drafter.</p>
       <p>{{ info.spec.profile.note }}</p>
       <a href="{{ info.spec.profile.source }}" target="_blank" rel="noopener noreferrer">Profile source</a>
@@ -214,7 +225,7 @@
   {% endif %}
   {% endif %}
   <details class="T" style="margin-bottom:6px;" data-artifact-details {{ 'open' if am.execution_backend != 'legacy' else '' }}>
-    <summary>Execution {{ info.execution.path if info.execution else 'unassigned' }}{% if not m.is_decision_model %} · KV {{ info.kv_format }}{% if m.linear_attention_layer_count %} · recurrent {{ info.recurrent_format }}{% endif %}{% endif %}</summary>
+    <summary>Execution {{ info.execution.path if info.execution else 'unassigned' }}{% if not m.is_decision_model and not m.is_embedding_model %} · KV {{ info.kv_format }}{% if m.linear_attention_layer_count %} · recurrent {{ info.recurrent_format }}{% endif %}{% endif %}</summary>
     <div class="artifact-runtime" style="display:grid;gap:6px;margin:6px 0;">
       <label>Serving runtime
         <select class="prec-select" name="serving_runtime" aria-label="Serving runtime for {{ m.name }}"
@@ -239,7 +250,7 @@
           {% endfor %}
         </select>
       </label>
-      {% if not m.is_decision_model %}
+      {% if not m.is_decision_model and not m.is_embedding_model %}
       <label>Attention KV cache
         <select class="prec-select" name="kv_precision" aria-label="KV cache for {{ m.name }}"
                 hx-post="/model/artifact" hx-target="#main-content" hx-trigger="change" hx-include="closest .artifact-runtime"
@@ -277,29 +288,40 @@
     {% else %}
     <p>Storage and conversion are catalog estimates; no exact tensor inventory is pinned for this choice.</p>
     {% endif %}
-    {% if info.realtime and info.realtime.chunk_work %}<p>Weight-read estimate {{ "%.3f"|format(info.realtime.chunk_work.weight_read_bytes / 1e9) }} GB per audio chunk before batching/sharding; encoder and decoder rates are modeled separately.</p>
-    {% elif am.execution_backend != 'legacy' %}<p>Active read estimate {{ "%.3f"|format(m.active_weight_bytes(am.prec) / 1e9) }} GB/{{ 'forward' if m.is_decision_model else 'token' }} before batching/sharding. Operator shares are proxies, not measured kernel throughput. FP32 recurrent state is a conservative default; validate the selected runtime. Fixed architectural cache layouts override generic KV choices.</p>{% endif %}
+    {% if info.realtime and info.realtime.chunk_work %}<p>Weight-read estimate {{ "%.3f"|format(info.realtime.chunk_work.weight_read_bytes / 1e9) }} GB per stream update before batching and sharding. State traffic is counted separately.</p>
+    {% elif m.is_embedding_model or m.is_decision_model %}
+    <p>Text estimates count token lookups separately from matrix work. Scratch assumes BF16 activations. Latency includes every stage. Sustained rates assume a filled pipeline with independent batches.</p>
+    {% elif am.execution_backend != 'legacy' %}<p>Active read estimate {{ "%.3f"|format(m.active_weight_bytes(am.prec) / 1e9) }} GB/token before batching/sharding. Operator shares are proxies, not measured kernel throughput. FP32 recurrent state is a conservative default; validate the selected runtime. Fixed architectural cache layouts override generic KV choices.</p>{% endif %}
     </details>
   </details>
     </div>
     <div class="mr-detail-col">
   <div class="T" style="margin-bottom:3px;">
-    {{ "%.1f"|format(info.weight_memory.gpu_bytes / 1e9) }} GB{% if m.system_ram_weight_bytes %} GPU{% endif %} weights{% if info.mixed_weight_precision %} · ~{{ "%.2f"|format(info.weight_bpp) }} B/param{% if m.system_ram_weight_bytes %} checkpoint{% endif %} avg{% endif %}{{ ' · MLA KV' if m.is_mla else '' }}{% if m.attention_label %} · {{ m.attention_label }}{% endif %}
+    {{ "%.1f"|format(info.weight_memory.gpu_bytes / 1e9) }} GB{% if info.weight_memory.host_bytes %} GPU{% endif %} weights{% if info.mixed_weight_precision %} · ~{{ "%.2f"|format(info.weight_bpp) }} B/param{% if info.weight_memory.host_bytes %} checkpoint{% endif %} avg{% endif %}{{ ' · MLA KV' if m.is_mla else '' }}{% if m.attention_label %} · {{ m.attention_label }}{% endif %}
   </div>
-  {% if m.system_ram_weight_bytes %}
-  <div class="T" style="margin-bottom:3px;">Engram: {{ "%.3f"|format(m.system_ram_weight_bytes / 1e9) }} GB system RAM per model copy, outside VRAM. Provision host RAM separately; capacity and transfer latency are not validated.</div>
+  {% if info.weight_memory.host_bytes %}
+  <div class="T" style="margin-bottom:3px;">{{ "N-gram table" if "N-gram" in m.attention_label else "Engram" }}: {{ "%.3f"|format(info.weight_memory.host_bytes / 1e9) }} GB system RAM per model copy, outside VRAM. Provision host RAM separately; capacity and transfer latency are not validated.</div>
   {% endif %}
   {% if not m.is_embedding_model and not m.is_asr_model and not m.is_decision_model %}
   <div class="T" style="margin-bottom:3px;" title="Maximum supported combined prompt and generated-token length used by planner feasibility checks.">
     Context limit {{ m.max_context_tokens|fmt_num }} tokens (prompt + output)
+    {% if m.max_input_tokens %} · input ≤ {{ m.max_input_tokens|fmt_int }}{% endif %}
+    {% if m.max_output_tokens %} · output ≤ {{ m.max_output_tokens|fmt_int }}{% endif %}
   </div>
+  {% if 'images' in m.capabilities or (m.is_moe and not m.hybrid_moe) %}
+  <details class="T" style="margin-bottom:3px;">
+    <summary>Workload assumptions</summary>
+    {% if 'images' in m.capabilities %}<p>Image input requires a vision-enabled runtime. Estimates cover text tokens and exclude image preprocessing and encoder latency.</p>{% endif %}
+    {% if m.is_moe and not m.hybrid_moe %}<p>Expert reads depend on the batch and verification width. {% if m.moe_routed_experts %}The estimate assumes independent routing to {{ m.moe_active_experts }} of {{ m.moe_routed_experts }} experts per position.{% else %}Expert counts vary by layer. The estimate uses a disjoint read bound.{% endif %} Calibrate with observed routing overlap.</p>{% endif %}
+  </details>
+  {% endif %}
   {% if m.architecture_note %}
   <details class="T" style="margin-bottom:3px;">
     {% if m.hybrid_moe %}
     <summary>{{ "%.2f"|format(m.prefill_active_params / 1e9) }}B text trunk + {{ "%.2f"|format(m.hidden_size * m.hybrid_moe.vocab_size / 1e9) }}B output head · architecture assumptions</summary>
     <p>Prefill projects one output per prompt. Decode projects one output per verified position. The published {{ "%.1f"|format(m.active_params / 1e9) }}B active count includes parameters outside these matrix multiplies.</p>
     {% else %}
-    <summary>{{ "%.0f"|format(m.prefill_active_params / 1e9) }}B prefill / {{ "%.0f"|format(m.active_params / 1e9) }}B decode · architecture assumptions</summary>
+    <summary>{{ "%.0f"|format((m.prefill_active_params or m.active_params) / 1e9) }}B prefill / {{ "%.0f"|format(m.active_params / 1e9) }}B decode · architecture assumptions</summary>
     {% endif %}
     <p>{{ m.architecture_note }}</p>
   </details>
@@ -307,7 +329,7 @@
   {% endif %}
   {% if info.quant_profile %}
   <div class="T" style="margin-bottom:3px;" title="{{ info.quant_profile.notes }}{% if info.quant_profile.storage_summary %} Storage: {{ info.quant_profile.storage_summary }}.{% endif %}">
-    {{ info.quant_profile.label }} LUT · {{ info.quant_profile.source_repo }}{% if info.quant_profile.source_kind != 'exact' %} · {{ info.quant_profile.source_kind }}{% endif %} · {{ info.quant_profile.compute_summary }} estimated compute{% if not m.is_decision_model %} · KV {{ info.kv_format }}{% endif %}
+    {{ info.quant_profile.label }} LUT · {{ info.quant_profile.source_repo }}{% if info.quant_profile.source_kind != 'exact' %} · {{ info.quant_profile.source_kind }}{% endif %} · {{ info.quant_profile.compute_summary }} estimated compute{% if not m.is_decision_model and not m.is_embedding_model %} · KV {{ info.kv_format }}{% endif %}
   </div>
   {% elif info.quant_profiles_by_precision %}
   {% set available_profile = info.quant_profiles_by_precision.values()|first %}
@@ -321,8 +343,11 @@
   {% if m.is_embedding_model %}
   {% set ep = m.embedding_profile %}
   <div class="T" style="margin-bottom:3px;" title="{{ ep.note }} Source: {{ ep.source }}.">
-    {{ ep.mode_label }} · {{ ep.output_dim }}d{% if ep.late_interaction_dim %} / late {{ ep.late_interaction_dim }}d{% endif %} · max {{ ep.max_sequence_length|fmt_num }} tok{% if ep.storage_format %} · {{ ep.storage_format }} vectors{% endif %}
+    {{ ep.mode_label }} · {{ ep.output_dim }}d{% if ep.late_interaction_dim %} / late {{ ep.late_interaction_dim }}d{% endif %} · max {{ ep.input_limit(query=state.embedding_doc_pre == 'Query', extended_context=state.embedding_doc_pre == 'Extended')|fmt_num }} tok{% if ep.storage_format %} · {{ ep.storage_format }} vectors{% endif %}
   </div>
+  {% if ep.extended_sequence_length %}
+  <div class="T">{% if ep.query_length %}Query {{ ep.query_length|fmt_num }} · {% endif %}Document {{ ep.max_sequence_length|fmt_num }} · Extended {{ ep.extended_sequence_length|fmt_num }} tokens</div>
+  {% endif %}
   {% if info.embedding %}
   <div class="T" style="margin-bottom:3px;">
     Docs μ {{ info.embedding.seq_len|fmt_num }} tok · P50 {{ info.embedding.p50_seq_len|fmt_num }} · P90 {{ info.embedding.p90_seq_len|fmt_num }} · P99 {{ info.embedding.p99_seq_len|fmt_num }}
@@ -335,18 +360,28 @@
   </div>
   {% endif %}
   <div class="T" style="margin-bottom:3px;">
-    {{ "%.1f"|format(info.embedding.vectors_per_input) }} vec/doc avg · {{ "%.1f"|format(info.embedding.output_kb_per_input) }} KB/doc avg
+    {{ "%.1f"|format(info.embedding.vectors_per_input) }} vec/doc avg · {{ "%.1f"|format(info.embedding.output_kb_per_input) }} KB/doc avg{% if ep.supports_late_interaction %} · upper bound before token masking{% endif %}
   </div>
   {% endif %}
   {% endif %}
   {% if info.realtime %}
-  {% if m.architecture_note and info.realtime.chunk_work %}<details class="T"><summary>Speech capacity assumptions</summary><p>{{ m.architecture_note }}</p><p>{{ info.realtime.profile.note }}</p></details>{% endif %}
-  <div class="T" style="margin-bottom:3px;" title="{{ info.realtime.profile.note }} Source: {{ info.realtime.profile.source }}.">
-    {{ m.asr_mode_label }} · {{ info.realtime.profile.label }} · {% if info.realtime.profile.streaming %}target delay {{ info.realtime.profile.target_delay_ms }} ms{% else %}modeled clip {{ (info.realtime.profile.target_delay_ms / 1000)|fmt_num }} s{% endif %} · {{ "%.1f"|format(info.realtime.profile.tokens_per_second) }} {% if info.realtime.profile.audio_chunk_seconds %}{{ 'transcript tok/s' if info.realtime.profile.decoder_params else 'encoder frames/s' }}{% else %}audio tok/s{% endif %} per stream
+  {% set speech = info.realtime.profile %}
+  {% set sample = info.realtime.sample %}
+  <details class="T">
+    <summary>Speech capacity assumptions</summary>
+    {% if m.architecture_note and m.architecture_note != speech.note %}<p>{{ m.architecture_note }}</p>{% endif %}
+    <p>{{ speech.note }}</p>
+    {% if sample %}
+    <p>At {{ sample.users|fmt_num }} streams, estimated traversal takes {{ "%.3f"|format(sample.chunk_latency_ms) }} ms per microbatch and update.{% if am.pp > 1 and not speech.update_seconds %} Independent microbatches can start every {{ "%.3f"|format(sample.pipeline_interval_ms) }} ms in a filled pipeline.{% endif %}</p>
+    {% endif %}
+  </details>
+  <div class="T" style="margin-bottom:3px;" title="{{ speech.note }} Source: {{ speech.source }}.">
+    {{ m.asr_mode_label }} · {{ speech.label }} · {% if speech.streaming %}target delay {{ speech.target_delay_ms }} ms{% else %}modeled clip {{ speech.audio_chunk_seconds|fmt_num }} s{% endif %} · {{ "%g"|format(speech.tokens_per_second) }} {{ speech.output_unit }} per stream
   </div>
   <div class="T" style="margin-bottom:3px;">
     {% if info.realtime.max_users > 0 %}
-      ~{{ info.realtime.max_users|fmt_num }} concurrent streams{% if info.realtime.sample %} · {{ "%.2f"|format(info.realtime.sample.realtime_factor) }}× headroom at that load{% endif %}
+      ~{{ info.realtime.max_users|fmt_num }} {{ "concurrent streams" if speech.streaming else "offline stream equivalents" }}{% if sample %} · {{ "%.2f"|format(sample.realtime_factor) }}× headroom at that load{% endif %}
+      {% if sample and sample.reference_streams %}<div>NVIDIA reference ceiling applied · {{ sample.reference_streams|fmt_num }} streams</div>{% endif %}
     {% else %}
       No ASR stream capacity at the selected topology.
     {% endif %}
@@ -402,9 +437,9 @@
       <div style="font-size:10px;color:var(--red);">Embedding pass does not fit within the requested memory cap.</div>
       {% endif %}
     {% elif m.is_asr_model and info.realtime and info.realtime.chunk_work %}
-      <div class="T">ASR {{ info.decode_kv_gb }} GB work buffer · {{ "%.1f"|format(info.realtime.profile.audio_chunk_seconds) }} s planning chunk</div>
-      <div class="T">{{ "%.1f"|format(info.realtime.chunk_work.scratch_bytes / 1e6) }} MB scratch and attention state per chunk · {{ info.realtime.sample.max_slots if info.realtime.sample else 0 }} memory slots</div>
-      <div class="T">Audio encoder{% if info.realtime.profile.decoder_params %}, decoder{% endif %}{% if info.realtime.profile.cross_attention %} and cross-attention{% endif %} work included. Uncalibrated capacity estimate.</div>
+      <div class="T">ASR {{ info.decode_kv_gb }} GB work buffer per GPU · {{ "%g"|format(speech.update_seconds or speech.audio_chunk_seconds) }} s {{ "update" if speech.streaming else "planning chunk" }}</div>
+      <div class="T">{{ "%.2f"|format(info.realtime.chunk_work.scratch_bytes / 1e6) }} MB work and state per stream on the busiest GPU · {{ sample.max_slots|fmt_num if sample else 0 }} memory slots across replicas</div>
+      <div class="T">{% if speech.transducer %}Encoder, predictor and joint head{% elif speech.cross_attention %}Encoder, decoder and cross-attention{% elif speech.decoder_params %}Audio and decoder{% else %}Encoder-only{% endif %} work included. Runtime and batching are estimates.</div>
     {% else %}
       {% if info.prefill_fits %}
       <div class="T" title="Prefill requested {{ "%.1f"|format(info.prefill_mem.requested / 1e9) }} GB · weights {{ "%.1f"|format(info.prefill_mem.weights / 1e9) }} GB · profiled non-KV {{ "%.1f"|format(info.prefill_mem.profiled_non_kv / 1e9) }} GB · KV reserved {{ "%.1f"|format(info.prefill_mem.kv_reserved / 1e9) }} GB">

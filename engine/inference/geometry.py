@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
-from data import (
-    Model,
-)
-from engine.inference.parallelism import kv_shards, kv_shards_for_heads
+from data import Model
+from data.text_geometry import INDEX_TAIL_BYTES_PER_SLOT, LAYER_PATTERNS
+from engine.inference.parallelism import kv_shards_for_heads
 
 
 def kv_bytes_per_token(m: Model, prec: str) -> float:
@@ -30,8 +30,14 @@ def _local_context_tokens(m: Model, seq_len: float) -> float:
     return min(max(seq_len, 0.0), float(m.local_attention_window))
 
 
-def _kv_projection_count(m: Model) -> int:
-    return 1 if m.shared_key_value else 2
+def _kv_projection_count(m: Model, global_layer: bool = True) -> int:
+    """Distinct projection weights, independent of the number of cache tensors."""
+    return 1 if global_layer and m.shared_key_value else 2
+
+
+# DeepSeek V4 Pro 0813 / Flash 0731 inference/model.py:450-480. Unlike
+# concatenated MLA, these models rotate channels *inside* the 512-wide row.
+_INLINE_ROPE_MODELS = frozenset({"deepseek-v4-pro", "deepseek-v4-flash"})
 
 
 # Pure geometry caches use the immutable catalog key. Byte/state caches also use
@@ -41,7 +47,7 @@ _KV_ELEMS_CACHE: dict[tuple[str, bool], int] = {}
 _KV_BYTES_CACHE: dict[tuple[str, str, bool], float] = {}
 _PP_PEAK_CACHE: dict[tuple[str, int], float] = {}
 _LINEAR_STATE_CACHE: dict[tuple[str, str, int], float] = {}
-_REPLICA_KV_CACHE: dict[tuple[str, float, str, int, int], float] = {}
+_REPLICA_KV_CACHE: dict[tuple[str, float, str, int, int, int], float] = {}
 # seq_len is a continuous key, so this one needs a ceiling; the others are bounded
 # by catalog size (~115 models x a handful of precisions and ranks).
 _REPLICA_KV_CACHE_MAX = 100_000
@@ -65,19 +71,21 @@ def _kv_elems_per_layer(m: Model, global_layer: bool = False) -> int:
 
 
 def _kv_elems_per_layer_uncached(m: Model, global_layer: bool = False) -> int:
+    if m.key in _INLINE_ROPE_MODELS:
+        return m.head_dim
     if m.is_mla:
         return m.mla_kv_dim + m.mla_rope_dim
-    if global_layer and m.global_kv_heads > 0:
+    if global_layer:
         heads = _kv_heads_for_layer(m, global_layer=True)
         head_dim = m.global_head_dim or m.head_dim
-    elif not global_layer and m.local_attention_layers > 0:
+    elif m.local_attention_layers > 0:
         heads = _kv_heads_for_layer(m, global_layer=False)
         head_dim = m.local_kv_head_size
     else:
         heads = m.kv_heads
         head_dim = m.head_dim
-    if m.shared_key_value:
-        return heads * head_dim
+    # Gemma's full-layer projection weights can be tied, but the normalized
+    # value and rotated key are separate buffers (vLLM gemma4.py:659-686).
     return heads * (head_dim + (m.kv_value_head_dim or head_dim))
 
 
@@ -87,6 +95,11 @@ def _kv_bytes_per_layer(m: Model, prec: str, global_layer: bool = False) -> floa
     if cached is not None:
         return cached
     value = _kv_elems_per_layer(m, global_layer=global_layer) * m.kv_cache_bytes_per_elem(prec)
+    if m.key in _INLINE_ROPE_MODELS and m.kv_cache_bytes_per_elem(prec) == 1:
+        # Conservative fp8_ds_mla layout (vLLM deepseek_v4/attention.py:822-844).
+        # 448 FP8 channels + 64 BF16 RoPE + 8 scale bytes. Plain per-tensor
+        # FP8 can use 512 bytes. Allocator page alignment is not per-row data.
+        value = 448 + 64 * 2 + 8
     if m.hybrid_moe and m.kv_cache_bytes_per_elem(prec) == 1:
         # Mistral sparse_mqa_fp8_cache.py stores one FP32 scale / 128 values.
         value += 4 * (value // 128)
@@ -126,26 +139,63 @@ def _compressed_attention_main_read_rows(m: Model, seq_len: float, ratio: int) -
     return window + compressed
 
 
+def sparse_index_rows(m: Model, seq_len: float, *, resident: bool = False) -> float:
+    """Index keys scanned by one indexer, excluding its fixed raw-key ring."""
+    seq = max(float(seq_len), 0.0)
+    ratio = m.sparse_indexer_compression_ratio
+    if ratio <= 1:
+        return seq
+    if m.key == "hy4-flash" and not resident:
+        # IndexPool scores only groups preceding the query's own group
+        # (hy_v4_flash/nvidia/indexpool_prepare.py:151-158).
+        return math.floor(max(seq - 1, 0) / ratio)
+    if m.key in INDEX_TAIL_BYTES_PER_SLOT:
+        # QSA and GLM IndexPool insert only completed groups. An incomplete
+        # group remains in the raw ring and is handled separately by decode.
+        return math.floor(seq / ratio)
+    return math.ceil(seq / ratio)
+
+
+def sparse_gather_rows(m: Model, seq_len: float) -> float:
+    """Selected token rows plus the causal tail of any still-open group."""
+    seq = max(float(seq_len), 0.0)
+    if m.key == "hy4-flash":
+        # One of the 512 groups is reserved for the current causal suffix.
+        ratio = m.sparse_indexer_compression_ratio
+        prior = sparse_index_rows(m, seq) * ratio
+        return min(prior, m.sparse_attention_top_k - ratio) + (seq - prior)
+    if m.key in INDEX_TAIL_BYTES_PER_SLOT:
+        # QSA and GLM expand top-k completed groups, then append the
+        # uncompressed suffix (vLLM qsa_indexer.py and kpool_compress.py).
+        tail = seq % m.sparse_indexer_compression_ratio
+        return _sparse_attention_context(m, seq - tail) + tail
+    return _sparse_attention_context(m, seq)
+
+
+def _index_bytes_per_key(m: Model, prec: str) -> float:
+    if m.sparse_indexer_cache_bytes_per_token > 0:
+        return m.sparse_indexer_cache_bytes_per_token
+    return m.sparse_indexer_cache_elements_per_compressed_token * m.kv_cache_bytes_per_elem(prec)
+
+
 def _compressed_indexer_cache_bytes(m: Model, seq_len: float, prec: str) -> float:
-    """Resident/read bytes for compact sparse-indexer keys over full context."""
-    pool_ratio = max(int(m.sparse_indexer_compression_ratio), 0)
-    ratio = pool_ratio or max(int(m.compressed_attention_indexer_ratio), 0)
-    bytes_per_key = max(float(m.sparse_indexer_cache_bytes_per_token), 0.0)
-    if bytes_per_key <= 0:
-        key_elems = max(int(m.sparse_indexer_cache_elements_per_compressed_token), 0)
-        bytes_per_key = key_elems * m.kv_cache_bytes_per_elem(prec)
-    if ratio <= 0 or bytes_per_key <= 0:
-        return 0.0
-    if pool_ratio > 0:
-        # IndexPool retains a tail key for a partial final group.
-        compressed_rows = math.ceil(max(float(seq_len), 0.0) / ratio)
-        indexer_layers = max(int(m.sparse_indexer_layers), 0)
+    """Growing, unsharded index pool. One stored key can serve many query heads."""
+    ratio = m.compressed_attention_indexer_ratio
+    rows: float
+    if ratio > 0 and not m.sparse_indexer_compression_ratio:
+        rows = _attention_compression_ratios(m).count(ratio) * math.floor(max(seq_len, 0) / ratio)
     else:
-        compressed_rows = math.floor(max(float(seq_len), 0.0) / ratio)
-        indexer_layers = sum(
-            1 for layer_ratio in _attention_compression_ratios(m) if layer_ratio == ratio
-        )
-    return indexer_layers * compressed_rows * bytes_per_key
+        rows = m.sparse_indexer_layers * sparse_index_rows(m, seq_len, resident=True)
+    return rows * _index_bytes_per_key(m, prec)
+
+
+def _index_tail_per_layer(m: Model, spec_tokens: int) -> int:
+    """Fixed ring per sequence, including any pre-acceptance speculative rows."""
+    slot = INDEX_TAIL_BYTES_PER_SLOT.get(m.key, 0)
+    if not slot:
+        return 0
+    span = m.sparse_indexer_compression_ratio + max(0, spec_tokens)
+    return slot * (1 << (span - 1).bit_length())
 
 
 def linear_attention_state_bytes(m: Model, prec: str) -> float:
@@ -175,11 +225,14 @@ def per_tp_linear_attention_state_bytes(m: Model, prec: str, tp: int) -> float:
     return value
 
 
-def _per_tp_linear_attention_state_bytes_uncached(m: Model, prec: str, tp: int) -> float:
+def _per_tp_linear_attention_state_bytes_uncached(
+    m: Model, prec: str, tp: int, *, extra_history: int = 0
+) -> float:
     # Match the planner's head-aligned TP convention; actual runtime convolution
     # sharding and pipeline placement still require calibration.
     short_conv_bytes = (
         m.short_conv_state_elements
+        * (1 + extra_history / 2)
         * m.convolution_bytes_per_elem(prec)
         / _head_aligned_tp_shards(m.num_heads, tp)
     )
@@ -191,16 +244,16 @@ def _per_tp_linear_attention_state_bytes_uncached(m: Model, prec: str, tp: int) 
     head_dim = m.linear_attention_head_size
     k_heads = m.linear_attention_k_head_count
     k_head_dim = m.linear_attention_k_head_size
-    conv_len = m.linear_attention_kernel_size - 1
+    conv_len = m.linear_attention_kernel_size - 1 + extra_history
     head_shards = _head_aligned_tp_shards(heads, tp)
     k_head_shards = _head_aligned_tp_shards(k_heads, tp)
 
-    # GDP keeps one V × K matrix per head, with one query and a K/V pair
-    # for each delta step in the causal convolution. Retain the square-state
-    # convention for models without a GDP profile.
+    # vLLM mamba_utils.py:198-230,295-318. The matrix is V × K per
+    # recurrent head. For Mamba, K is the SSM state width and the two
+    # grouped convolution branches are B and C. Above the group count
+    # each rank still holds at least one group. GDP repeats K/V per step.
     steps = m.linear_attention_delta_steps or 1
-    state_width = k_head_dim if m.linear_attention_delta_steps else head_dim
-    recurrent_elems = heads * head_dim * state_width / head_shards
+    recurrent_elems = heads * head_dim * m.linear_attention_state_width / head_shards
     conv_elems = conv_len * (
         steps * heads * head_dim / head_shards + (1 + steps) * k_heads * k_head_dim / k_head_shards
     )
@@ -239,8 +292,9 @@ def _shared_sparse_index_rows(m: Model, seq_len: float, layer: int) -> float:
 
 def _peak_layer_work(work: list[float], pp: int) -> float:
     """Busiest contiguous stage, including CED's unequal encoder/decoder work."""
-    width = math.ceil(len(work) / min(max(pp, 1), len(work)))
-    return max(sum(work[i : i + width]) for i in range(0, len(work), width))
+    depth = len(work)
+    stages = min(max(pp, 1), depth)
+    return max(sum(work[i * depth // stages : (i + 1) * depth // stages]) for i in range(stages))
 
 
 def prefill_parameter_tokens(m: Model, seq_len: float, pp: int = 1) -> float:
@@ -269,15 +323,23 @@ def prefill_parameter_tokens(m: Model, seq_len: float, pp: int = 1) -> float:
 
 
 def _shared_sparse_attention_work(
-    m: Model, pr: int, seq_len: float, pp: int, *, prefill: bool
+    m: Model,
+    pr: int,
+    seq_len: float,
+    pp: int,
+    *,
+    prefill: bool,
+    query_tokens: float | None = None,
+    tp: int = 1,
 ) -> float:
     layout = m.shared_sparse_attention
     assert layout is not None
     seq = max(seq_len, 0.0)
     replay = min(seq, float(m.compressed_attention_window))
+    fresh = seq if query_tokens is None else min(seq, max(0.0, query_tokens))
     work = []
     for i, ratio in enumerate(m.attention_compression_ratios):
-        queries = (seq if i < layout.encoder_layers else replay) if prefill else 1.0
+        queries = (fresh if i < layout.encoder_layers else min(fresh, replay)) if prefill else 1.0
         # Conservative rectangle at final context, including decoder replay's
         # access to the complete encoder-generated global pool.
         rows = replay + (min(math.floor(seq / ratio), m.sparse_attention_top_k) if ratio else 0)
@@ -288,189 +350,207 @@ def _shared_sparse_attention_work(
                 * m.sparse_indexer_heads
                 * m.sparse_indexer_head_dim
                 * _shared_sparse_index_rows(m, seq, i)
+                * tp
             )
         work.append(pr * queries * layer_work)
     return _peak_layer_work(work, pp)
 
 
 def kv_cache_bytes_for_sequence(m: Model, seq_len: float, prec: str) -> float:
-    seq = max(float(seq_len), 0.0)
-    if m.shared_sparse_attention is not None:
-        return _shared_sparse_global_cache_bytes(m, seq) + _shared_sparse_local_cache_bytes(m, seq)
-    compression_ratios = _attention_compression_ratios(m)
-    if compression_ratios:
-        main_kv = sum(
-            _compressed_attention_rows(m, seq, ratio) for ratio in compression_ratios
-        ) * _kv_bytes_per_layer(m, prec, global_layer=True)
-        return main_kv + _compressed_indexer_cache_bytes(m, seq, prec)
-    full_layers, local_layers = _split_attention_layers(
-        m.kv_layer_count,
-        m.local_kv_layers if m.local_kv_layers >= 0 else m.local_attention_layers,
-    )
-    main_kv = full_layers * seq * _kv_bytes_per_layer(
-        m, prec, global_layer=True
-    ) + local_layers * _local_context_tokens(m, seq) * _kv_bytes_per_layer(
-        m, prec, global_layer=False
-    )
-    return main_kv + _compressed_indexer_cache_bytes(m, seq, prec)
+    """Whole-model growing attention cache, including compact index keys."""
+    return per_replica_token_kv_cache_bytes(m, seq_len, prec, 1, 1)
 
 
 def attention_kv_read_bytes_for_sequence(m: Model, seq_len: float, prec: str) -> float:
-    """Per-query attention/indexer HBM reads for one sequence.
+    """Whole-model gathers and index scans for one query position."""
+    return per_replica_token_kv_read_bytes(m, seq_len, prec, 1, 1)
 
-    Residency and read traffic coincide for ordinary dense attention. Explicit
-    compressed sparse layouts instead gather only their live window plus selected
-    or heavily-compressed main-KV rows, while the compact indexer cache still scans
-    the full compressed context.
+
+@lru_cache(maxsize=2048)
+def _stage_counts(pattern: str, pp: int) -> tuple[tuple[int, int, int, int, int], ...]:
+    """Full, window, sparse, index and fixed-state counts by contiguous stage.
+
+    Keep exactly pp stages for uneven depths, using the same balanced boundaries
+    as HybridMoE.stage_patterns. A layer with shared selections still reads KV.
     """
+    depth = len(pattern)
+    stages = max(1, min(pp, depth))
+    counts = []
+    for i in range(stages):
+        group = pattern[i * depth // stages : (i + 1) * depth // stages]
+        indexed = group.count("I")
+        counts.append(
+            (
+                group.count("F"),
+                group.count("W"),
+                indexed + group.count("S"),
+                indexed,
+                group.count("R") + group.count("C") + group.count("M"),
+            )
+        )
+    return tuple(counts)
+
+
+def _compressed_stage_bytes(m: Model, seq: float, prec: str, pp: int, *, read: bool) -> float:
+    """Peak compressed cache or gather bytes. Joint latents replicate over TP."""
     layout = m.shared_sparse_attention
     if layout is not None:
-        seq = max(seq_len, 0.0)
-        # Shared residency does not eliminate each consumer layer's gathers.
-        main_rows = sum(
-            min(math.floor(seq / ratio), m.sparse_attention_top_k)
-            for ratio in m.attention_compression_ratios
-            if ratio > 0
-        )
-        index_rows = sum(_shared_sparse_index_rows(m, seq, i) for i in layout.index_source_layers)
-        return (
-            _shared_sparse_local_cache_bytes(m, seq)
-            + main_rows * layout.main_bytes_per_row
-            + index_rows * layout.index_bytes_per_row
-        )
-    compression_ratios = _attention_compression_ratios(m)
-    if compression_ratios:
-        main_kv = sum(
-            _compressed_attention_main_read_rows(m, seq_len, ratio) for ratio in compression_ratios
-        ) * _kv_bytes_per_layer(m, prec, global_layer=True)
-        return main_kv + _compressed_indexer_cache_bytes(m, seq_len, prec)
-    if m.local_kv_layers >= 0:
-        full, local = _split_attention_layers(m.attention_layer_count, m.local_attention_layers)
-        return (
-            full * _sparse_attention_context(m, seq_len) * _kv_bytes_per_layer(m, prec, True)
-            + local * _local_context_tokens(m, seq_len) * _kv_bytes_per_layer(m, prec)
-            + _compressed_indexer_cache_bytes(m, seq_len, prec)
-        )
-    if m.sparse_attention_top_k <= 0:
-        return kv_cache_bytes_for_sequence(m, seq_len, prec)
+        local = _shared_sparse_local_cache_bytes(m, seq)
+        if not read:
+            # Shared global stores can feed consumers across stage boundaries.
+            return _shared_sparse_global_cache_bytes(m, seq) + local * _pp_peak_fraction(m, pp)
+        per_layer = []
+        for i, ratio in enumerate(m.attention_compression_ratios):
+            work = local / m.layers
+            if ratio:
+                work += (
+                    min(math.floor(seq / ratio), m.sparse_attention_top_k)
+                    * layout.main_bytes_per_row
+                )
+            if i in layout.index_source_layers:
+                work += _shared_sparse_index_rows(m, seq, i) * layout.index_bytes_per_row
+            per_layer.append(work)
+        return _peak_layer_work(per_layer, pp)
+
+    rows = _compressed_attention_main_read_rows if read else _compressed_attention_rows
+    row_size = _kv_bytes_per_layer(m, prec, True)
+    ratio = m.compressed_attention_indexer_ratio
+    index = math.floor(seq / ratio) * _index_bytes_per_key(m, prec) if ratio else 0
+    return _peak_layer_work(
+        [
+            rows(m, seq, r) * row_size + (index if r == ratio else 0)
+            for r in _attention_compression_ratios(m)
+        ],
+        pp,
+    )
+
+
+def _rank_cache_bytes(
+    m: Model,
+    seq_len: float,
+    prec: str,
+    pp: int,
+    tp: int,
+    *,
+    read: bool = False,
+    include_state: bool = False,
+    spec_tokens: int = 0,
+) -> float:
+    """Peak bytes on a single tensor rank, for one sequence or query.
+
+    Rank-local K/V follows each projection's sharding. Each rank keeps its
+    own index keys and absorbed MLA latent. Sum colocated buffers *before*
+    maximizing across stages, since a state-heavy stage can have fewer KVs.
+    """
     seq = max(float(seq_len), 0.0)
-    full_layers, local_layers = _split_attention_layers(
-        m.kv_layer_count,
-        m.local_kv_layers if m.local_kv_layers >= 0 else m.local_attention_layers,
+    state = per_tp_linear_attention_state_bytes(m, prec, tp) if include_state else 0.0
+    if state and spec_tokens > 0 and m.serving_runtime == "vllm" and not m.hybrid_moe:
+        # vLLM 5d3e67d5 mamba/abstract.py:129-150, mamba_utils.py:221-352.
+        # Without ReplaySSM every speculative position needs a rollback
+        # slot. Convolution history extends by k. Neither affects base reads.
+        state = (1 + spec_tokens) * _per_tp_linear_attention_state_bytes_uncached(
+            m, prec, tp, extra_history=spec_tokens
+        )
+    if m.attention_compression_ratios:
+        return _compressed_stage_bytes(m, seq, prec, pp, read=read) + state * _pp_peak_fraction(
+            m, pp
+        )
+
+    global_shards = 1 if m.is_mla else kv_shards_for_heads(_kv_heads_for_layer(m, True), tp)
+    row = _kv_bytes_per_layer(m, prec, True) / global_shards
+    window = 0.0
+    if m.local_attention_layers:
+        local_shards = 1 if m.is_mla else kv_shards_for_heads(_kv_heads_for_layer(m), tp)
+        window = _local_context_tokens(m, seq) * _kv_bytes_per_layer(m, prec) / local_shards
+
+    full = seq * row
+    sparse = sparse_gather_rows(m, seq) * row if read else full
+    index = 0.0
+    if m.sparse_indexer_layers:
+        index = sparse_index_rows(m, seq, resident=not read) * _index_bytes_per_key(m, prec)
+        if include_state:
+            index += _index_tail_per_layer(m, spec_tokens)
+
+    # Consumers can be on different stages from their K/V producers. Keep
+    # the complete shared pool on every stage in the absence of a runtime
+    # transfer contract. Only reads follow the full consumer schedule.
+    shared = m.local_kv_layers >= 0 and m.kv_layer_count < m.attention_layer_count
+    if shared and not read:
+        global_count, local_count = _split_attention_layers(m.kv_layer_count, m.local_kv_layers)
+        return global_count * full + local_count * window + m.sparse_indexer_layers * index + state
+
+    pattern = LAYER_PATTERNS.get(m.key)
+    if pattern:
+        state_layers = m.linear_attention_layer_count or pattern.count("C")
+        per_state = state / state_layers if state_layers else 0.0
+        return max(
+            f * full + w * window + s * sparse + i * index + r * per_state
+            for f, w, s, i, r in _stage_counts(pattern, pp)
+        )
+
+    if m.hybrid_moe:
+        # Keep each GDP or sparse mixer with its feed-forward sublayer.
+        per_state = state / m.linear_attention_layer_count
+        return max(
+            stage.count("*") * (sparse + index) + stage.count("M") * per_state
+            for stage in m.hybrid_moe.stage_patterns(max(1, min(pp, m.pipeline_blocks)))
+        )
+
+    # Homogeneous stacks and legacy models with no published layer order.
+    # Shared attention reads every consumer, even when it writes no new KV.
+    global_count, local_count = _split_attention_layers(
+        m.attention_layer_count if read else m.kv_layer_count,
+        m.local_attention_layers if read or m.local_kv_layers < 0 else m.local_kv_layers,
     )
-    selected_rows = min(seq, float(m.sparse_attention_top_k))
-    main_kv = full_layers * selected_rows * _kv_bytes_per_layer(
-        m, prec, global_layer=True
-    ) + local_layers * _local_context_tokens(m, seq) * _kv_bytes_per_layer(
-        m, prec, global_layer=False
-    )
-    return main_kv + _compressed_indexer_cache_bytes(m, seq, prec)
+    return (
+        global_count * sparse + local_count * window + m.sparse_indexer_layers * index + state
+    ) * _pp_peak_fraction(m, pp)
 
 
-def per_replica_kv_cache_bytes(m: Model, seq_len: float, prec: str, pp: int, tp: int) -> float:
-    cache_key = (m.cache_key, float(seq_len), prec, int(pp), int(tp))
+def per_replica_kv_cache_bytes(
+    m: Model, seq_len: float, prec: str, pp: int, tp: int, *, spec_tokens: int = 0
+) -> float:
+    """Peak per-rank capacity cost of one sequence, including fixed buffers."""
+    cache_key = (m.cache_key, float(seq_len), prec, int(pp), int(tp), spec_tokens)
     cached = _REPLICA_KV_CACHE.get(cache_key)
     if cached is not None:
         return cached
-    value = _per_replica_kv_cache_bytes_uncached(m, seq_len, prec, pp, tp)
+    value = _per_replica_kv_cache_bytes_uncached(m, seq_len, prec, pp, tp, spec_tokens=spec_tokens)
     if len(_REPLICA_KV_CACHE) >= _REPLICA_KV_CACHE_MAX:
         _REPLICA_KV_CACHE.clear()
     _REPLICA_KV_CACHE[cache_key] = value
     return value
 
 
-def _sparse_mqa(m: Model) -> bool:
-    # The single KV head and its sparse index are both replicated across TP.
-    return (
-        m.kv_heads == 1
-        and m.sparse_attention_top_k > 0
-        and not m.local_attention_layers
-        and not m.is_mla
-    )
-
-
 def per_replica_token_kv_cache_bytes(
     m: Model, seq_len: float, prec: str, pp: int, tp: int
 ) -> float:
-    """Per-rank, token-growing attention KV for one sequence.
-
-    Recurrent/linear-attention state is deliberately excluded.  The two kinds of
-    state have the same residency lifetime but different decode traffic: attention
-    reads the existing KV once per verified query position, while a fused recurrent
-    block loads one initial state and stores one final state for the whole block.
-    """
-    pp = max(pp, 1)
-    pp_fraction = _pp_peak_fraction(m, pp)
-    if m.shared_sparse_attention is not None:
-        # A shared global pool can be consumed on multiple PP stages. Charge
-        # the full pool on each stage rather than dividing it by layer count.
-        return (
-            _shared_sparse_global_cache_bytes(m, seq_len)
-            + _shared_sparse_local_cache_bytes(m, seq_len) * pp_fraction
-        ) / kv_shards(m, tp)
-    if m.is_mla or _sparse_mqa(m):
-        token_cache = kv_cache_bytes_for_sequence(m, seq_len, prec) / kv_shards(m, tp)
-    else:
-        full_layers, local_layers = _split_attention_layers(
-            m.kv_layer_count,
-            m.local_kv_layers if m.local_kv_layers >= 0 else m.local_attention_layers,
-        )
-        full_cache = (
-            full_layers * max(float(seq_len), 0.0) * _kv_bytes_per_layer(m, prec, global_layer=True)
-        )
-        local_cache = (
-            local_layers
-            * _local_context_tokens(m, seq_len)
-            * _kv_bytes_per_layer(m, prec, global_layer=False)
-        )
-        token_cache = full_cache / kv_shards_for_heads(
-            _kv_heads_for_layer(m, global_layer=True), tp
-        ) + local_cache / kv_shards_for_heads(_kv_heads_for_layer(m, global_layer=False), tp)
-    # A KV producer and its consumers can lie on different pipeline stages.
-    # Without a runtime placement contract, reserve the shared pool on each
-    # stage rather than pretending it partitions evenly by layer count.
-    shared_producers = m.local_kv_layers >= 0 and m.kv_layer_count < m.attention_layer_count
-    return token_cache * (1.0 if shared_producers else pp_fraction)
+    """Peak growing attention cache, excluding recurrent state and raw index rings."""
+    return _rank_cache_bytes(m, seq_len, prec, pp, tp)
 
 
 def per_replica_token_kv_read_bytes(m: Model, seq_len: float, prec: str, pp: int, tp: int) -> float:
-    """Per-rank HBM reads for one sequence and one decode query position."""
-    if m.local_kv_layers >= 0 and not m.is_mla:
-        # Shared K/V reduces residency, not the number of attention consumers.
-        # Conservatively charge a read at every consumer (no inter-layer fusion).
-        full, local = _split_attention_layers(m.attention_layer_count, m.local_attention_layers)
-        full_bytes = full * max(seq_len, 0.0) * _kv_bytes_per_layer(m, prec, True)
-        local_bytes = local * _local_context_tokens(m, seq_len) * _kv_bytes_per_layer(m, prec)
-        return (
-            full_bytes / kv_shards_for_heads(_kv_heads_for_layer(m, True), tp)
-            + local_bytes / kv_shards_for_heads(_kv_heads_for_layer(m), tp)
-        ) * _pp_peak_fraction(m, max(pp, 1))
-    if _sparse_mqa(m) or (
-        m.is_mla and m.local_kv_layers >= 0 and m.shared_sparse_attention is None
-    ):
-        return (
-            attention_kv_read_bytes_for_sequence(m, seq_len, prec)
-            * _pp_peak_fraction(m, max(pp, 1))
-            / kv_shards(m, tp)
-        )
-    if not _attention_compression_ratios(m):
-        return per_replica_token_kv_cache_bytes(m, seq_len, prec, pp, tp)
-    pp_fraction = _pp_peak_fraction(m, max(pp, 1))
-    read_bytes = attention_kv_read_bytes_for_sequence(m, seq_len, prec)
-    return read_bytes * pp_fraction / kv_shards(m, tp)
+    """Per-rank HBM gathers and index scans, excluding cache update traffic."""
+    return _rank_cache_bytes(m, seq_len, prec, pp, tp, read=True)
 
 
 def per_replica_recurrent_state_bytes(m: Model, prec: str, pp: int, tp: int) -> float:
-    """Per-rank fixed recurrent/conv state resident for one sequence."""
-    return per_tp_linear_attention_state_bytes(m, prec, tp) * _pp_peak_fraction(m, max(pp, 1))
+    """Peak fixed recurrent/conv state on a rank, for decode state traffic."""
+    state = per_tp_linear_attention_state_bytes(m, prec, tp)
+    pattern = LAYER_PATTERNS.get(m.key)
+    if pattern and state:
+        state_layers = m.linear_attention_layer_count or pattern.count("C")
+        return max(counts[-1] for counts in _stage_counts(pattern, pp)) * state / state_layers
+    if m.hybrid_moe:
+        stages = m.hybrid_moe.stage_patterns(max(1, min(pp, m.pipeline_blocks)))
+        return max(stage.count("M") for stage in stages) * state / m.linear_attention_layer_count
+    return state * _pp_peak_fraction(m, pp)
 
 
 def _per_replica_kv_cache_bytes_uncached(
-    m: Model, seq_len: float, prec: str, pp: int, tp: int
+    m: Model, seq_len: float, prec: str, pp: int, tp: int, *, spec_tokens: int = 0
 ) -> float:
-    return per_replica_token_kv_cache_bytes(
-        m, seq_len, prec, pp, tp
-    ) + per_replica_recurrent_state_bytes(m, prec, pp, tp)
+    return _rank_cache_bytes(m, seq_len, prec, pp, tp, include_state=True, spec_tokens=spec_tokens)
 
 
 def attention_residual_scratch_bytes(
@@ -534,6 +614,8 @@ def _attention_row_flops_per_head(m: Model) -> float:
     output over the latent value (mla_kv_dim multiply-adds), so the row width
     follows the latent geometry, not head_dim.
     """
+    if m.key in _INLINE_ROPE_MODELS:
+        return 4.0 * m.head_dim
     if m.is_mla and m.mla_kv_dim > 0:
         return 2.0 * (2 * m.mla_kv_dim + m.mla_rope_dim)
     qk_dim = m.global_head_dim or m.head_dim

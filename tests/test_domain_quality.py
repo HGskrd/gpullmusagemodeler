@@ -139,14 +139,9 @@ class DomainQualityPlannerTests(unittest.TestCase):
         self.assertTrue(_model_serves_project(MODELS["laguna-s-2-1"], project))
 
     def test_equal_value_routing_protects_harder_coding_work_before_generic_chat(self):
-        # This fixture must stay genuinely capacity-scarce, otherwise every
-        # project is served and the routing preference under test is never
-        # exercised.  Six H100s at TP2xPP3 stopped being scarce once pipelined
-        # decode throughput was corrected, so shrink the pool instead of
-        # weakening the assertion below. Hour-by-hour serving lets lower-priority
-        # chat use the quiet hours coding leaves free, so scarcity now comes from a
-        # larger company (3x the reference demand) and the invariant is priority:
-        # coding is served well ahead of generic chat.
+        # With batch-dependent expert reads, this four-GPU pool is scarce at
+        # 50 employees. Coding should win the contested hours while generic
+        # chat can still use the remaining capacity.
         state = create_default_state()
         state.gpus = [GpuPool(1, "H100", 4, cost_per_gpu_hour=1.32)]
         state.models = [ModelAssignment(2, "laguna-s-2-1", 1, 4, 2, 1, "bf16", pp=2)]
@@ -155,7 +150,7 @@ class DomainQualityPlannerTests(unittest.TestCase):
             for project in state.projects
             if project.kind_key in {"chatbot", "coding", "meeting_notes"}
         ]
-        state.company_size = 300
+        state.company_size = 50
 
         projection = compute_revenue_projection(state, include_recommendations=False)
         rows = {row["project"].kind_key: row for row in projection["projects"]}

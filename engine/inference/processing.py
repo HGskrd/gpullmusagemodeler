@@ -11,6 +11,7 @@ from data import (
     OUTPUT_BUCKETS,
     Model,
 )
+from data.use_case_modalities import model_workload_kind
 from domain.distributions import avg_dist
 from domain.efficiency import EfficiencyParams
 from engine.inference.attention import context_supported
@@ -46,7 +47,7 @@ def _data_phases(
     spec: Optional[SpecRuntime],
     phases: Optional[DataPhases],
 ) -> Optional[tuple[PrefillResult, DecodeResult]]:
-    if m.is_decision_model or not context_supported(m, in_len, out_len):
+    if model_workload_kind(m) != "llm" or not context_supported(m, in_len, out_len):
         return None
     # One assignment owns one GPU pool and one memory reservation. Independent P/D
     # layouts would require two explicitly allocated pools; accepting them here would
@@ -152,7 +153,7 @@ def compute_data(
     total_time = overlap_time + ((pf.service_time + decode_time) - overlap_time) * interference
     rps = bs / total_time if total_time > 0 else 0.0
     return DataResult(
-        rps=round(rps * 100) / 100,
+        rps=rps,
         tps=round(rps * (in_len + out_len)),
         prefill_frac=pf.service_time / total_time if total_time > 0 else 0.0,
         ttft_ms=pf.service_time * 1000,
@@ -271,9 +272,9 @@ def compute_user_experience(
     cycle_time = overlap_time + ((pf.service_time + decode_time) - overlap_time) * interference
     arrival_rps = bs / cycle_time if cycle_time > 0 else 0.0
     return UserExperienceResult(
-        arrival_rps=round(arrival_rps * 100) / 100,
+        arrival_rps=arrival_rps,
         decode_step_ms=dec.step_ms,
-        ttft_ms=round(ttft_ms * 10) / 10,
-        response_s=round(response_s * 100) / 100,
+        ttft_ms=ttft_ms,
+        response_s=response_s,
         inflight=float(bs),
     )

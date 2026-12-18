@@ -2,6 +2,9 @@
 
 In **Economic result**, open **Show economics → Alternatives** to compare local coverage and daily costs using the current workload. See the [comparison guide](docs/decision-analysis.md).
 
+The [18 December catalog review](docs/catalog-audit-2026-12-18.md) covers all local
+models, hosted routes and archived keys, with examples of how capacity changed.
+See the [hosted pricing notes](docs/hosted-api-audit-2026-12-18.md) for dated terms.
 The [11 November audit ledger](docs/catalog-audit-2026-11-11.md) records capacity
 and billing corrections, five local models, eight hosted choices and exact artifacts.
 The [27 October release ledger](docs/model-releases-2026-10-27.md) records the prior
@@ -42,8 +45,10 @@ a recorded runtime version is not a validation of that installation. Other runti
 paths are marked estimates, and explicitly unsupported native FP4 choices have no
 capacity. Generic recurrent state defaults to conservative FP32 with BF16 convolution
 buffers, independent of KV; validate the actual runtime. Architectural fixed mixed
-cache layouts remain authoritative. DeepSeek V4 NVFP4 cast footprints retain the
-source-size lower bound until converted scale storage is captured, with a fit warning.
+cache layouts remain authoritative. DeepSeek V4 NVFP4 footprints include the converted
+scale tensors from all [Flash 0731](https://huggingface.co/nvidia/DeepSeek-V4-Flash-0731-NVFP4/tree/f1caa71142bd0be02f728c79f75042ac1e461579)
+and [Pro 0813](https://huggingface.co/nvidia/DeepSeek-V4-Pro-0813-NVFP4/tree/a6ed51e09c9f9ae455c424cc7b83a322d6744485)
+shards, excluding file headers. Runtime repacking remains unmeasured.
 
 ## Accuracy and Scope
 
@@ -71,7 +76,7 @@ DeepSeek V4.1 Flash uses a separate CED/CSA2 path: 8B active prefill plus a boun
 
 The V4.1 native 510.286 GB checkpoint includes 196B Engram parameters, vision, and DSpark tensors. Engram occupies system RAM at FP8 (202.758 GB including scales per model copy) in every weight mode, leaving 307.528 GB of native GPU weights. Host tables are excluded from VRAM fit, pipeline-stage weights, and memory bars, while complete checkpoint storage remains unchanged. Provision host RAM separately, including runtime/loader overhead and any additional table copies required by the serving topology; host capacity, lookup buffers and RDMA/UVA transfer latency are not simulated. On unified-memory devices, host tables still consume the shared physical memory pool; the GPU-only fit is not a whole-system capacity check. Vision-encoder latency, persistent SSD cache, and DSpark speedup require runtime calibration and are not simulated. Placement corrected 2026-09-29 using [the inference description](https://arxiv.org/html/2609.19969v1#S2.SS4.SSS2) and [vLLM CPU-offload recipes](https://github.com/vllm-project/recipes/blob/main/models/deepseek-ai/DeepSeek-V4.1-Flash.yaml). Native active compute/traffic uses exact routed-expert geometry with remaining operators conservatively charged as BF16. Quality and verbosity retain a low-confidence V4 Flash family proxy pending comparable evidence. Sources captured 2026-09-10: [official report](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/df42c109f1defefcbfcedbe7d905718a12266e40/DeepSeek_V41_Tech_Report.pdf) and config/index at the same revision.
 
-Cloud entries may define an input-length threshold and a second set of long-context input, cached-input, and output rates. Tier selection honors each provider's inclusive or exclusive threshold. Context/output eligibility uses actual generated tokens after the verbosity assumption; cost comparisons retain useful-work units. Explicit billing profiles can select cache-write TTL, service tier, region and pricing date. Cache writes consume the remaining input token budget after cache reads. Ordinary input, reads and writes use separate rates. Token discounts and storage charges are independent. Default quotes use currently effective catalog rates. Date-only price changes use midnight UTC, and published intraday boundaries use the provider's offset. The November ledger documents dated histories, holiday coverage and unsupported continuation billing.
+Cloud entries may define an input-length threshold and a second set of long-context input, cached-input, and output rates. Tier selection honors each provider's inclusive or exclusive threshold. Context/output eligibility uses actual generated tokens after the verbosity assumption; cost comparisons retain useful-work units. Explicit billing profiles can select cache-write TTL, service tier, region and pricing date. Cache writes consume the remaining input token budget after cache reads. Ordinary input, reads and writes use separate rates. Token discounts and storage charges are independent. Default quotes use currently effective catalog rates. Date-only price changes use midnight UTC, and published intraday boundaries use the provider's offset. The [December hosted API audit](docs/hosted-api-audit-2026-12-18.md) details request-size routing, cache billing, overrides and remaining approximations.
 
 To export hardware/model combinations for a web-search agent, see the
 [benchmark research queue](docs/benchmark-research.md). The offline CLI generates

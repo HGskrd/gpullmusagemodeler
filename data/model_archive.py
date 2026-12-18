@@ -8,7 +8,7 @@ safe alias subset is migrated automatically when importing old scenarios.
 
 from dataclasses import dataclass
 
-MODEL_ARCHIVE_CAPTURED_AT = "2026-09-02"
+MODEL_ARCHIVE_CAPTURED_AT = "2026-12-18"
 
 
 @dataclass(frozen=True)
@@ -145,16 +145,16 @@ ARCHIVED_MODELS: dict[str, ArchivedModel] = {
             "command-a-03-2025",
             "Command A",
             "command-a-plus-05-2026",
-            "https://huggingface.co/CohereLabs/command-a-03-2025",
-            "",
+            "https://huggingface.co/CohereLabs/c4ai-command-a-03-2025",
+            "066daaa11d57404b07cc650d1068936d31431979",
             "Command A+ consolidates and supersedes the Command A tier.",
         ),
         _retired(
             "laguna-xs2",
             "Poolside Laguna XS.2",
             "laguna-xs-2-1",
-            "https://huggingface.co/poolsideai/laguna-xs2",
-            "",
+            "https://huggingface.co/poolside/Laguna-XS.2",
+            "a397bde04501591d0ac3d74a5d9d0a4ec298ffb8",
             "Direct XS release-line successor.",
             automatic=True,
         ),
