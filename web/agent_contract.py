@@ -16,7 +16,7 @@ from data import (
     PRECISIONS,
     QUALITY_DOMAIN_LABELS,
 )
-from data.hardware import MAX_GPU_POOLS, MAX_GPUS_PER_POOL
+from data.hardware import MAX_GPU_POOLS, MAX_GPUS_PER_POOL, SPARK_FABRICS
 from domain.settings import ALLOWED_AUTO_MODEL_STRATEGIES, ALLOWED_CAPABILITIES, ALLOWED_PLOT_MODES
 
 
@@ -104,6 +104,7 @@ GPU_POOL = obj(
         "country": choices(COUNTRIES),
         "gpus_per_machine": number(0, 1024, integer=True),
         "network_gbps_per_gpu": number(0, 3200),
+        "spark_fabric": choices(SPARK_FABRICS),
     },
     ("uid", "gpu_type", "count"),
 )

@@ -6,6 +6,17 @@ from dataclasses import dataclass, replace
 from .specs import VENDOR_LABELS
 from .tinybox import TINYBOX_GPU_CONFIGS
 
+# NVIDIA DGX Spark User Guide, ConnectX-7 Networking, reviewed 2026-12-18
+# https://docs.nvidia.com/dgx/dgx-spark/spark-clustering.html
+# Two 200 Gb/s ports. Use one directional link per ring hop or switch uplink.
+# Rails on a peer link do not imply twice the port rate.
+SPARK_FABRICS = {
+    "auto": "Direct pairs + switch",
+    "pairs": "Direct pairs only",
+    "ring": "Direct pairs + rings",
+    "switch": "Switch only",
+}
+
 
 @dataclass
 class GPU:
@@ -38,6 +49,25 @@ class GPU:
     # One physical CPU/GPU memory pool per SoC. The GPU-visible limit can
     # be smaller than the installed RAM (e.g. Ryzen AI Max).
     unified_memory: bool = False
+    spark_fabric: str = "auto"
+
+    def link_issue(self, tp: int, pp: int) -> str:
+        if self.key != "DGX_SPARK":
+            return ""
+        if self.node_size != 1:
+            return "Each DGX Spark is one machine with one GB10."
+        if self.spark_fabric == "pairs" and tp * pp > 2:
+            return "Direct pairs connect at most two Sparks per replica."
+        if self.spark_fabric == "ring" and tp > 1 and pp > 1:
+            return "Mixed tensor and pipeline groups require a switch in this planner."
+        return ""
+
+    def fabric_label(self, width: int) -> str:
+        if width <= 1:
+            return "Standalone"
+        if width == 2 and self.spark_fabric != "switch":
+            return "Direct pair"
+        return "Switchless ring" if self.spark_fabric == "ring" else "RoCE switch"
 
     @property
     def mem_gb(self) -> float:

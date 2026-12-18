@@ -1057,7 +1057,7 @@ class Model:
             return "MLX 2-bit"
         if profile and profile.format_scheme.encoding.startswith("Q4_K_M"):
             return "Q4_K_M"
-        if profile and profile.format_scheme.encoding == "EXL3":
+        if profile and (self.spark_recipe or profile.format_scheme.encoding == "EXL3"):
             return profile.label
         if profile and (
             "INT" in profile.format_scheme.encoding or profile.format_scheme.encoding == "IQ4_NL"

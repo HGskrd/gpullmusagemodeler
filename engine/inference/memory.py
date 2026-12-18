@@ -309,6 +309,8 @@ def layout_memory(
     spec: Optional[SpecRuntime],
 ) -> LayoutMemory | None:
     """Check all physical caps before reserving KV, for both search and execution."""
+    if g.link_issue(tp, pp):
+        return None
     budget = per_gpu_weight_budget(g, mu, profiled_non_kv_gb, tp)
     weights = resident_weights_per_gpu(m, tp, pp, prec, spec)
     if budget <= 0 or weights > budget:

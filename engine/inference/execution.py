@@ -209,6 +209,22 @@ def resolve_execution(g: GPU, m: Model, prec: str) -> ExecutionResolution:
         )
 
     if recipe := m.spark_recipe:
+        if issue := g.link_issue(recipe.tp, 1):
+            return result("unsupported", "unsupported", issue, recipe.source)
+        if recipe.direct_pair and g.spark_fabric == "switch":
+            return result(
+                "unsupported",
+                "unsupported",
+                "This recipe requires a direct dual-rail pair.",
+                recipe.source,
+            )
+        if g.inter_node_bw < recipe.min_link_gbps * 1e9 / 8:
+            return result(
+                "unsupported",
+                "unsupported",
+                f"This recipe requires a {recipe.min_link_gbps} Gb/s link.",
+                recipe.source,
+            )
         if (
             g.key != "DGX_SPARK"
             or g.node_size != 1
@@ -222,13 +238,13 @@ def resolve_execution(g: GPU, m: Model, prec: str) -> ExecutionResolution:
             return result(
                 "unsupported",
                 "unsupported",
-                f"This EXL3 recipe requires {recipe.tp} × DGX Spark per replica, one GPU "
+                f"This {recipe.format_label} recipe requires {recipe.tp} × DGX Spark per replica, one GPU "
                 f"per machine, the default patched {recipe.runtime} runtime with no version "
                 "override, Auto execution and the artifact cache and state.",
                 recipe.source,
             )
         return ExecutionResolution(
-            "EXL3",
+            recipe.format_label,
             "recipe",
             f"{recipe.runtime} TP{recipe.tp}. Compute uses a conservative BF16 proxy. "
             f"{recipe.draft} speedup is excluded. {recipe.requirements}",

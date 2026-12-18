@@ -41,7 +41,7 @@
 <div class="mr-c mr-setting" data-field="Weights">
   {% set cur = info.artifact_options|selectattr('key', 'equalto', am.artifact_id)|first %}
   <label class="pick" title="{{ cur.label if cur else '' }}">
-    <span class="lbl">{{ 'EXL3' if m.spark_recipe else short_artifact_label(m, cur) if cur else '—' }}</span><span class="car">▾</span>
+    <span class="lbl">{{ m.spark_recipe.format_label if m.spark_recipe else short_artifact_label(m, cur) if cur else '—' }}</span><span class="car">▾</span>
     <select name="artifact_id" aria-label="Artifact for {{ m.name }}"
             hx-post="/model/artifact" hx-target="#main-content" hx-trigger="change" hx-include="this"
             hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}"}'>

@@ -13,12 +13,17 @@
         <tr>
           <th>{{ mo.shape_labels[row.size] }}{% if row.size == mo.default_size %}<span class="T"> default</span>{% endif %}</th>
           {% for c in row.cells %}
+          {% if c.issue %}
+          <td class="pm-blocked" aria-disabled="true" title="{{ c.issue }}">
+            <strong>Infeasible</strong><span class="pm-l">{{ c.issue }}</span>
+          </td>
+          {% else %}
           <td class="{{ 'cur' if c.is_current }} {{ 'best' if c.is_best }} {{ 'neg' if c.delta < -0.005 }} {{ 'pos' if c.delta > 0.005 }}"
               hx-post="/gpu/machines" hx-target="#main-content" hx-trigger="click"
               hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}","gpus_per_machine":"{{ 0 if c.size == mo.default_size else c.size }}","network_gbps":"{{ 0 if c.net == mo.default_net else c.net }}"}'
               title="{{ mo.shape_labels[c.size] }} at {{ c.net|round|int }} Gb/s/GPU · layout {{ c.layouts }} · copy spans {{ c.span }} machine{{ 's' if c.span != 1 }} · {{ c.per_user|round|int }} tok/s/user{% if c.host_max_gb %} · host RAM {{ c.host_max_gb|round|int }} GB on busiest machine{% endif %}">
             {% if c.is_current and not c.own_is_pick %}
-            <span class="M">{{ c.own_tps|fmt_num }}</span> <span class="pm-d">now</span>
+            {% if c.own_issue %}<span title="{{ c.own_issue }}">Infeasible now</span>{% else %}<span class="M">{{ c.own_tps|fmt_num }}</span> <span class="pm-d">now</span>{% endif %}
             <span class="pm-l">{{ c.own_layouts }} (your layout)</span>
             <span class="pm-l">planner: {{ c.tps|fmt_num }}{% if c.is_best %}★{% endif %}{% if c.delta|abs > 0.005 %} {{ '%+.0f'|format(c.delta * 100) }}%{% endif %} · {{ c.layouts }}</span>
             {% else %}
@@ -27,9 +32,10 @@
             <span class="pm-l">{{ c.layouts }}{% if c.span > 1 %} · spans {{ c.span }}{% endif %}</span>
             {% endif %}
           </td>
+          {% endif %}
           {% endfor %}
         </tr>
       {% endfor %}
       </tbody>
     </table>
-    <div class="T">Peak decode tok/s of {{ 'the deployed model' if mo.n_llms == 1 else 'the ' ~ mo.n_llms ~ ' deployed models' }} with the planner's layout for each shape (≤128 users). Inside a machine GPUs use {{ 'PCIe' if cur_g.scale_up_p2p_bw_bidir <= 128e9 else 'NVLink' }}; the network only matters where a copy “spans” machines, so rows where every copy fits in one machine are the same across columns. ★ best · outlined = current machines · % vs what is deployed now · click to apply (the planner re-picks the layout). MoE expert traffic between machines is not modelled.</div>
+    <div class="T">Sum of individual peak decode rates (tok/s) for {{ 'the deployed model' if mo.n_llms == 1 else 'the ' ~ mo.n_llms ~ ' deployed models' }} with the planner's layout for each shape (up to 128 users per model). Inside a machine GPUs use {{ 'PCIe' if cur_g.scale_up_p2p_bw_bidir <= 128e9 else 'NVLink' }}; the network only matters where a copy “spans” machines, so rows where every copy fits in one machine are the same across columns. ★ best · outlined = current machines · % vs what is deployed now · click to apply (the planner re-picks the layout). MoE expert traffic between machines is not modelled.</div>

@@ -14,6 +14,7 @@ from characterization_support import (
 )
 from flask import render_template
 
+from data.deepseek_spark import FLASH_1214
 from presentation.econ import _chart_payload, econ_payload
 from presentation.model_cards import get_model_info, get_model_infos
 from use_case_evidence import (
@@ -117,6 +118,26 @@ class PartialRenderSmokeTests(unittest.TestCase):
                 gpu_uid = _states[scope].gpus[0].uid
                 responses.append(
                     self.client.get(f"/gpu/machine-options?panel=A&uid={gpu_uid}", headers=headers)
+                )
+
+                responses.append(
+                    self.client.post(
+                        "/gpu/add", data={"gpu_type": "DGX_SPARK", "count": 2}, headers=headers
+                    )
+                )
+                spark = _states[scope].gpus[-1]
+                responses.append(
+                    self.client.post(
+                        "/model/add",
+                        data={
+                            "model_key": "deepseek-v4.1-flash-1214",
+                            "artifact_id": FLASH_1214.profile.artifact_id,
+                        },
+                        headers=headers,
+                    )
+                )
+                responses.append(
+                    self.client.get(f"/gpu/deployments?panel=A&uid={spark.uid}", headers=headers)
                 )
 
                 state = chart_state()

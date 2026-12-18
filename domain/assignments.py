@@ -20,19 +20,26 @@ from data import (
     validate_runtime,
     validate_settings,
 )
+from data.hardware import SPARK_FABRICS
 
 _POOL_GPU_CACHE_MAXSIZE = 256
-_POOL_GPU_CACHE: OrderedDict[tuple[str, int, float], tuple[GPU, GPU]] = OrderedDict()
+_POOL_GPU_CACHE: OrderedDict[tuple[str, int, float, str], tuple[GPU, GPU]] = OrderedDict()
 _POOL_GPU_CACHE_LOCK = threading.Lock()
 
 
-def pool_gpu(gpu_type: str, gpus_per_machine: int = 0, network_gbps: float = 0.0) -> GPU:
+def pool_gpu(
+    gpu_type: str, gpus_per_machine: int = 0, network_gbps: float = 0.0, spark_fabric: str = "auto"
+) -> GPU:
     """Catalog GPU with a bounded LRU of effective machine/network overrides."""
     base = GPUS[gpu_type]
     if not math.isfinite(network_gbps):
         raise ValueError("Network speed must be finite.")
     size = int(gpus_per_machine) if gpus_per_machine > 0 else base.node_size
-    if size == base.node_size and network_gbps <= 0:
+    if spark_fabric not in SPARK_FABRICS or (gpu_type != "DGX_SPARK" and spark_fabric != "auto"):
+        raise ValueError("Invalid DGX Spark network topology.")
+    if gpu_type == "DGX_SPARK":
+        size = 1
+    if size == base.node_size and network_gbps <= 0 and spark_fabric == "auto":
         return base
     # The NIC shares the host link, so scale-out cannot beat peer bandwidth.
     bandwidth = (
@@ -40,12 +47,15 @@ def pool_gpu(gpu_type: str, gpus_per_machine: int = 0, network_gbps: float = 0.0
         if network_gbps > 0
         else base.inter_node_bw
     )
-    key = (gpu_type, size, bandwidth)
+    key = (gpu_type, size, bandwidth, spark_fabric)
     with _POOL_GPU_CACHE_LOCK:
         cached = _POOL_GPU_CACHE.get(key)
         # Catalog replacements must not reuse a derived GPU from the old entry.
         if cached is None or cached[0] is not base:
-            cached = (base, replace(base, node_size=size, inter_node_bw=bandwidth))
+            cached = (
+                base,
+                replace(base, node_size=size, inter_node_bw=bandwidth, spark_fabric=spark_fabric),
+            )
             _POOL_GPU_CACHE[key] = cached
         _POOL_GPU_CACHE.move_to_end(key)
         if len(_POOL_GPU_CACHE) > _POOL_GPU_CACHE_MAXSIZE:
@@ -63,6 +73,17 @@ class GpuPool:
     # Zero uses the pool's automatic machine size or the catalog network speed.
     gpus_per_machine: int = 0
     network_gbps_per_gpu: float = 0.0
+    spark_fabric: str = "auto"
+
+    def __post_init__(self):
+        if self.spark_fabric not in SPARK_FABRICS or (
+            self.gpu_type != "DGX_SPARK" and self.spark_fabric != "auto"
+        ):
+            raise ValueError("Invalid DGX Spark network topology.")
+        if self.gpu_type == "DGX_SPARK":
+            # Migrate legacy virtual multi-GPU nodes and aliases of the link cap.
+            self.gpus_per_machine = 0
+            self.network_gbps_per_gpu = min(200.0, self.network_gbps_per_gpu)
 
     @property
     def default_machine_size(self) -> int:
@@ -71,7 +92,7 @@ class GpuPool:
     @property
     def gpu(self) -> GPU:
         size = self.gpus_per_machine if self.gpus_per_machine > 0 else self.default_machine_size
-        return pool_gpu(self.gpu_type, size, self.network_gbps_per_gpu)
+        return pool_gpu(self.gpu_type, size, self.network_gbps_per_gpu, self.spark_fabric)
 
     @property
     def machine_size(self) -> int:

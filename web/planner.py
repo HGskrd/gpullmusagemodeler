@@ -54,6 +54,7 @@ from domain.projects import (
 )
 from domain.settings import normalize_auto_strategy, normalize_plot_mode
 from domain.workloads import set_dist_preset, set_dist_value
+from engine.placement.allocations import apply_allocation, selected_models
 from engine.placement.selection import auto_select_models
 from planner_service import (
     add_model,
@@ -68,6 +69,7 @@ from planner_service import (
     set_model_gpu_pool,
     set_model_prec,
 )
+from presentation.deployment_options import deployment_options
 from presentation.placement_view import machine_options
 from scenarios import (
     replace_project_set,
@@ -170,6 +172,44 @@ def gpu_machine_options():
     return response
 
 
+@planner_bp.route("/gpu/deployments", methods=["GET", "POST"])
+@with_planner_state
+def gpu_deployments(state):
+    params = request.form if request.method == "POST" else request.args
+    uid = _bounded_int(params.get("uid"), name="pool", lo=1, hi=2**53 - 1)
+    pool = state.find_gpu(uid)
+    if pool is None or pool.gpu_type != "DGX_SPARK":
+        return jsonify(error="Select a DGX Spark pool."), 400
+    models = selected_models(state, pool)
+    target = _finite_float(params.get("target", 10), name="speed target", lo=0.1, hi=1e6)
+    demand = {
+        am.uid: _bounded_int(params.get(f"users_{am.uid}", 1), name="users", lo=1, hi=1_000_000)
+        for am in models
+    }
+    artifacts = {am.uid: params.get(f"recipe_{am.uid}", am.artifact_id) for am in models}
+    revision = state.revision
+    comparison = deployment_options(
+        state, pool, params.get("objective", "interactive"), target, demand, artifacts
+    )
+    if request.method == "POST":
+        plan = next((p for p in comparison["plans"] if p.key == params.get("plan")), None)
+        if not plan or params.get("revision") != str(revision):
+            return jsonify(error="The comparison changed. Refresh the deployment options."), 409
+        apply_allocation(state, plan)
+        return _tracked_htmx_response("gpu_deployment", state)
+    response = make_response(
+        render_template(
+            "partials/deployment_options.html",
+            comparison=comparison,
+            gp=pool,
+            revision=revision,
+            **_template_context(),
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @planner_bp.route("/gpu/qty", methods=["POST"])
 @with_planner_state
 def gpu_qty(s):
@@ -210,7 +250,9 @@ def gpu_machines(s):
         lo=0.0,
         hi=3200.0,
     )
-    apply_and_retune(s, set_gpu_machines, uid, per_machine, network)
+    apply_and_retune(
+        s, set_gpu_machines, uid, per_machine, network, request.form.get("spark_fabric")
+    )
     return _tracked_htmx_response("gpu_machines", s)
 
 

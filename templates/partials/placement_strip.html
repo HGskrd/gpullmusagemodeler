@@ -39,7 +39,7 @@
           {{ machine.short_id }}{% if machine.repeat > 1 %} ×{{ machine.repeat }}{% endif %}{% if machine.total > 1 %} · {{ ppv.scale_up_label }} {{ ppv.scale_up_gbs|round|int }} GB/s{% endif %}
         </div>
       </div>
-      {% if not loop.last %}
+      {% if not loop.last and (gp.gpu_type != "DGX_SPARK" or machine.link_next) %}
         {% set lnk = machine.link_next %}
         <div class="pl-wire{{ ' ' ~ lnk.kind if lnk }}"
              title="{% if lnk and lnk.kind == 'tp' %}Tensor-parallel all-reduce crosses the {{ ppv.network_gbps|round|int }} Gb/s ({{ ppv.network_gbs|round|int }} GB/s/GPU) network every layer{% elif lnk and lnk.kind == 'pp' %}Pipeline stage hand-off crosses the {{ ppv.network_gbps|round|int }} Gb/s ({{ ppv.network_gbs|round|int }} GB/s/GPU) network{% else %}No model copy spans these machines; {{ ppv.network_gbps|round|int }} Gb/s network carries user requests only{% endif %}">
@@ -52,7 +52,7 @@
   </div>
   <div class="pl-legend">
     {% for item in ppv.models %}
-    <span class="pl-legend-item" title="{{ item.full_name }} · {{ item.gpu_count }} GPU{{ 's' if item.gpu_count != 1 }} · {{ item.layout }}"><i class="dot" style="background:{{ item.color }};"></i>{{ item.name }} <span class="M">{{ item.layout }}</span></span>
+    <span class="pl-legend-item" title="{{ item.full_name }} · {{ item.gpu_count }} GPU{{ 's' if item.gpu_count != 1 }} · {{ item.layout }}"><i class="dot" style="background:{{ item.color }};"></i>{{ item.name }} <span class="M">{{ item.layout }}</span>{% if item.issue %}<span class="pl-bad" title="{{ item.issue.detail }}"> · {{ item.issue.label }}</span>{% elif item.fabric %} · {{ item.fabric }}{% endif %}</span>
     {% endfor %}
     {% if ppv.free_gpus > 0 %}
     <span class="pl-legend-item"><i class="pl-free-sw" aria-hidden="true"></i>{{ ppv.free_gpus }} free</span>

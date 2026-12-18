@@ -18,6 +18,7 @@ for a single copy and all streams share the stated number of cache positions.
 |---|---:|---:|---:|---:|---:|
 | [DeepSeek V4.1 Flash 1017](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/c7f2b85100f0a7b099c92a4e21825e30d93c9c51) | 2 | 90% | 111.92 | 1,048,576 | 4 |
 | [DeepSeek V4.1 Flash 1214](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/e3571c7a4017cc47455e8a69ea9649f9c5df6448) | 2 | 90% | 113.72 | 1,572,864 | 4 |
+| [DeepSeek V4.1 Flash 1214 · native DSGB10](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-4x-DGX-Sparks/tree/b338f887fa36a5d562d135f04c4b956a63e9d636) | 4 | 90% | 109.92 | 16,777,216 | 16 |
 | [DeepSeek V4.1 Flash 1214 · headless](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-One-DGX-Spark/tree/b08c3201e943558f85cfce5b90d933b53051b542) | 1 | 95% | 121.41 | 1,048,576 | 4 |
 | [DeepSeek V4 Flash 0731](https://github.com/MiaAI-Lab/DeepSeek-v4-Flash-One-DGX-Spark/tree/fdcd538fbf95fb15b2d6850db9613d22b2c889b8) | 1 | 94% | 115.15 | 439,622 | 1 |
 | [GLM-5.3-Flash](https://github.com/MiaAI-Lab/GLM-5.3-Flash-1210-DGX-Spark/tree/ccfc2be6681f76d3dcd9bc1e83865cccc8ec5a00) | 1 | 95% | 121.04 | 805,888 | 4 |
@@ -32,6 +33,57 @@ machine, display memory reclamation and a tuned kernel. Check actual free
 memory before changing the cap. The 0731 launcher fixes utilization at 94%
 and its cache can vary between boots. Inkling assumes balanced sharding.
 Ergo reserves four fixed slots. These estimates give no draft speedup.
+
+### Compare deployments
+
+Every Spark has one GPU. Choose the cabling available to each independent
+replica. **Direct pairs + switch** uses a direct link for each two-Spark
+replica and a switch for larger groups. **Direct pairs + rings** gives each
+larger group its own ring and excludes mixed TP/PP layouts. **Switch only**
+excludes recipes that require a direct pair. **Direct pairs only** limits a
+copy to two machines. [NVIDIA documents two ports per Spark](https://docs.nvidia.com/dgx/dgx-spark/spark-clustering.html),
+each up to 200 Gb/s. The estimate uses one directional link per hop and
+then applies bandwidth efficiency. It gives no extra speed for a second
+rail and excludes congestion, switch contention and MoE dispatch traffic.
+Older exports with virtual multi-GPU Sparks or faster links import as one
+GB10 per host with a maximum of 200 Gb/s per link.
+
+Expand **Compare deployments** and enter a decode speed and a minimum number
+of simultaneous users for each generation model. The search includes staged
+models and leaves other workloads in place. It checks memory, runtime, prompt
+and layout constraints before ranking complete splits. Changing the recipe
+in this panel previews it until **Apply**. The planner keeps the existing
+memory cap, cache settings and pool size. Idle Sparks still incur pool cost.
+
+- **Interactive** maximizes simultaneous users after meeting each minimum.
+- **Peak throughput** sums individual decode peaks at separately sampled
+  loads up to 128 users per model. The peaks may occur at different loads.
+- **Fewest Sparks** minimizes assigned machines while meeting each minimum.
+- **Redundancy** tests each model after losing one complete replica. Every
+  model must still meet its minimum. This assumes disjoint machines and
+  excludes restart time and common switch failure.
+
+The synchronous search compares all layout choices per count and keeps
+the top 16 splits. Its limits are 64 available Sparks and 256 model ×
+Spark combinations. The default 10 tok/s is an editable example.
+The workload follows the selected prompt and output distributions.
+
+For native TP4 the [launcher settings](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-4x-DGX-Sparks/blob/b338f887fa36a5d562d135f04c4b956a63e9d636/scripts/config.sh)
+use the [510.286 GB checkpoint](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/tree/8108c1f477ea07125394e8be834696f6f9b13cfe)
+with NVMe-backed Engram, 72.38 GiB rank files and 16 full 1,048,576-token
+slots. The [engine memory table](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-4x-DGX-Sparks/blob/b338f887fa36a5d562d135f04c4b956a63e9d636/ds41f-4xgx10-switchless/docs/engine.md)
+informs the 890 bytes per global position plus 40 local rings of 256 × 528
+bytes per slot, replicated on every rank. The 16 GiB runtime allowance is
+a conservative estimate for workspace, graphs, Engram row cache and staging.
+Measure actual peak use and leave room for the optional session store.
+Throughput excludes NVMe latency, speculative speedup and image processing.
+
+The [single-Spark](https://huggingface.co/Mia-AiLab/DeepSeek-V4.1-Flash-1214-One-DGX-Spark/blob/79cfc0c795b7a4035e0ea4f74bc79d8fd47cb7a0/README.md)
+and [paired](https://huggingface.co/Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw/blob/deadcf390b3057d7d4b359ba26dc42fb9a071635/README.md)
+cards report top-token agreement of 93.43% and 97.13% with the source
+weights on 123 held-out 4K conversations using INT8 kernels. The planner
+keeps this fidelity measure separate from task quality and routing.
+Sources reviewed on 18 December 2026.
 
 ## Memory and alternative builds
 

@@ -1,0 +1,128 @@
+{% set c = comparison %}
+{% set peak = c.objective == 'throughput' %}
+{% set failover = c.objective == 'redundancy' %}
+{% set unit = 'peak tok/s' if peak else 'surviving users' if failover else 'users at target' %}
+{% macro metric(o, i) -%}
+  {% set a = o.assignment %}
+  {% set value = o.load.peak if peak else o.capacity(c.objective) %}
+  <td title="{{ o.fabric }} · {{ o.load.peak }} tok/s at {{ o.load.peak_batch }} users · {{ '%.1f'|format(o.load.single) }} tok/s alone · {{ '%.2f'|format(o.first_token) }} s to first token · {{ '%.1f'|format(o.weights/1e9) }} GB weights per Spark">
+    <strong class="M {{ 'spark-miss' if not peak and value < c.floors[i] }}">{{ value }}</strong>
+    <small>{{ layout_label(a.tp, a.pp, a.dp) }}</small>
+  </td>
+{%- endmacro %}
+{% for am in c.choices %}
+  {% if am.artifact_id != c.models[loop.index0].artifact_id %}
+  <p class="spark-change">Previewing {{ am.model.name }} with {{ am.model.spark_recipe.profile.label }}. Apply changes the weights and allocation.</p>
+  {% endif %}
+{% endfor %}
+{% if c.pinned %}<p>{{ gp.count - c.available }} Sparks remain assigned to other workloads.</p>{% endif %}
+{% if c.limit_notice %}<p><b>Search limit</b> · {{ c.limit_notice }}</p>{% endif %}
+{% for reason in c.reasons %}<p class="spark-miss"><b>Infeasible</b> · {{ reason }}</p>{% endfor %}
+{% for option, issue in c.current %}
+  {% if issue %}<p class="spark-miss">Current · {{ c.models[loop.index0].model.name }} · {{ issue }}</p>{% endif %}
+{% endfor %}
+{% if c.plans %}
+  <div class="spark-caption">
+    <b>{{ 'Peak decode by model' if peak else 'Users after one replica loss' if failover else 'Concurrent users at ≥ %g tok/s'|format(c.target) }}</b>
+    <span>{{ c.available }} available</span>
+  </div>
+  {% if not c.best %}<p class="spark-miss">No split meets every minimum{% if failover %} after a failure{% endif %}. Showing the closest options.</p>{% endif %}
+  <div class="spark-scroll" tabindex="0" role="region" aria-label="Allocation comparison">
+    <table class="spark-table">
+      <thead><tr><th>Split</th>
+        {% for am in c.models %}<th title="{{ am.model.name }} · {{ unit }}"><span class="spark-heading">{{ am.model.name.removesuffix(' 552B + 196B Engram').removesuffix(' Preview') }}</span></th>{% endfor %}
+        {% if peak %}<th>Sum</th>{% endif %}<th>Idle</th><th><span class="T">Plan</span></th>
+      </tr></thead>
+      <tbody>
+      {% set ns = namespace(shown=false) %}
+      {% for plan in c.plans %}
+        {% set is_current = plan.options|map(attribute='assignment')|list == c.models %}
+        {% if is_current %}{% set ns.shown = true %}{% endif %}
+        {% set split = plan.options|map(attribute='assignment.gpu_count')|join(' + ') %}
+        <tr class="{{ 'spark-best' if plan is sameas c.best }} {{ 'spark-now' if is_current }}">
+          <th scope="row"><span class="M">{{ split }}</span>
+          {% if plan is sameas c.best %}<small>Best</small>{% elif not peak and plan.met < c.models|length %}<small class="spark-miss">Below goal</small>{% endif %}</th>
+          {% for o in plan.options %}{{ metric(o, loop.index0) }}{% endfor %}
+          {% if peak %}<td class="M"><strong>{{ plan.peak }}</strong></td>{% endif %}
+          <td class="M">{{ c.available - plan.used }}</td>
+          <td>{% if is_current %}<b>Current</b>{% else %}
+            <button type="button" class="sm {{ 'acc' if plan is sameas c.best }}" aria-label="Apply split {{ split }}"
+                    hx-post="/gpu/deployments" hx-target="#main-content" hx-include="closest form"
+                    hx-vals='{"plan":"{{ plan.key }}","revision":"{{ revision }}"}'>Apply</button>
+          {% endif %}</td>
+        </tr>
+      {% endfor %}
+      {% if not ns.shown and c.current|selectattr('0')|list|length == c.models|length %}
+        <tr class="spark-now"><th scope="row" class="M">{{ c.models|map(attribute='gpu_count')|join(' + ') }}</th>
+        {% for option, issue in c.current %}{{ metric(option, loop.index0) }}{% endfor %}
+        {% if peak %}<td class="M">{{ c.current|sum(attribute="0.load.peak") }}</td>{% endif %}
+        <td>{{ c.available - c.models|sum(attribute='gpu_count') }}</td><td>Current</td></tr>
+      {% endif %}
+      </tbody>
+    </table>
+  </div>
+  <div class="T">
+    {% if peak %}Ranked by the sum of separate decode peaks, sampled up to 128 users per model. User minimums do not affect this ranking.
+    {% elif failover %}Each column loses one complete replica independently. A zero means that model cannot sustain the target after losing one Spark. No restart or shared switch failure is simulated.
+    {% elif c.objective == 'efficiency' %}Use the fewest Sparks meeting each model’s minimum. Idle Sparks still count toward pool cost.
+    {% else %}Meet each minimum, then maximize total users. Zero means the model loads but misses the speed target.
+    {% endif %}
+    {% if c.plans|length == 16 %}Showing the top 16 splits.{% endif %}
+  </div>
+  <details class="spark-breakdown">
+    <summary>Latency and memory per split</summary>
+    <div class="spark-scroll">
+      <table class="spark-table">
+        <thead><tr><th>Split · model</th><th>Link</th><th>First token</th><th>Alone<br>tok/s</th><th>Peak<br>tok/s</th><th>GB per Spark<br>Weights / run / KV</th></tr></thead>
+        <tbody>
+          {% for plan in c.plans %}
+          {% set split = plan.options|map(attribute='assignment.gpu_count')|join('+') %}
+          {% for o in plan.options %}
+          <tr><th scope="row">{{ split }} · {{ o.assignment.model.name.split()[0] }}</th>
+            <td>{{ o.fabric }}</td><td>{{ '%.2f'|format(o.first_token) }} s</td><td>{{ '%.1f'|format(o.load.single) }}</td>
+            <td>{{ o.load.peak }}<small>{{ o.load.peak_batch }} users</small></td>
+            <td class="M">{{ '%.1f / %.1f / %.1f'|format(o.weights/1e9,o.runtime/1e9,o.cache/1e9) }}</td>
+          </tr>
+          {% endfor %}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+{% endif %}
+{% if c.excluded %}
+<details class="spark-breakdown">
+  <summary>Excluded splits using all {{ c.available }} Sparks ({{ c.excluded|length }})</summary>
+  {% for n, m, model, reason in c.excluded %}
+  <p><b class="M">{{ n }} + {{ m }}</b> · {{ model.removesuffix(' 552B + 196B Engram') }} · {{ reason }}</p>
+  {% endfor %}
+</details>
+{% endif %}
+{% for am in c.choices %}
+  {% set rows = c.recipes[am.uid] %}
+  {% if rows %}
+  <details class="spark-breakdown" open>
+    <summary>{{ am.model.name.removesuffix(' 552B + 196B Engram') }} · deployment recipes</summary>
+    <div class="spark-scroll">
+      <table class="spark-table spark-recipes">
+        <thead><tr><th>Copies × Sparks</th><th>GB each</th><th>Agreement</th><th>First token</th><th>Alone<br>tok/s</th><th>Users at<br>{{ '%g'|format(c.target) }} tok/s</th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+          {% set o = r.option %}{% set recipe = r.recipe %}
+          <tr class="{{ 'spark-selected' if am.artifact_id == r.pin }}">
+            <th scope="row"><a href="{{ recipe.source }}" target="_blank" rel="noopener noreferrer" title="{{ recipe.description }}">{{ r.copies }} × {{ recipe.tp }} Spark{{ 's' if recipe.tp > 1 }}</a>
+              <small>{{ recipe.profile.label }}{% if recipe.headless %} · Headless{% endif %}</small></th>
+            <td class="M">{{ '%.1f'|format(r.required/1e9) }}</td>
+            <td>{% if recipe.top1_agreement_pct %}<a href="https://huggingface.co/{{ recipe.profile.source_repo }}/blob/{{ recipe.profile.source_revision }}/README.md" target="_blank" rel="noopener noreferrer">{{ recipe.top1_agreement_pct }}%</a>{% elif recipe.format_label != 'EXL3' %}Native{% else %}—{% endif %}</td>
+            {% if o %}<td>{{ '%.2f'|format(o.first_token) }} s</td><td>{{ '%.1f'|format(o.load.single) }}</td><td><strong>{{ o.load.users }}</strong><small>{{ recipe.streams*r.copies }} slots</small></td>
+            {% else %}<td colspan="3" class="spark-miss" title="{{ r.issue }}">{{ r.issue.split('. ')[0] }}</td>{% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="T">Each row runs alone. GB includes weights, runtime and reserved KV per Spark. {% if rows|selectattr('recipe.top1_agreement_pct')|list %}Agreement compares top tokens with source weights on 123 conversations using INT8 kernels. {% endif %}Task quality is uncalibrated. No draft speedup credited.</div>
+  </details>
+  {% endif %}
+{% endfor %}
+<div class="T spark-note">Estimates use the current prompt and reply mix. One {{ '%g'|format(gp.gpu.inter_node_bw*8/1e9) }} Gb/s link per hop, with no rail aggregation, switch contention or MoE dispatch traffic.
+{% if c.models|selectattr('model.hybrid_moe')|list %}Mistral 5 needs a patched GB10 runtime. Flash speed is unverified.{% endif %}</div>

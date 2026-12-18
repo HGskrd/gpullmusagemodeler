@@ -45,7 +45,9 @@ from data import (
     quality_weights_label,
     required_quality,
 )
+from data.deepseek_spark import SPARK_RECIPES
 from data.draft_catalog import draft_exclusion
+from data.hardware import SPARK_FABRICS
 from domain.configuration import PlannerState
 from domain.demand import (
     TECH_SAVVINESS_LABELS,
@@ -60,6 +62,7 @@ from domain.projects import _normalize_use_case_def, project_scale_config
 from domain.settings import AUTO_MODEL_STRATEGIES, CHART_MODES, VISIBLE_PLOT_MODES
 from engine.inference.overheads import effective_prefill_length
 from engine.inference.parallelism import strategy_label
+from engine.placement.allocations import OBJECTIVES, selected_models
 from presentation.cards.drafts import draft_comparison
 from presentation.cards.labels import (
     short_artifact_label,
@@ -71,7 +74,12 @@ from presentation.compare import compare_summary
 from presentation.econ import econ_payload
 from presentation.formatting import layout_label
 from presentation.model_cards import get_model_info, get_model_infos, tech_scorecard
-from presentation.placement_view import machine_options, placement_view, pool_placement_view
+from presentation.placement_view import (
+    machine_controls,
+    machine_options,
+    placement_view,
+    pool_placement_view,
+)
 from scenarios import validate_import_payload
 from use_case_evidence import (
     USE_CASE_DETAILS,
@@ -286,6 +294,11 @@ def _template_context() -> dict:
         "placement_view": placement_view,
         "pool_placement_view": pool_placement_view,
         "machine_options": machine_options,
+        "machine_controls": machine_controls,
+        "spark_models": selected_models,
+        "spark_fabrics": SPARK_FABRICS,
+        "spark_recipes": SPARK_RECIPES,
+        "allocation_objectives": OBJECTIVES,
         "short_artifact_label": short_artifact_label,
         "short_spec_label": short_spec_label,
         "draft_comparison": draft_comparison,

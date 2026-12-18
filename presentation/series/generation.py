@@ -427,7 +427,9 @@ def chart_user_pareto(
                     "label": _label(am, model, panel_suffix, spec_meta=spec_meta),
                     # Short name for the label drawn at the line's end.
                     "short_label": (
-                        model.name.removesuffix(" 552B + 196B Engram") + " · EXL3"
+                        model.name.removesuffix(" 552B + 196B Engram")
+                        + " · "
+                        + model.spark_recipe.format_label
                         if model.spark_recipe
                         else model.name
                     )

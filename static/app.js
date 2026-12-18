@@ -317,3 +317,37 @@ document.addEventListener('change', e => {
   });
   document.addEventListener('htmx:afterSettle', apply);
 })();
+
+/* Search only on expansion. Keep goals local to each pool and A/B panel.
+ * After a full swap the recipe selects reflect the actual assignment again. */
+(function () {
+  const saved = new Map();
+  function remember(details) {
+    const form = details.querySelector('form');
+    const inputs = Array.from(form.elements).filter(el => el.name &&
+      (el.name === 'objective' || el.name === 'target' || el.name.startsWith('users_')));
+    saved.set(details.id, {open: details.open, values: inputs.map(el => [el.name, el.value])});
+  }
+  document.addEventListener('toggle', e => {
+    const details = e.target;
+    if (!details.matches?.('[data-deployments]') || !details.isConnected) return;
+    remember(details);
+    if (details.open) htmx.trigger(details.querySelector('form'), 'compare');
+  }, true);
+  document.addEventListener('change', e => {
+    const details = e.target.closest('[data-deployments]');
+    if (details) remember(details);
+  });
+  document.addEventListener('htmx:load', e => {
+    e.detail.elt.querySelectorAll('[data-deployments]').forEach(details => {
+      const prior = saved.get(details.id);
+      if (!prior) return;
+      const form = details.querySelector('form');
+      for (const [key, value] of prior.values) {
+        const input = form.elements.namedItem(key);
+        if (input) input.value = value;
+      }
+      details.open = prior.open;
+    });
+  });
+})();

@@ -1,7 +1,52 @@
 {# Machine shape for one GPU pool. Controls feed planner math via
    GpuPool.gpus_per_machine / network_gbps_per_gpu; "Compare shapes" shows the
    shape × network grid (open state kept in localStorage). #}
-{% if gp.count > 1 %}
+{% if gp.gpu_type == "DGX_SPARK" %}
+{% set mo = machine_controls(state, gp) %}
+<div class="pm spark-pool">
+  <div class="pm-ctl">
+    <span class="T">{{ gp.count }} machine{{ "s" if gp.count != 1 }} · 1 GB10 each</span>
+    {% if gp.count > 1 %}
+    <select name="spark_fabric" aria-label="Spark network topology" hx-post="/gpu/machines" hx-target="#main-content"
+            hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}"}'>
+      {% for key, name in spark_fabrics.items() %}<option value="{{ key }}" {{ "selected" if key == gp.spark_fabric }}>{{ name }}</option>{% endfor %}
+    </select>
+    <select name="network_gbps" aria-label="Spark link speed" hx-post="/gpu/machines" hx-target="#main-content"
+            hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}"}'>
+      {% for net in mo.networks %}<option value="{{ net }}" {{ "selected" if net == mo.cur_net }}>{{ '%g'|format(net) }} Gb/s</option>{% endfor %}
+    </select>
+    {% endif %}
+  </div>
+  {% if mo.has_models %}
+  <details data-deployments id="deployments-{{ panel }}-{{ gp.uid }}">
+    <summary>Compare deployments</summary>
+    <form hx-get="/gpu/deployments" hx-target="find .deployment-results" hx-trigger="compare, change, submit" hx-sync="this:replace">
+      <input type="hidden" name="panel" value="{{ panel }}"><input type="hidden" name="uid" value="{{ gp.uid }}">
+      <div class="pm-ctl">
+        <label>Goal <select name="objective" aria-label="Deployment goal">
+          {% for key, title in allocation_objectives.items() %}<option value="{{ key }}">{{ title }}</option>{% endfor %}
+        </select></label>
+        <label>Speed <input type="number" name="target" min="0.1" max="1000000" step="any" value="10" aria-label="Deployment speed target"> tok/s per user</label>
+      </div>
+      {% for am in spark_models(state, gp) %}
+      <div class="spark-model">
+        <b title="{{ am.model.name }}"><i class="dot" style="background:{{ am.model.color }}"></i>{{ am.model.name.removesuffix(' 552B + 196B Engram') }}</b>
+        {% set recipes = spark_recipes.items()|selectattr('0.0', 'equalto', am.model_key)|list %}
+        {% if recipes %}
+        <select name="recipe_{{ am.uid }}" aria-label="Compare recipe for {{ am.model.name }}">
+          {% if (am.model_key, am.artifact_id) not in spark_recipes %}<option value="{{ am.artifact_id }}">Current weights</option>{% endif %}
+          {% for pair, recipe in recipes %}<option value="{{ pair[1] }}" {{ 'selected' if pair[1] == am.artifact_id }}>{{ recipe.profile.label }} · {{ recipe.tp }}×{% if recipe.headless %} headless{% endif %}</option>{% endfor %}
+        </select>
+        {% else %}<span class="T">{{ am.model.weight_precision_display(am.prec) }}</span>{% endif %}
+        <label class="spark-demand">Min <input type="number" min="1" max="1000000" name="users_{{ am.uid }}" value="1" aria-label="Minimum users for {{ am.model.name }}"> users</label>
+      </div>
+      {% endfor %}
+      <div class="deployment-results" aria-live="polite">Calculating deployments…</div>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% elif gp.count > 1 %}
 {% set mo = machine_options(state, gp) %}
 {% set cur_g = gp.gpu %}
 <div class="pm">
@@ -44,36 +89,7 @@
   {% if mo.has_models %}
   {# B: every shape × network, planner's best layout on each; click to apply #}
   <div class="pm-v pm-B" id="pm-grid-{{ panel }}-{{ gp.uid }}">
-    <table class="pm-grid">
-      <thead>
-        <tr><th rowspan="2" title="Number of machines × GPUs per machine">Machines × GPUs</th><th colspan="{{ mo.networks|length }}" class="pm-gh" title="Network bandwidth per GPU between machines (NIC line rate, e.g. one 400 Gb/s NIC per GPU). Only used when a model copy is split across machines.">Network between machines, per GPU</th></tr>
-        <tr>{% for net in mo.networks %}<th title="{{ net|round|int }} gigabits/s = {{ (net / 8)|round(1) }} gigabytes/s per GPU">{{ net|round|int }} Gb/s <span class="T">= {{ '%g'|format(net / 8) }} GB/s</span></th>{% endfor %}</tr>
-      </thead>
-      <tbody>
-      {% for row in mo.grid %}
-        <tr>
-          <th>{{ mo.shape_labels[row.size] }}{% if row.size == mo.default_size %}<span class="T"> default</span>{% endif %}</th>
-          {% for c in row.cells %}
-          <td class="{{ 'cur' if c.is_current }} {{ 'best' if c.is_best }} {{ 'neg' if c.delta < -0.005 }} {{ 'pos' if c.delta > 0.005 }}"
-              hx-post="/gpu/machines" hx-target="#main-content" hx-trigger="click"
-              hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}","gpus_per_machine":"{{ 0 if c.size == mo.default_size else c.size }}","network_gbps":"{{ 0 if c.net == mo.default_net else c.net }}"}'
-              title="{{ mo.shape_labels[c.size] }} at {{ c.net|round|int }} Gb/s/GPU · layout {{ c.layouts }} · copy spans {{ c.span }} machine{{ 's' if c.span != 1 }} · {{ c.per_user|round|int }} tok/s/user{% if c.host_max_gb %} · host RAM {{ c.host_max_gb|round|int }} GB on busiest machine{% endif %}">
-            {% if c.is_current and not c.own_is_pick %}
-            <span class="M">{{ c.own_tps|fmt_num }}</span> <span class="pm-d">now</span>
-            <span class="pm-l">{{ c.own_layouts }} (your layout)</span>
-            <span class="pm-l">planner: {{ c.tps|fmt_num }}{% if c.is_best %}★{% endif %}{% if c.delta|abs > 0.005 %} {{ '%+.0f'|format(c.delta * 100) }}%{% endif %} · {{ c.layouts }}</span>
-            {% else %}
-            <span class="M">{{ c.tps|fmt_num }}</span>{% if c.is_best %}★{% endif %}
-            {% if c.delta|abs > 0.005 %}<span class="pm-d">{{ '%+.0f'|format(c.delta * 100) }}%</span>{% endif %}
-            <span class="pm-l">{{ c.layouts }}{% if c.span > 1 %} · spans {{ c.span }}{% endif %}</span>
-            {% endif %}
-          </td>
-          {% endfor %}
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    <div class="T">Peak decode tok/s of {{ 'the deployed model' if mo.n_llms == 1 else 'the ' ~ mo.n_llms ~ ' deployed models' }} with the planner's layout for each shape (≤128 users). Inside a machine GPUs use {{ 'PCIe' if cur_g.scale_up_p2p_bw_bidir <= 128e9 else 'NVLink' }}; the network only matters where a copy “spans” machines, so rows where every copy fits in one machine are the same across columns. ★ best · outlined = current machines · % vs what is deployed now · click to apply (the planner re-picks the layout). MoE expert traffic between machines is not modelled.</div>
+    {% include "partials/pool_machine_options.html" %}
   </div>
 
   {% endif %}

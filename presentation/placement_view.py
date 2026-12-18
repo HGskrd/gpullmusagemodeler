@@ -11,6 +11,8 @@ Mirrors the planner's own assumptions, it does not add new physics:
 from __future__ import annotations
 
 import math
+from copy import copy
+from dataclasses import replace
 from typing import Any, Optional
 
 from data import GPU
@@ -26,8 +28,8 @@ from engine.inference.memory import compute_memory, host_bytes_by_stage
 from engine.inference.runtime import spec_runtime_for
 from engine.placement.feasibility import probe_batch_sizes
 from engine.placement.hosts import pack_copy
-from engine.placement.resolution import evaluate_deployment
-from engine.placement.strategies import preferred_strategy
+from engine.placement.resolution import assignment_issue, evaluate_deployment
+from engine.placement.strategies import retune_model
 from presentation.formatting import layout_label, short_model_name
 
 COPY_COLORS = [
@@ -203,6 +205,7 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
             else evaluation.decode_memory
         )
         kv_gb = (mem.kv_budget / 1e9) if mem else 0.0
+        blocked = g.key == "DGX_SPARK" and evaluation.physical_issue is not None
         sname = short_model_name(m.name)
         layout_str = layout_label(tp, pp, dp)
         model_max_span = 1
@@ -226,11 +229,12 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
                         "tp": tp,
                         "layout": layout_str,
                         "kv_gb": kv_gb,
+                        "blocked": blocked,
                     },
                 )
                 copy_machines.add(mi)
 
-            if len(copy_machines) > 1:
+            if len(copy_machines) > 1 and not blocked:
                 any_span = True
                 if m.is_moe:
                     any_ep_cross = True
@@ -246,6 +250,8 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
                 "layout": layout_str,
                 "gpu_count": am.gpu_count,
                 "span": model_max_span,
+                "fabric": g.fabric_label(tp * pp) if g.key == "DGX_SPARK" and mem else "",
+                "issue": evaluation.physical_issue if blocked else None,
             }
         )
 
@@ -258,7 +264,7 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
     copy_label: dict[tuple[int, int], str] = {}
     for mi, slots in enumerate(slots_by_machine):
         for s in slots:
-            if s is None:
+            if s is None or s["blocked"]:
                 continue
             ck = (s["uid"], s["rep"])
             copy_machine_span.setdefault(ck, set()).add(mi)
@@ -446,12 +452,25 @@ def _machine_shape_label(count: int, size: int) -> str:
     return f"{full} × {size} GPU"
 
 
-def _best_on(state: PlannerState, am: ModelAssignment, g: GPU) -> Optional[dict]:
-    if am.gpu_count <= 0:
-        return None
-    tp, pp, dp = preferred_strategy(state, am, g, "decode")
-    row = _layout_row(state, am, g, tp, pp, dp)
-    return row if row["peak_tps"] > 0 else None
+def _pool_rows(state: PlannerState, gp: GpuPool, *, retune: bool) -> tuple[list[dict], str]:
+    """Score the entire candidate in its own pool, including host and workload checks."""
+    trial = copy(state)
+    trial.gpus = [gp if p.uid == gp.uid else p for p in state.gpus]
+    trial.models = [copy(a) for a in state.models if a.gpu_uid == gp.uid and a.gpu_count]
+    rows = []
+    for am in trial.models:
+        if retune:
+            retune_model(trial, am)
+        model = am.model
+        if issue := assignment_issue(trial, am):
+            return [], f"{model.name} · {issue.detail}"
+        if model.is_embedding_model or model.is_asr_model or model.is_decision_model:
+            continue
+        row = _layout_row(trial, am, gp.gpu, am.tp, am.pp, am.dp)
+        if not row["peak_tps"]:
+            return [], f"{model.name} · no decode capacity at this workload."
+        rows.append(row)
+    return rows, ""
 
 
 def machine_controls(state: PlannerState, gp: GpuPool) -> dict:
@@ -460,17 +479,21 @@ def machine_controls(state: PlannerState, gp: GpuPool) -> dict:
     cur = gp.gpu
     default_size = gp.default_machine_size
     sizes = sorted({s for s in SHAPE_SIZES if s <= gp.count} | {default_size, cur.node_size})
+    rates = sorted(set(NETWORK_GBPS) | {cur.inter_node_bw * 8 / 1e9})
+    if gp.gpu_type == "DGX_SPARK":
+        sizes = [1]
+        rates = [rate for rate in rates if rate <= 200]
     return {
         "sizes": sizes,
         "shape_labels": {size: _machine_shape_label(gp.count, size) for size in sizes},
-        "networks": sorted(set(NETWORK_GBPS) | {cur.inter_node_bw * 8 / 1e9}),
+        "networks": rates,
         "default_size": default_size,
         "default_net": base.inter_node_bw * 8 / 1e9,
         "cur_size": cur.node_size,
         "cur_net": cur.inter_node_bw * 8 / 1e9,
         "has_models": any(
             am.gpu_uid == gp.uid
-            and am.gpu_count > 0
+            and (am.gpu_count > 0 or gp.gpu_type == "DGX_SPARK")
             and not (
                 am.model.is_embedding_model or am.model.is_asr_model or am.model.is_decision_model
             )
@@ -505,15 +528,15 @@ def machine_options(state: PlannerState, gp: GpuPool) -> dict:
         machines = max(1, math.ceil(gp.count / size))
         cells = []
         for net in networks:
-            g = pool_gpu(gp.gpu_type, size, net)
-            rows = [_best_on(state, am, g) for am in llms]
-            ok = [r for r in rows if r]
+            candidate = replace(gp, gpus_per_machine=size, network_gbps_per_gpu=net)
+            ok, issue = _pool_rows(state, candidate, retune=True)
             tps = sum(r["peak_tps"] for r in ok)
             cell = {
                 "size": size,
                 "net": net,
                 "machines": machines,
                 "tps": tps,
+                "issue": issue,
                 "per_user": min((r["per_user"] for r in ok), default=0.0),
                 "span": max((r["span"] for r in ok), default=1),
                 "layouts": " + ".join(r["label"] for r in ok),
@@ -525,15 +548,15 @@ def machine_options(state: PlannerState, gp: GpuPool) -> dict:
             if cell["is_current"]:
                 # The deployment as configured now, which may be a layout the
                 # user chose rather than the planner's pick for this shape.
-                own = [_layout_row(state, am, g, am.tp, am.pp, am.dp) for am in llms]
-                own_ok = [r for r in own if r["peak_tps"] > 0]
+                own_ok, own_issue = _pool_rows(state, gp, retune=False)
+                cell["own_issue"] = own_issue
                 cell["own_tps"] = sum(r["peak_tps"] for r in own_ok)
                 cell["own_layouts"] = " + ".join(r["label"] for r in own_ok)
                 cell["own_is_pick"] = cell["own_layouts"] == cell["layouts"]
                 current_cell = cell
             cells.append(cell)
         grid.append({"size": size, "cells": cells})
-    cells_all = [c for row in grid for c in row["cells"] if c["tps"] > 0]
+    cells_all = [c for row in grid for c in row["cells"] if not c["issue"] and c["tps"] > 0]
     if cells_all:
         top = max(c["tps"] for c in cells_all)
         # Within 0.5% is a tie: keep the current shape, then the fewest network
@@ -554,7 +577,7 @@ def machine_options(state: PlannerState, gp: GpuPool) -> dict:
             cell["is_best"] = cell is best
             # Gains are measured against what is deployed now (own_tps).
             base_tps = current_cell.get("own_tps", 0.0) if current_cell else 0.0
-            cell["delta"] = (cell["tps"] / base_tps - 1) if base_tps else 0.0
+            cell["delta"] = (cell["tps"] / base_tps - 1) if base_tps and not cell["issue"] else 0.0
     return {
         **controls,
         "grid": grid,

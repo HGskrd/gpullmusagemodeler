@@ -7,6 +7,7 @@ Memory values are per Spark unless explicitly described as per replica.
 
 from dataclasses import dataclass, replace
 
+from .checkpoints import MODEL_QUANTIZATION_PROFILES
 from .specs import QuantizationProfile, QuantizationScheme
 
 _GIB = 1 << 30
@@ -44,6 +45,15 @@ class SparkRecipe:
     routed_experts: int = 0
     reserve_reply: bool = True
     nvme_engram: bool = False
+    headless: bool = False
+    direct_pair: bool = False
+    min_link_gbps: int = 0
+    # Model card, INT8 kernel, 123 held-out 4K conversations vs source weights.
+    top1_agreement_pct: float | None = None
+
+    @property
+    def format_label(self) -> str:
+        return "EXL3" if self.profile.format_scheme.encoding == "EXL3" else "MXFP4/FP8"
 
     @property
     def weights_per_rank(self) -> float:
@@ -157,6 +167,8 @@ FLASH_1017 = SparkRecipe(
     1_048_576,
     "Shared pool replicated on each Spark. " + _PAIR,
     nvme_engram=True,
+    direct_pair=True,
+    min_link_gbps=200,
     reserve_reply=False,  # Preserve the original steady-state occupancy model.
 )
 FLASH_1214 = SparkRecipe(
@@ -177,6 +189,9 @@ FLASH_1214 = SparkRecipe(
     1_048_576,
     "Shared pool replicated on each Spark. " + _PAIR,
     nvme_engram=True,
+    direct_pair=True,
+    min_link_gbps=200,
+    top1_agreement_pct=97.13,
     reserve_reply=False,  # Preserve the original steady-state occupancy model.
 )
 
@@ -204,6 +219,8 @@ FLASH_1214_SINGLE = SparkRecipe(
     "Shared KV pool. Pack matching Engram shards 47–48 on NVMe (about 600 GiB disk recommended). "
     "No credit for reclaimed memory or NVMe speed.",
     rank_weights=107.6 * _GIB,
+    headless=True,
+    top1_agreement_pct=93.43,
     nvme_engram=True,
     max_output=131_072,
 )
@@ -370,12 +387,59 @@ ERGO = SparkRecipe(
     fixed_bytes=(86.75 - 86.36 + 1.96) * _GIB,
 )
 
+# Reviewed 2026-12-18. README, scripts/config.sh, scripts/common.sh and
+# ds41f-4xgx10-switchless/docs/engine.md (memory table). The four compressed
+# layers retain 3 half-rate + 1 full-rate rows at 356 B each, replicated.
+# Fixed windows: 40 layers × 256 entries × 528 B per live slot. Rank files
+# include DSpark. The runtime allowance is a planning floor, not a measured
+# high-water mark: ~6 GiB prefill, 4 GiB Engram cache, ~6 GiB for graph,
+# staging, routing, RoPE, vision and other buffers. Exclude optional adaptive
+# session caching, spill and attic reclamation from live capacity.
+FLASH_1214_QUAD = SparkRecipe(
+    replace(
+        MODEL_QUANTIZATION_PROFILES["deepseek-v4.1-flash", "mxfp4"],
+        label="Native MXFP4/FP8 · Spark TP4",
+        source_repo="deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        source_revision="8108c1f477ea07125394e8be834696f6f9b13cfe",
+        artifact_variant="dsgb10-tp4",
+        captured_at="2026-12-18",
+        total_weight_bytes_override=510_286_023_000,
+        host_weight_bytes_override=0,
+        kv_cache_format="FP4 compressed + FP8 window",
+        compute_precision_shares={"bf16": 1.0},
+        storage_evidence="Pinned 96,085-tensor index, including external Engram",
+        runtime_evidence="Mia AI Lab DSGB10 TP4, 16 live slots",
+        compute_evidence="Compute estimated with a conservative BF16 proxy, no speculative speedup",
+        notes="Native mixed weights, repacked per Spark. NVMe Engram. Requires DSGB10.",
+    ),
+    _GITHUB
+    + "DeepSeek-V4.1-Flash-1214-4x-DGX-Sparks/tree/b338f887fa36a5d562d135f04c4b956a63e9d636",
+    16 * 1_048_576,
+    16 * (1_048_576 * 890 + 40 * 256 * 528),
+    "fp4",
+    4,
+    1_048_576,
+    "200 Gb/s RoCE switch or four-node ring. Native weights, 72.38 GiB rank files. "
+    "Engram stays on NVMe (~50.7 GB per Spark). Allow ~650 GB free disk on rank 0 "
+    "and ~200 GB on each worker. Estimated live KV and 16 GiB runtime floor per Spark. "
+    "Excludes optional session store, NVMe latency and display memory reclamation.",
+    streams=16,
+    runtime="DSGB10",
+    min_link_gbps=200,
+    rank_weights=72.38 * _GIB,
+    runtime_floor_bytes=16 * _GIB,
+    free_floor_bytes=4 * _GIB,
+    nvme_engram=True,
+    max_output=262_144,
+)
+
 SPARK_RECIPES = {
     (key, recipe.profile.artifact_id): recipe
     for key, recipe in (
         ("deepseek-v4.1-flash", FLASH_1017),
         ("deepseek-v4.1-flash-1214", FLASH_1214),
         ("deepseek-v4.1-flash-1214", FLASH_1214_SINGLE),
+        ("deepseek-v4.1-flash-1214", FLASH_1214_QUAD),
         ("deepseek-v4-flash", FLASH_0731),
         ("glm53f", GLM_FLASH_SINGLE),
         ("glm53f", GLM_FLASH_PAIR),

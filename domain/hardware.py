@@ -13,7 +13,7 @@ from data import (
     validate_runtime,
     validate_settings,
 )
-from data.hardware import MAX_GPU_POOLS
+from data.hardware import MAX_GPU_POOLS, SPARK_FABRICS
 from domain.assignments import GpuPool, ModelAssignment, normalize_assignment_spec
 from domain.configuration import PlannerState
 from domain.identity import _next_uid
@@ -222,10 +222,24 @@ def set_model_gpu_pool(state: PlannerState, model_uid: int, gpu_uid: int):
 
 
 @bumps_revision
-def set_gpu_machines(state: PlannerState, gpu_uid: int, gpus_per_machine: int, network_gbps: float):
+def set_gpu_machines(
+    state: PlannerState,
+    gpu_uid: int,
+    gpus_per_machine: int,
+    network_gbps: float,
+    spark_fabric: str | None = None,
+):
     gp = state.find_gpu(gpu_uid)
     if gp is None:
         return
+    fabric = gp.spark_fabric if spark_fabric is None else spark_fabric
+    if fabric not in SPARK_FABRICS or (gp.gpu_type != "DGX_SPARK" and fabric != "auto"):
+        raise ValueError("Invalid DGX Spark network topology.")
+    if gp.gpu_type == "DGX_SPARK":
+        if gpus_per_machine not in (0, 1) or network_gbps > 200:
+            raise ValueError("Each Spark has one GPU and supports up to 200 Gb/s per port.")
+        gpus_per_machine = 0
+    gp.spark_fabric = fabric
     gp.gpus_per_machine = max(0, min(int(gpus_per_machine), 1024))
     gp.network_gbps_per_gpu = max(0.0, min(float(network_gbps), 3200.0))
 

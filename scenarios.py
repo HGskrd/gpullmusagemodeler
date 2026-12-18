@@ -489,6 +489,7 @@ def _restore_pools(state: PlannerState, payload: dict) -> dict[str, int]:
                 country,
                 _scenario_int(row, "gpus_per_machine", 0, 0, 1024),
                 _scenario_float(row, "network_gbps_per_gpu", 0.0, 0.0, 3200.0),
+                str(row.get("spark_fabric", "auto")),
             )
         )
 

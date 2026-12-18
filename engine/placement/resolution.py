@@ -15,6 +15,8 @@ from engine.inference.memory import (
     compute_memory,
     host_bytes_by_stage,
     peak_host_bytes,
+    profiled_non_kv_bytes,
+    resident_weights_per_gpu,
     spark_required_bytes,
 )
 from engine.inference.parallelism import pp_supported, tp_supported
@@ -47,6 +49,8 @@ def evaluate_deployment(
     if not gpu or am.gpu_count <= 0 or execution is None:
         return blocked("not deployed", "Assign free GPUs to this model to see capacity.")
     model = am.model
+    if issue := gpu.link_issue(layout.tp, layout.pp):
+        return blocked("unsupported", issue)
     if execution.status == "unsupported":
         return blocked("unsupported", execution.note)
     if (
@@ -114,10 +118,19 @@ def evaluate_deployment(
                     f"Host tables need {peak / 1e9:.3f} GB on the busiest machine, "
                     f"which has {gpu.system_memory_gb:g} GB of system RAM.",
                 )
-        return blocked(
-            "doesn't fit",
-            "Resident weights and runtime memory exceed the per-GPU budget. Change the weights, GPU count or memory cap.",
-        )
+        weights = resident_weights_per_gpu(model, am.tp, am.pp, am.prec, spec)
+        runtime = profiled_non_kv_bytes(am.tp, state.profiled_non_kv_gb)
+        budget = gpu.mem * state.mu
+        if weights + runtime > budget:
+            return blocked(
+                "doesn't fit",
+                f"Per GPU, {weights / 1e9:.2f} GB weights + {runtime / 1e9:.2f} GB runtime "
+                f"need {(weights + runtime) / 1e9:.2f} GB before KV, "
+                f"{(weights + runtime - budget) / 1e9:.2f} GB over the {budget / 1e9:.2f} GB budget. "
+                + ("Even 100% is insufficient. " if weights + runtime > gpu.mem else "")
+                + "Change weights or allocation.",
+            )
+        return blocked("doesn't fit", "The runtime or reserved cache exceeds available memory.")
     if model.conditional_memory_on_host and (pool := state.find_gpu(am.gpu_uid)):
         if peak := host_overflow(state, pool, model, am.prec, layout, am.uid):
             return blocked(

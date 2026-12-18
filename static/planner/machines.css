@@ -119,3 +119,46 @@ html[data-pm-grid="1"] .pm-hide { display: inline; }
 .pm-grid td.neg .M { color: var(--red); }
 .pm-d { font-size: 10px; color: var(--fg2); margin-left: 3px; }
 .pm-l { display: block; font-size: 10px; color: var(--fg2); }
+
+.pm-grid td.pm-blocked { background:var(--bg2); cursor:default; color:var(--red); }
+.pm-blocked .pm-l { white-space:normal; overflow-wrap:anywhere; }
+.spark-pool { font-size:11px; font-variant-numeric:tabular-nums; min-width:0; }
+.spark-pool summary { cursor:pointer; font-weight:600; color:var(--acc); padding:5px 0; }
+.spark-pool summary:focus-visible, .spark-pool button:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+.spark-pool select { max-width:100%; min-width:0; font-size:11px; padding:3px 4px; }
+.spark-pool form { border-top:1px solid var(--b1); padding-top:7px; }
+.spark-pool label { display:inline-flex; gap:4px; align-items:center; white-space:nowrap; }
+.spark-pool input[type=number] { width:52px; padding:3px 4px; font-size:11px; }
+.spark-model { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,38%) auto; gap:6px; align-items:center; margin-top:5px; }
+.spark-model b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.spark-model .dot { margin-right:4px; }
+.spark-model .spark-demand input { width:46px; }
+.spark-caption { display:flex; flex-wrap:wrap; justify-content:space-between; margin:9px 0 3px; gap:4px; }
+.spark-caption span, .spark-table small { color:var(--fg2); }
+.spark-scroll { width:100%; overflow-x:auto; }
+.spark-table { border-collapse:collapse; width:100%; line-height:1.28; margin:2px 0 4px; }
+.spark-table th, .spark-table td { text-align:right; padding:4px; border-bottom:1px solid var(--b1); white-space:nowrap; }
+.spark-table th { font-weight:500; }
+.spark-table th:first-child { text-align:left; }
+.spark-table thead th { font-size:10px; color:var(--fg2); vertical-align:bottom; }
+.spark-heading { display:inline-block; max-width:115px; white-space:normal; overflow-wrap:anywhere; }
+.spark-table small { display:block; font-size:10px; font-weight:400; }
+.spark-table strong { font-size:12px; }
+.spark-table a { color:var(--acc); text-decoration:underline; text-underline-offset:2px; }
+.spark-table .spark-best { background:color-mix(in srgb,var(--acc2) 10%,transparent); }
+.spark-best th small { color:var(--acc2); font-weight:600; }
+.spark-now, .spark-selected { box-shadow:inset 2px 0 var(--acc); }
+.spark-pool .spark-miss { color:var(--red); }
+.spark-recipes th small, .spark-recipes td.spark-miss { white-space:normal; max-width:156px; }
+.spark-pool p, .spark-note { margin:5px 0; }
+.spark-change { color:var(--acc); }
+.spark-breakdown { border-top:1px solid var(--b1); margin-top:5px; }
+.spark-breakdown summary { color:var(--fg1); }
+.spark-pool form.htmx-request .deployment-results { opacity:.65; pointer-events:none; }
+.spark-pool:has([name=objective] option[value=throughput]:checked) .spark-demand { visibility:hidden; }
+@media (max-width:600px) {
+  .spark-model { grid-template-columns:minmax(0,1fr) auto; gap:3px; }
+  .spark-model b { grid-column:1 / -1; }
+  .spark-table th, .spark-table td { padding:4px 3px; }
+  .spark-heading { max-width:75px; }
+}

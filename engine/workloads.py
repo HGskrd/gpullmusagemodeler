@@ -73,7 +73,8 @@ def probe(state, me, profile, prefix, opt, phases, spec) -> dict | None:
         output=ol,
         prefix=prefix,
         layout=config,
-        topology=[g.node_size, g.scale_up_p2p_bw_bidir, g.inter_node_bw],
+        topology=[g.node_size, g.scale_up_p2p_bw_bidir, g.inter_node_bw]
+        + ([g.spark_fabric] if g.key == "DGX_SPARK" else []),
         peak=peak,
         rps=best,
     )

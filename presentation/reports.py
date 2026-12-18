@@ -13,6 +13,7 @@ from data import (
     effective_quality,
     quality_to_aa_intelligence,
 )
+from data.hardware import SPARK_FABRICS
 from data.use_case_modalities import model_workload_kind, workload_unit
 from domain.configuration import PlannerState
 from domain.settings import AUTO_MODEL_STRATEGY_LABELS
@@ -476,6 +477,11 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
             lines.append(
                 f"  - {g.name}: {gp.count} GPUs ({free} free), {g.bw_tbs:.1f} TB/s, {g.vendor_label}, {cost}"
             )
+
+            if gp.gpu_type == "DGX_SPARK":
+                lines.append(
+                    f"    {gp.count} separate machines · {SPARK_FABRICS[gp.spark_fabric]} · {g.inter_node_bw * 8 / 1e9:g} Gb/s per link. No rail aggregation or switch contention modeled."
+                )
 
     _append_deployments(lines, state)
     _append_economics(lines, state, p, f, unit, short_unit)
