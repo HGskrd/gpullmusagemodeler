@@ -49,7 +49,7 @@ def _moe_tail_multiplier(m: Model, eff: EfficiencyParams) -> float:
 
 
 def _active_weight_bytes(
-    m: Model, prec: str, phase: str = "decode", *, positions: int = 1
+    m: Model, prec: str, phase: str = "decode", *, positions: int = 1, reuse: float = 1.0
 ) -> float:
     """Expected bytes read per forward, before TP/PP, for one microbatch.
 
@@ -94,9 +94,18 @@ def _active_weight_bytes(
             coverage = -math.expm1((positions - 1) * math.log1p(-top_k / experts))
             # Heterogeneous widths and inactive towers can inflate the
             # resident proxy. Never exceed a separate read per position.
-            active += min(remaining * coverage, (positions - 1) * active)
+            distinct = min(remaining * coverage, (positions - 1) * active)
+            # Infer only routed bytes from the inactive pool. Shared weights
+            # are read once even when every repeated selection misses.
+            routed = min(active, remaining * top_k / (experts - top_k))
+            repeats = max(0.0, (positions - 1) * routed - distinct)
+            active += distinct + (1 - reuse) * repeats
         elif experts == 0:
             # Heterogeneous/pruned routers lack one global E. A disjoint
             # read bound is safer than silently reusing one token's experts.
-            active += min(remaining, (positions - 1) * active)
+            # Once exhausted, use the active pass as an upper bound on
+            # repeated routed bytes because per-layer expert sizes are unknown.
+            subsequent = (positions - 1) * active
+            distinct = min(remaining, subsequent)
+            active += distinct + (1 - reuse) * (subsequent - distinct)
     return active * max(m.parameter_passes, 1.0)

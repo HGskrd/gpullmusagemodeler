@@ -49,7 +49,9 @@ class SpecRuntime:
         limit = self.profile.draft_max_context
         return not limit or tokens <= limit
 
-    def weight_reads(self, m: Model, positions: int, *, prefill: bool = False) -> float:
+    def weight_reads(
+        self, m: Model, positions: int, *, prefill: bool = False, reuse: float = 1.0
+    ) -> float:
         """One pass over a batch of positions, before TP sharding."""
         if positions <= 0:
             return 0.0
@@ -69,7 +71,11 @@ class SpecRuntime:
                 if 0 < m.moe_active_experts < m.moe_routed_experts
                 else self.draft_active_params / self.profile.draft_params
             )
-            reads += self.inactive_expert_bytes * (1 - (1 - share) ** (positions - 1))
+            distinct = self.inactive_expert_bytes * (1 - (1 - share) ** (positions - 1))
+            routed = min(
+                self.draft_weight_bytes, self.inactive_expert_bytes * share / max(1 - share, 1e-12)
+            )
+            reads += distinct + (1 - reuse) * max(0.0, (positions - 1) * routed - distinct)
         return reads
 
 

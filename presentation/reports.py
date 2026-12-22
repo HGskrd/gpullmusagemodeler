@@ -432,6 +432,9 @@ def _format_projection_report_for_state(state: PlannerState, label: str) -> str:
         f"- Auto model selection: {'on' if state.auto_mode else 'off'}",
         f"- Auto strategy: {AUTO_MODEL_STRATEGY_LABELS.get(getattr(state, 'auto_strategy', ''), AUTO_MODEL_STRATEGY_LABELS['balanced'])}",
         f"- gpu_mem_util: {state.mu:.2f}",
+        f"- Planning assumptions (uncalibrated): expert reuse {state.expert_reuse:.0%}, "
+        f"link efficiency {format(state.link_eff, '.0%') if state.link_eff else 'legacy'}, "
+        f"prefill/decode interference {state.pd_interference:.0%}",
         f"- Profiled non-KV runtime memory: {state.profiled_non_kv_gb:g} GB/GPU",
         f"- Empirical prefix-token reuse (portfolio average): {state.prefix_hit_rate * 100:.0f}%",
     ]

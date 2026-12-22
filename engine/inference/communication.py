@@ -57,6 +57,21 @@ def pp_boundary_counts(tp: int, pp: int, g: GPU) -> tuple[int, int]:
     return intra, pp - 1 - intra
 
 
+def link_cost(g: GPU, cross_node: bool, eff: EfficiencyParams) -> tuple[float, float, float]:
+    """Usable bandwidth fraction, startup seconds and hidden TP fraction.
+
+    Uncalibrated tiers use the catalog's one-way BW as a proxy for local
+    fabric quality. A cross-node group pays for the slower network path.
+    """
+    if not eff.link_eff:
+        return eff.bw_eff, 3e-6, eff.ar_overlap
+    if cross_node:
+        return eff.link_eff, 12e-6, eff.ar_overlap * 0.25
+    if g.scale_up_collective_bw <= 64e9:
+        return eff.link_eff, 6e-6, eff.ar_overlap * 0.5
+    return eff.link_eff, 3e-6, eff.ar_overlap
+
+
 def hybrid_tp_seconds(
     m: Model,
     g: GPU,
@@ -67,6 +82,7 @@ def hybrid_tp_seconds(
     *,
     draft: bool = False,
     shortcut_overlap: float = 0.0,
+    startup: float = 3e-6,
 ) -> float:
     if tp <= 1:
         return 0.0
@@ -74,7 +90,7 @@ def hybrid_tp_seconds(
 
     def reduction(width: int) -> float:
         payload = tokens * width * 2
-        return 3e-6 + payload * 2 * (tp - 1) / (tp * _eff_collective_bw(tp, g) * bw_eff)
+        return startup + payload * 2 * (tp - 1) / (tp * _eff_collective_bw(tp, g) * bw_eff)
 
     dense = 2 if draft else m.layers
     routed = 1 if draft else m.hybrid_moe.routed_layers * (1 - shortcut_overlap)
@@ -92,6 +108,7 @@ def _dense_tp_oh(
     bw_eff: float,
     overlap: float,
     shortcut_overlap: float = 0.0,
+    startup: float = 3e-6,
 ) -> float:
     if tp <= 1:
         return 0.0
@@ -102,7 +119,14 @@ def _dense_tp_oh(
         # also reduces its latent result before the replicated up projection.
         return (
             hybrid_tp_seconds(
-                m, g, tp, batch_tokens, bw_eff, overlap, shortcut_overlap=shortcut_overlap
+                m,
+                g,
+                tp,
+                batch_tokens,
+                bw_eff,
+                overlap,
+                shortcut_overlap=shortcut_overlap,
+                startup=startup,
             )
             / pp
         )
@@ -111,12 +135,12 @@ def _dense_tp_oh(
     # after attention and one after the MLP. The ring factor below is per collective.
     collectives_per_layer = 2
     comm_time = stage_layers * collectives_per_layer * (msg * 2 * (tp - 1) / (tp * collective_bw))
-    latency = stage_layers * collectives_per_layer * 3e-6
+    latency = stage_layers * collectives_per_layer * startup
     return (comm_time + latency) * (1 - overlap)
 
 
 def _pp_boundary_oh(
-    tp: int, pp: int, batch_tokens: float, m: Model, g: GPU, bw_eff: float
+    tp: int, pp: int, batch_tokens: float, m: Model, g: GPU, eff: EfficiencyParams
 ) -> tuple[float, int]:
     intra, cross = pp_boundary_counts(tp, pp, g)
     if intra + cross <= 0:
@@ -124,9 +148,11 @@ def _pp_boundary_oh(
     msg = batch_tokens * m.hidden_size * 2
     if m.hybrid_moe:
         msg *= m.hybrid_moe.residual_streams
+    bw_eff, local_start, _ = link_cost(g, False, eff)
+    _, remote_start, _ = link_cost(g, True, eff)
     intra_time = intra * (msg / (g.scale_up_collective_bw * bw_eff)) if intra else 0.0
     cross_time = cross * (msg / (g.inter_node_bw * bw_eff)) if cross else 0.0
-    latency = (intra + cross) * 3e-6
+    latency = intra * local_start + cross * remote_start
     return intra_time + cross_time + latency, cross
 
 
@@ -139,10 +165,11 @@ def communication_breakdown(
     g: GPU,
     eff: EfficiencyParams,
 ) -> CommBreakdown:
-    pp_boundary, pp_cross = _pp_boundary_oh(tp, pp, batch_tokens, m, g, eff.bw_eff)
+    pp_boundary, pp_cross = _pp_boundary_oh(tp, pp, batch_tokens, m, g, eff)
+    bandwidth, startup, overlap = link_cost(g, tp > g.node_size, eff)
     return CommBreakdown(
         dense_tp=_dense_tp_oh(
-            tp, pp, batch_tokens, m, g, eff.bw_eff, eff.ar_overlap, eff.shortcut_overlap
+            tp, pp, batch_tokens, m, g, bandwidth, overlap, eff.shortcut_overlap, startup
         ),
         pp_boundary=pp_boundary,
         tp_cross_node=tp > g.node_size,

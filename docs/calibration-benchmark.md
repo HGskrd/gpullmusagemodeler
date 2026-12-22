@@ -34,7 +34,7 @@ version under test before the harness is written.
 - They are packed into two `EfficiencyParams` objects (`domain/efficiency.py`) by
   `PlannerState.prefill_efficiency` (`domain/configuration.py::prefill_efficiency`) and
   `PlannerState.decode_efficiency` (`domain/configuration.py::decode_efficiency`). `kv_slack`,
-  `moe_imbalance` and `pd_interference` go into **both** objects;
+  `moe_imbalance`, `expert_reuse`, `link_eff` and `pd_interference` go into **both** objects;
   `sched_budget` goes into the decode object only.
 - UI bounds: `EFFICIENCY_SETTING_BOUNDS` and `INTEGER_SETTING_BOUNDS`
   (`web/config.py`), enforced in `web/planner.py`. Scenario
@@ -65,12 +65,16 @@ step    = stage * (1 + overhead + paged_oh_eff) * moe_mult             # engine/
 - `avg_seq = avg_in + avg_out/2` (`engine/inference/decode.py::_compute_decode_core`), the mean resident context
   of a sequence over its lifetime.
 - `comm_tp` is `_dense_tp_oh` (`engine/inference/communication.py::_dense_tp_oh`): two ring all-reduces per
-  layer at `calc._eff_collective_bw(tp, g) * bw_eff`, plus 3 µs latency each,
-  scaled by `(1 - ar_overlap)`. The bandwidth is the GPU’s scale-up collective
-  bandwidth within one machine and the pool’s `inter_node_bw` across machines.
-  The memory-bandwidth efficiency is also applied to the
-  interconnect bandwidth. That is a modelling simplification, and it couples
-  `bw_eff` and `ar_overlap`.
+  layer for standard transformers. Hybrid decoders price mixer, shared and
+  routed reductions at their respective widths. Each transfer uses one-way
+  bandwidth times `link_eff`. Local links above 64 GB/s assume 3 µs startup
+  and the configured overlap. Other local links assume 6 µs and half that
+  overlap. Cross-node groups use the configured network with 12 µs startup
+  and one quarter of the overlap. Pipeline sends pay startup per boundary.
+  These tiers are planning assumptions. Measure the actual topology before sizing.
+  Legacy exports without these controls retain flat 3 µs startup, full
+  configured overlap, memory-coupled link efficiency, perfect expert reuse
+  and their original interference setting.
 - `moe_mult = moe_imbalance` for MoE models, else 1 (`_moe_tail_multiplier`,
   `engine/inference/overheads.py::_moe_tail_multiplier`).
 - Decode throughput is `pr * tau / step` and per-token latency is
@@ -136,7 +140,7 @@ Speculative decoding: `tau = (1 - α^(k+1)) / (1 - α)` (`spec_acceptance_len`,
 | `profiled_non_kv_gb` | 4.0 | n/a (scenario 0-4096) | `engine/inference/memory.py::profiled_non_kv_bytes` | Activation peak, CUDA graphs, NCCL buffers, allocator and non-torch memory, per GPU at TP=1 | vLLM startup log: available KV memory vs. `mu * total` minus weights (section 1.4.1). |
 | `kv_slack` | 0.02 | 0.00-0.10 | `engine/inference/memory.py::compute_memory` | KV that is reserved but unusable (block rounding, fragmentation, watermark) | Max concurrency reached without preemption vs. reported KV token capacity (1.4.1). |
 | `decode_sched_budget` | 16384 | 2048-65536 (int) | `engine/inference/decode.py::_compute_decode_core` | Cap on running sequences per replica | **Set, not fit.** Maps to `--max-num-seqs` [check version]. See open question Q1. |
-| `decode_bw_eff` | 0.80 | 0.50-1.00 | `engine/inference/decode.py::_decode_step_time`, `1418` | Achieved fraction of `effective_bw` in decode GEMV, KV reads, and (by coupling) collectives | Low-concurrency decode, short context, TP=1, dense (1.4.2). |
+| `decode_bw_eff` | 0.80 | 0.50-1.00 | `engine/inference/decode.py::_decode_step_time`, `1418` | Achieved fraction of `effective_bw` in decode GEMV and KV reads | Low-concurrency decode, short context, TP=1, dense (1.4.2). |
 | `decode_comp_eff` | 0.75 | 0.50-1.00 | `engine/inference/decode.py::_decode_step_time` | Achieved fraction of tensor peak in decode | High-concurrency decode past the roofline knee (1.4.2). |
 | `decode_overhead` | 0.08 | 0.00-0.25 | `engine/inference/decode.py::_decode_step_time` | Proportional non-GPU-work tax per step: launch, scheduling, sampling, gaps | GPU busy fraction from a profiler trace; otherwise held at the prior (1.4.2, gauge). |
 | `decode_paged_oh` | 0.10 | 0.00-0.25 | `engine/inference/overheads.py::decode_paged_oh` | Paged-attention indirection cost, scaled by `_paged_kv_pressure` (0.45-2.0) | Residual vs. context length and length heterogeneity at fixed batch (1.4.2). |
@@ -147,7 +151,9 @@ Speculative decoding: `tau = (1 - α^(k+1)) / (1 - α)` (`spec_acceptance_len`,
 | `prefill_paged_oh` | 0.10 | 0.00-0.25 | `engine/inference/overheads.py::fixed_paged_oh` (×0.35) | Paged-KV write overhead in prefill | Weakly identified; fit only if residuals trend with L (1.4.3). |
 | `prefill_ar_overlap` | 0.30 | 0.00-0.80 | `engine/inference/communication.py::_dense_tp_oh` via `communication_breakdown` | All-reduce overlap in prefill | TP>1 long-prompt prefill (1.4.4). |
 | `moe_imbalance` | 1.15 | 1.00-2.00 | `engine/inference/overheads.py::_moe_tail_multiplier`, `1950` | Expert load-imbalance tail multiplier | MoE runs after the dense knobs are fixed on the same GPU, precision and runtime (1.4.5). |
-| `pd_interference` | 0.0 | 0.00-1.00 | `engine/inference/processing.py::compute_data` | Serialisation fraction between prefill and decode | Mixed open-loop run vs. isolated prefill and decode times (1.4.6). |
+| `link_eff` | 0.65 | 0.01-1.00, 0 legacy | `engine/inference/communication.py` | Fraction of one-way bandwidth | Collective and point-to-point measurements on the intended topology. |
+| `expert_reuse` | 0.95 | 0.00-1.00 | `engine/inference/overheads.py`, `hybrid.py` | Fraction of repeated expert selections served without another weight read | Profile routed bytes against positions per forward. |
+| `pd_interference` | 0.50 | 0.00-1.00 | `engine/inference/processing.py::compute_data` | Serialisation fraction between prefill and decode | Mixed open-loop run vs. isolated prefill and decode times (1.4.6). |
 | `spec_acceptance` | 0.0 (use profile) | 0.00-0.99 | `engine/inference/speculation.py::resolve_spec_runtime` | Per-token acceptance α of the chain model | vLLM spec-decode acceptance counters (1.4.7). |
 | `prefix_hit_rate` (per use case, `data/use_cases.py`) | 0.10-0.50 | 0-1 | `engine/inference/overheads.py::effective_prefill_length` | Fraction of prompt tokens served from the prefix cache | `prefix_cache_hits / prefix_cache_queries` from production-like traffic (1.4.8). |
 
@@ -235,7 +241,7 @@ step at `avg_seq = L_in + L_out/2`. This is exact for the linear model.
 **Gauge problem.** Scaling `bw_eff` and `comp_eff` by the same factor `s`
 while setting `(1 + overhead + p) → s·(1 + overhead + p)` leaves every
 decode prediction unchanged. The only exceptions are the fixed spec
-constants (`calc.py`) and the 3 µs collective latency. Throughput and
+constants (`calc.py`) and the topology-dependent collective latency. Throughput and
 latency data alone therefore **cannot** separate `overhead` from the two
 efficiencies. Resolve it in one of two ways:
 
@@ -296,9 +302,8 @@ catalog peer-collective bandwidth and default inter-node bandwidth. The default
 is hardware-specific (often 25 GB/s = 200 Gb/s). Cross-node calibration must
 record the machine size and network setting; it is outside the minimum matrix.
 
-Because `bw_eff` multiplies the interconnect bandwidth (`engine/inference/communication.py::_dense_tp_oh`), a
-fitted overlap is conditional on the fitted `bw_eff`. Store it with that
-dependency recorded.
+Fit `link_eff` independently before estimating overlap. Apply the topology
+multiplier to the overlap parameter in the equation above.
 
 #### 1.4.5 MoE: `moe_imbalance`
 
@@ -312,12 +317,19 @@ separately, even though the planner has one shared knob.
 weight bytes (`engine/inference/overheads.py::_active_weight_bytes`). Pick a dense model with similar active params
 only to keep the regime (weight-bound vs. compute-bound) comparable.
 
-Expected structural gap (inference): decode weight bytes are
-batch-independent (`Model.active_weight_bytes`, `data/model_class.py::active_weight_bytes`).
-Real MoE decode reads more distinct experts as batch grows, up to all experts.
-The fitted ratio will therefore rise with C. Report the ratio per C bucket. If
-it spans more than 1.3× across C, the single multiplier is the wrong shape;
-document that and do not tune it away.
+For P positions choosing K of E experts independently, expected unique reads
+are U = E × (1 − (1 − K/E)^P). Charge U + (1 − expert_reuse) × (PK − U)
+expert reads. Shared weights stay separate. When the router varies by layer,
+use disjoint reads until the resident pool runs out, then bound repeat bytes
+by active weight traffic. Rereads affect bandwidth only. Fit against measured
+memory traffic before fitting imbalance. Routing correlations, kernel tiling
+and cache replacement are not simulated.
+
+User Pareto compares all curves at the smallest visible slot limit. It evaluates
+the same load with compute, memory and link efficiencies scaled together by
+0.9 and 1.1 and expert reuse shifted by −5 and +5 percentage points, clipped
+to physical limits. Auto can reselect its depth. The displayed span includes
+the base prediction and both scenarios. It has no statistical confidence level.
 
 Expert parallel is flagged as unmodelled (`engine/inference/communication.py::communication_breakdown`). Run MoE without
 `--enable-expert-parallel` for the fit, or record that it was on and treat
@@ -983,12 +995,8 @@ The harness should check each of these automatically and write failures into
 - **Q2. The overhead gauge** (1.4.2). This proposal fixes it with a profiler
   trace. If traces are not available on the target hardware, all
   efficiencies are relative to the 0.08 prior.
-- **Q3. Coupling of `bw_eff` and interconnect** (`engine/inference/communication.py::_dense_tp_oh`).
-  Fitted `ar_overlap` is conditional on `bw_eff`. A separate interconnect
-  efficiency would make the fit cleaner, but that is a math change.
-- **Q4. Batch-dependent MoE weight reads** (1.4.5). If the fitted
-  `moe_imbalance` rises strongly with C, the planner needs an expert-coverage
-  term rather than a constant multiplier.
+- **Q3. Link startup** (1.4.4). Measure startup and overlap on each target fabric.
+- **Q4. Expert reuse** (1.4.5). Check whether prefill and decode need separate fits.
 - **Q5. The two paged-overhead paths** (`decode_paged_oh` vs.
   `fixed_paged_oh` for the same fixed-length workload, `engine/inference/decode.py::compute_decode` vs.
   `2292`). Should these be unified before fitting `paged_oh`?

@@ -852,7 +852,7 @@ def test_new_gpu_profiles_preserve_sku_and_quote_boundaries():
         comm = communication_breakdown(model, 1, 2, 16, 128, gpu, efficiency)
         assert comm.pp_cross_node_boundaries == 1
         assert comm.pp_boundary == pytest.approx(
-            16 * model.hidden_size * 2 / (gpu.inter_node_bw * efficiency.bw_eff) + 3e-6
+            16 * model.hidden_size * 2 / (gpu.inter_node_bw * efficiency.link_eff) + 12e-6
         )
         assert GPU_TCO_PRICE_USD[key] == price
         assert choices[key].reviewed_at == "2026-11-25"

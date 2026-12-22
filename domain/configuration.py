@@ -87,7 +87,9 @@ class PlannerState:
     kv_slack: float = 0.02
     moe_imbalance: float = 1.15
     shortcut_overlap: float = 0.0
-    pd_interference: float = 0.0
+    expert_reuse: float = 0.95
+    link_eff: float = 0.65  # Zero restores legacy HBM coupling and flat link costs.
+    pd_interference: float = 0.50
 
     prefill_bw_eff: float = 0.80
     prefill_comp_eff: float = 0.75
@@ -176,6 +178,8 @@ class PlannerState:
             ar_overlap=self.prefill_ar_overlap,
             moe_imbalance=self.moe_imbalance,
             shortcut_overlap=self.shortcut_overlap,
+            expert_reuse=self.expert_reuse,
+            link_eff=self.link_eff,
             pd_interference=self.pd_interference,
         )
 
@@ -190,6 +194,8 @@ class PlannerState:
             ar_overlap=self.decode_ar_overlap,
             moe_imbalance=self.moe_imbalance,
             shortcut_overlap=self.shortcut_overlap,
+            expert_reuse=self.expert_reuse,
+            link_eff=self.link_eff,
             sched_budget=self.decode_sched_budget,
             pd_interference=self.pd_interference,
         )

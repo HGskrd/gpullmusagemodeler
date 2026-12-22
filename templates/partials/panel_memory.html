@@ -32,11 +32,11 @@
     <div class="T" style="margin-top:4px;font-weight:600;">Prefill-only</div>
     <div style="margin-top:3px;display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;">
       {% for label2, key, val, min_v, max_v, tip in [
-        ('BW efficiency', 'prefill_bw_eff', state.prefill_bw_eff, 50, 100, 'Fraction of peak memory and collective bandwidth achieved during prefill'),
+        ('BW efficiency', 'prefill_bw_eff', state.prefill_bw_eff, 50, 100, 'Fraction of peak memory bandwidth achieved during prefill'),
         ('Compute efficiency', 'prefill_comp_eff', state.prefill_comp_eff, 50, 100, 'Fraction of peak FLOP/s achieved during prefill'),
         ('Overhead factor', 'prefill_overhead', state.prefill_overhead, 0, 25, 'Runtime overhead applied to prefill'),
         ('Paged KV overhead', 'prefill_paged_oh', state.prefill_paged_oh, 0, 25, 'KV paging tax during prompt ingestion'),
-        ('AR overlap', 'prefill_ar_overlap', state.prefill_ar_overlap, 0, 80, 'All-reduce hidden behind prefill compute'),
+        ('AR overlap', 'prefill_ar_overlap', state.prefill_ar_overlap, 0, 80, 'Maximum all-reduce overlap before topology adjustment for prefill compute'),
       ] %}
       <div style="display:flex;align-items:center;gap:4px;">
         <label class="T tip" for="eff-{{ key }}-{{ panel }}" title="{{ tip }}" style="min-width:90px;">{{ label2 }}</label>
@@ -54,11 +54,11 @@
     <div class="T" style="margin-top:6px;font-weight:600;">Decode-only</div>
     <div style="margin-top:3px;display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;">
       {% for label2, key, val, min_v, max_v, tip in [
-        ('BW efficiency', 'decode_bw_eff', state.decode_bw_eff, 50, 100, 'Fraction of peak memory and collective bandwidth achieved during decode'),
+        ('BW efficiency', 'decode_bw_eff', state.decode_bw_eff, 50, 100, 'Fraction of peak memory bandwidth achieved during decode'),
         ('Compute efficiency', 'decode_comp_eff', state.decode_comp_eff, 50, 100, 'Fraction of peak FLOP/s achieved during decode'),
         ('Overhead factor', 'decode_overhead', state.decode_overhead, 0, 25, 'Runtime overhead applied to decode'),
         ('Paged KV overhead', 'decode_paged_oh', state.decode_paged_oh, 0, 25, 'KV paging tax during decode'),
-        ('AR overlap', 'decode_ar_overlap', state.decode_ar_overlap, 0, 80, 'All-reduce hidden behind decode compute'),
+        ('AR overlap', 'decode_ar_overlap', state.decode_ar_overlap, 0, 80, 'Maximum all-reduce overlap before topology adjustment for decode compute'),
       ] %}
       <div style="display:flex;align-items:center;gap:4px;">
         <label class="T tip" for="eff-{{ key }}-{{ panel }}" title="{{ tip }}" style="min-width:90px;">{{ label2 }}</label>
@@ -92,10 +92,12 @@
       </div>
     </div>
 
-    <div class="T" style="margin-top:6px;font-weight:600;">Shared</div>
+    <div class="T" style="margin-top:6px;font-weight:600;">Shared · uncalibrated assumptions</div>
     <div style="margin-top:3px;display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;">
       {% for label2, key, val, min_v, max_v, tip, kind in [
         ('KV slack reserve', 'kv_slack', state.kv_slack, 0, 10, 'Residual KV loss after allocation', 'pct'),
+        ('Expert reuse', 'expert_reuse', state.expert_reuse, 0, 100, 'Repeated routed selections served without another weight read. 100% assumes perfect reuse within each pass.', 'pct'),
+        ('Link efficiency', 'link_eff', state.link_eff, 0, 100, 'Usable fraction of one-way peer bandwidth. Zero restores legacy memory efficiency and flat latency.', 'pct'),
         ('MoE imbalance', 'moe_imbalance', state.moe_imbalance, 100, 200, 'Penalty for expert skew and routing tails', 'x'),
         ('Shortcut MoE', 'shortcut_overlap', state.shortcut_overlap, 0, 100, 'Fraction of eligible routed work overlapped with the mixer on Mistral 5. Leave at zero unless the runtime enables side streams.', 'pct'),
         ('P/D interference', 'pd_interference', state.pd_interference, 0, 100, 'Blend between bottlenecked overlap and fully serialized prefill/decode', 'pct'),
@@ -108,7 +110,7 @@
                hx-vals='{"panel":"{{ panel }}","key":"{{ key }}"}' name="value"
                data-live-target="#eff-{{ key }}-val-{{ panel }}"
                {% if kind == 'x' %}data-live-scale="0.01" data-live-decimals="2" data-live-suffix="×"{% else %}data-live-suffix="%"{% endif %} />
-        <span class="M T" id="eff-{{ key }}-val-{{ panel }}" style="min-width:50px;text-align:right;">{% if kind == 'x' %}{{ "%.2f"|format(val) }}×{% else %}{{ (val * 100)|int }}%{% endif %}</span>
+        <span class="M T" id="eff-{{ key }}-val-{{ panel }}" style="min-width:50px;text-align:right;">{% if key == 'link_eff' and not val %}Legacy{% elif kind == 'x' %}{{ "%.2f"|format(val) }}×{% else %}{{ (val * 100)|int }}%{% endif %}</span>
       </div>
       {% endfor %}
     </div>

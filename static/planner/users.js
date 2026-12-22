@@ -192,28 +192,39 @@ function bindUserReadoutHover(datasets) {
   });
 }
 
-// Keep duplicate checkpoints distinguishable when their draft settings differ.
-// A and B share a color for the same setting, with dashes reserved for B.
+// Keep A/B colors paired for identical deployments. Distinguish layouts
+// even when all copies of a checkpoint have the same draft setting.
 function userDraftSeries(datasets, theme) {
-  if (!datasets.some(ds => ds.draft_label)) return datasets;
-  const colors = theme.dk ? ['#6fb3ff', '#f9b85c', '#58ceae'] : ['#245db9', '#995700', '#087967'];
+  const colors = theme.dk ? ['#6fb3ff', '#58ceae', '#f9b85c', '#ce98ff'] : ['#245db9', '#087967', '#995700', '#8547ab'];
   const used = new Set(datasets.map(ds => ds.borderColor.toLowerCase()));
   const alternatives = new Map();
+  const drafts = datasets.some(ds => ds.draft_label);
   return datasets.map(ds => {
-    const name = ds.short_label || ds.label;
     const mode = ds.draft_label || 'Off';
-    let borderColor = ds.borderColor;
-    if (ds.draft_label && datasets.some(other => other.borderColor === borderColor && other.draft_label !== ds.draft_label)) {
-      const key = borderColor + mode;
-      if (!alternatives.has(key)) {
-        const color = colors.find(c => !used.has(c)) || colors[alternatives.size % colors.length];
-        alternatives.set(key, color);
-        used.add(color);
-      }
-      borderColor = alternatives.get(key);
+    const name = ds.short_label || ds.label;
+    const peers = datasets.filter(other => other.borderColor === ds.borderColor);
+    const layouts = peers.some(other => other.layout !== ds.layout || other.hardware !== ds.hardware);
+    const key = JSON.stringify([ds.borderColor, mode, ds.layout, ds.hardware]);
+    if (!alternatives.has(key)) {
+      const first = peers[0];
+      const color = first === ds ? ds.borderColor :
+        colors.find(c => !used.has(c)) || colors[alternatives.size % colors.length];
+      alternatives.set(key, color);
+      used.add(color.toLowerCase());
     }
-    return { ...ds, short_label: `${mode} · ${name}`, borderColor };
+    const short_label = [layouts && ds.layout, drafts && mode, name].filter(Boolean).join(' · ');
+    return { ...ds, short_label, borderColor: alternatives.get(key) };
   });
+}
+
+function comparisonHeader(ds) {
+  const n = ds?.comparison?.users;
+  return n ? `<th>Total tok/s at ${n.toLocaleString()} ${n === 1 ? 'user' : 'users'}</th><th>Sensitivity range</th>` : '';
+}
+
+function comparisonCells(ds) {
+  const c = ds.comparison;
+  return c ? `<td>${c.total.toLocaleString()}</td><td>${c.low.toLocaleString()}–${c.high.toLocaleString()}</td>` : '';
 }
 
 function userDraftCaption(datasets) {
@@ -308,6 +319,8 @@ function renderUserChart(data, el, theme, datasets, f) {
   if (sideLabels) chart.setOption({ graphic: userLabelColumn(theme, datasets, xMax, 0, f) });
   setChartCaption('A bar marks the most simultaneous users allowed by the KV cache or runtime stream limit.' + userDraftCaption(datasets));
 
+  const shared = comparisonHeader(datasets[0]);
+  const note = shared ? '<div class="T">Same load across deployments. Range varies memory, compute and link efficiency by ±10% and expert reuse by ±5 percentage points. These are uncalibrated estimates.</div>' : '';
   if (labels === 'table') {
     const byIndex = new Map(hits.map(h => [h.i, h]));
     const order = datasets.map((ds, i) => ({ ds, i, end: userEnd(ds, xMax) })).filter(r => r.end)
@@ -320,20 +333,25 @@ function renderUserChart(data, el, theme, datasets, f) {
       return `<tr data-ux="${i}"><td><i style="background:${ds.borderColor}"></i>${escapeTooltipHtml(ds.short_label || ds.label)}</td>` +
         `<td>${escapeTooltipHtml(ds.hardware || '')}</td>` +
         `<td>${fmtUserTok(Number(alone.y))}</td>` +
-        `<td>${fmtBatch(end.x)}</td><td>${fmtUserTok(end.y)}</td>` +
+        `${comparisonCells(ds)}<td>${fmtBatch(end.x)}</td><td>${fmtUserTok(end.y)}</td>` +
         `<td>${Number(end.raw.total_tps).toLocaleString()}</td>` +
         `<td>${end.limit || 'end of axis'}</td>${targetCells}</tr>`;
     }).join('');
-    renderUserReadout(`<table class="dc-read"><thead><tr><th>Model</th><th>Hardware</th><th>Alone tok/s</th><th>Most users</th><th>tok/s each there</th><th>Total tok/s there</th><th>Stops because</th>${targetHead}</tr></thead><tbody>${rows}</tbody></table>`);
+    renderUserReadout(`<table class="dc-read"><thead><tr><th>Model</th><th>Hardware</th><th>Alone tok/s</th>${shared}<th>Most users</th><th>tok/s each there</th><th>Total tok/s there</th><th>Stops because</th>${targetHead}</tr></thead><tbody>${rows}</tbody></table>${note}`);
     bindUserReadoutHover(datasets);
   } else if (targetOn) {
     const rows = [...hits].sort((a, b) => b.users - a.users).map(h =>
       `<tr data-ux="${h.i}"><td><i style="background:${h.ds.borderColor}"></i>${escapeTooltipHtml(h.ds.short_label || h.ds.label)}</td>` +
-      `<td>${h.users.toLocaleString()}</td>` +
+      `${comparisonCells(h.ds)}<td>${h.users.toLocaleString()}</td>` +
       `<td>${h.users >= 1 ? fmtUserTok(h.y) : '—'}</td>` +
       `<td>${h.users >= 1 ? h.total.toLocaleString() : '—'}</td>` +
       `<td>${userLimitText(h, target, fmtUserTok)}</td></tr>`).join('');
-    renderUserReadout(`<table class="dc-read"><thead><tr><th>Model</th><th>Users at ≥ ${fmtUserTok(target)} tok/s</th><th>tok/s each</th><th>Total tok/s</th><th>Limited by</th></tr></thead><tbody>${rows}</tbody></table>`);
+    renderUserReadout(`<table class="dc-read"><thead><tr><th>Model</th>${shared}<th>Users at ≥ ${fmtUserTok(target)} tok/s</th><th>tok/s each</th><th>Total tok/s</th><th>Limited by</th></tr></thead><tbody>${rows}</tbody></table>${note}`);
+    bindUserReadoutHover(datasets);
+  } else if (shared) {
+    const rows = datasets.map((ds, i) =>
+      `<tr data-ux="${i}"><td><i style="background:${ds.borderColor}"></i>${escapeTooltipHtml(ds.short_label || ds.label)}</td><td>${escapeTooltipHtml(ds.hardware || '')}</td>${comparisonCells(ds)}<td>${Number(userPoints(ds).at(-1).total_tps).toLocaleString()}</td></tr>`).join('');
+    renderUserReadout(`<table class="dc-read"><thead><tr><th>Model</th><th>Hardware</th>${shared}<th>Total tok/s at slot limit</th></tr></thead><tbody>${rows}</tbody></table>${note}`);
     bindUserReadoutHover(datasets);
   }
 }

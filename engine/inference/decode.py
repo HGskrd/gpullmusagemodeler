@@ -104,7 +104,7 @@ def _decode_step_time(
             cache,
         )
     else:
-        aw = _active_weight_bytes(m, prec, positions=mb * verify_positions)
+        aw = _active_weight_bytes(m, prec, positions=mb * verify_positions, reuse=eff.expert_reuse)
         wt = (aw * pp_fraction / tp) / (g.effective_bw * eff.bw_eff)
         base_token_kv_read_bytes = mb * per_replica_token_kv_read_bytes(m, avg_seq, prec, pp, tp)
         recurrent_state_bytes = mb * per_replica_recurrent_state_bytes(m, prec, pp, tp)

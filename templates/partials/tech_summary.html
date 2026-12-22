@@ -46,9 +46,9 @@
         <span class="tsc-v M">{{ "%.1f"|format(r.weights_gb) }} · {{ "%.1f"|format(r.runtime_gb) }} · {{ r.kv_gb|round|int }} GB</span>
         {% else %}—{% endif %}
       </div>
-      <div class="tsc-c tsc-r M">{{ r.slots|fmt_int if r.slots else '—' }}</div>
+      <div class="tsc-c tsc-r M">{{ r.slots|fmt_int if r.slots else '—' }}{% if r.info.spec and am.spec_k == 0 and am.spec_method != 'off' %} <span class="T" title="Auto setting chosen at {{ r.info.spec.probe_bs }} users">({{ 'k=' ~ r.info.spec.k if r.info.spec.active else 'Off' }})</span>{% endif %}</div>
       {% endfor %}
     {% endfor %}
   </div>
-  <div class="T tsc-foot">● full load = every serving slot busy · first token = prefill of one typical prompt · dashed lines in the chart = Config B</div>
+  <div class="T tsc-foot">● full load = every serving slot busy · Auto uses one draft setting here and retunes per load in User Pareto · first token = prefill of one typical prompt · dashed lines in the chart = Config B</div>
 </div>

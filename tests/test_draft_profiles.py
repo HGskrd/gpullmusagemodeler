@@ -166,7 +166,7 @@ def test_dspark_auto_matches_the_best_feasible_choice_at_each_user_count(mode, k
     assert auto["draft_label"] == "DSpark Auto"
     assert [ds["draft_label"] for ds in forced] == [f"DSpark k={k}" for k in depths]
     assert "spec_disclosure" not in off
-    assert get_model_info(state, am)["spec"]["active"] == calibrated
+    assert not get_model_info(state, am)["spec"]["active"]
     assert (am.spec_method, am.spec_k) == ("dspark", 0)
 
     drafts = {}
@@ -188,7 +188,7 @@ def test_dspark_auto_matches_the_best_feasible_choice_at_each_user_count(mode, k
             assert point[key] == expected[key]
     by_users = {p["users"]: p for p in auto["data"]}
     if calibrated:
-        assert [by_users[n]["spec_k"] for n in (1, 8, 32, 128, 512)] == [3, 0, 4, 4, 3]
+        assert [by_users[n]["spec_k"] for n in (1, 8, 32, 128, 512)] == [3, 0, 0, 3, 0]
         assert by_users[128]["spec_alpha_source"] == "measured prefix survival"
     else:
         assert by_users[1]["spec_k"] == by_users[128]["spec_k"] == 5

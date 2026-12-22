@@ -133,7 +133,7 @@ def test_mistral5_nano_spark_auto_and_manual_mtp():
         set_model_spec(state, am.uid, "mtp", k)
         draft = point()
         assert (draft["spec_method"], draft["spec_k"], draft["spec_auto"]) == ("mtp", 3, k == 0)
-        assert draft["lat"] == pytest.approx(46.55, abs=0.01)
+        assert draft["lat"] == pytest.approx(46.56, abs=0.01)
         info = get_model_info(state, am)
         assert info["spec"]["unmeasured_prior"]
         assert info["decode_mem"].weights == info["weight_memory"].gpu_bytes == 61_855_986_110

@@ -83,7 +83,7 @@ def forward_timing(
         # Distinct tokens can route to different experts. The first selection
         # is already in block_params. Only add the other experts read here.
         read_bytes += _active_weight_bytes(
-            m, prec, "prefill", positions=math.ceil(tokens)
+            m, prec, "prefill", positions=math.ceil(tokens), reuse=eff.expert_reuse
         ) - m.active_weight_bytes(prec, "prefill")
     read_s = read_bytes / (tp * bandwidth)
     comm = communication_breakdown(m, tp, pp, tokens, seq, g, eff)

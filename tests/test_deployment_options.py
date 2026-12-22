@@ -47,7 +47,7 @@ def test_machine_comparison_never_scores_partial_results():
     assert machine_controls(state, pool)["sizes"] == [1]
     result = machine_options(state, pool)
     assert result["networks"] == [100, 200]
-    assert result["current"]["own_tps"] == 375
+    assert result["current"]["own_tps"] == 353
     assert result["best"]["layouts"] == "TP2×DP2 + TP4"
     blocked = result["grid"][0]["cells"][0]
     assert "DeepSeek" in blocked["issue"] and "200 Gb/s" in blocked["issue"]
@@ -99,8 +99,8 @@ def test_exhaustive_splits_targets_and_failure_are_model_specific():
     }
     assert split(result["best"]) == (4, 4)
     assert [(o.load.users, o.load.peak, o.remaining) for o in result["best"].options] == [
-        (8, 89, 4),
-        (6, 286, 0),
+        (8, 88, 4),
+        (5, 265, 0),
     ]
     assert any(
         n == 6 and m == 2 and "131.19 GB" in reason for n, m, _, reason in result["excluded"]
@@ -111,13 +111,13 @@ def test_exhaustive_splits_targets_and_failure_are_model_specific():
     ) == (4, 4)
     assert deployment_options(state, pool, "interactive", 50)["best"] is None
     peak = deployment_options(state, pool, "throughput", 50)
-    assert peak["best"].peak == 375
+    assert peak["best"].peak == 353
     assert deployment_options(state, pool, "redundancy")["best"] is None
     assert serialize_scenario(state, None) == before
     pool.count = 12
     survival = deployment_options(state, pool, "redundancy")
     assert split(survival["best"]) == (4, 8)
-    assert [o.remaining for o in survival["best"].options] == [4, 6]
+    assert [o.remaining for o in survival["best"].options] == [4, 5]
     pool.count = 65
     limited = deployment_options(state, pool)
     assert limited["limit_notice"] and not limited["plans"] and not limited["reasons"]

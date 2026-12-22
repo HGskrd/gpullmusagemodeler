@@ -32,24 +32,23 @@ def test_target_samples_are_shared_across_panels_and_use_the_unrounded_speed():
     auto, off, fixed = payload["datasets"]
     assert "8× A100" in auto["acceptance_note"]
     assert "acceptance_note" not in off and "acceptance_note" not in fixed
-    # The former five-draft prior crossed at 384. Its old interpolated marker
-    # was 375. The 1214 profile now also tests the measured shorter depths.
-    assert [passing(ds, 50) for ds in (auto, off, fixed)] == [539, 138, 384]
+    # Auto tests the measured shorter depths at each integer load.
+    assert [passing(ds, 50) for ds in (auto, off, fixed)] == [227, 117, 162]
     for ds in (auto, off, fixed):
         assert ds["tension"] == 0
         by_load = {p["users"]: p for p in ds["data"]}
-        assert {138, 139, 384, 385, 539, 540} <= by_load.keys()
+        assert {117, 118, 162, 163, 227, 228} <= by_load.keys()
         n = passing(ds, 50)
         assert by_load[n]["lat"] <= 20 < by_load[n + 1]["lat"]
         assert by_load[n]["y"] == pytest.approx(1000 / by_load[n]["lat"])
-    assert [p["spec_k"] for p in auto["data"] if p["x"] == 539] == [3]
+    assert [p["spec_k"] for p in auto["data"] if p["x"] == 227] == [3]
     assert all(a["y"] >= b["y"] for a, b in zip(auto["data"], off["data"]))
 
 
 def test_auto_threshold_search_handles_recovery_and_subthreshold_gains():
     # Auto can briefly rise when it first clears the 1% switch. At 34 users
     # the faster draft still loses the policy decision to Off.
-    state = flash("deepseek-v4.1-flash")
+    state = replace(flash("deepseek-v4.1-flash"), expert_reuse=1.0, link_eff=0.0)
     reference, _ = chart_user_pareto(
         state, list(range(1, 66)), deployment=resolve_deployment(state)
     )
@@ -62,9 +61,9 @@ def test_speed_target_applies_to_the_slowest_replica():
     state = flash()
     state.models = [replace(state.models[1], gpu_count=16, dp=2, prefill_dp=2)]
     (ds,) = _build_chart_payload(state, None, user_target=50)["datasets"]
-    assert passing(ds, 50) == 276
-    next_point = next(p for p in ds["data"] if p["users"] == 277)
-    assert next_point["y"] < 50 <= next_point["total_tps"] / 277
+    assert passing(ds, 50) == 234
+    next_point = next(p for p in ds["data"] if p["users"] == 235)
+    assert next_point["y"] < 50 <= next_point["total_tps"] / next_point["users"]
 
 
 def test_speed_target_is_local_to_chart_requests_and_part_of_the_cache_key():
@@ -73,12 +72,12 @@ def test_speed_target_is_local_to_chart_requests_and_part_of_the_cache_key():
     assert client.post("/scenario/import", data={"json": json.dumps(payload)}).status_code == 200
     first = client.get("/api/chart-data?user_target=50")
     assert first.json["user_target"] == 50
-    assert [passing(ds, 50) for ds in first.json["datasets"]] == [539, 138]
+    assert [passing(ds, 50) for ds in first.json["datasets"]] == [227, 117]
     changed = client.get(
         "/api/chart-data?user_target=50.1", headers={"If-None-Match": first.headers["ETag"]}
     )
     assert changed.status_code == 200
-    assert [passing(ds, 50.1) for ds in changed.json["datasets"]] == [537, 137]
+    assert [passing(ds, 50.1) for ds in changed.json["datasets"]] == [226, 117]
     for target in ("", "nan", "inf", "-10"):
         assert "user_target" not in client.get(f"/api/chart-data?user_target={target}").json
     mode = client.post(

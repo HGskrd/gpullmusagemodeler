@@ -14,7 +14,11 @@ from presentation.series.decision import (
     decision_use_cases,
 )
 from presentation.series.embedding import chart_embedding_quality, embedding_quality_axis_range
-from presentation.series.generation import chart_user_pareto, user_target_batches
+from presentation.series.generation import (
+    chart_user_pareto,
+    compare_decode_load,
+    user_target_batches,
+)
 from presentation.series.processing import chart_processing_pareto
 from presentation.series.speech import chart_asr_quality, chart_realtime_capacity
 
@@ -132,9 +136,15 @@ def _chart_data(
         batch_sizes = sorted(loads)
     # Decode points already carry the choice at their own load. A fleet-wide
     # disclosure from the deployment probe would mislabel Off and Auto rows.
-    datasets = chart_user_pareto(sa, batch_sizes, deployment=deployments[0])
+    comparisons: list = []
+    datasets = chart_user_pareto(
+        sa, batch_sizes, deployment=deployments[0], comparisons=comparisons
+    )
     if sb:
-        datasets += chart_user_pareto(sb, batch_sizes, " (B)", deployment=deployments[1])
+        datasets += chart_user_pareto(
+            sb, batch_sizes, " (B)", deployment=deployments[1], comparisons=comparisons
+        )
+    compare_decode_load(comparisons)
     return {"type": "line", "datasets": datasets, "mode": mode, "x_max": batch_sizes[-1]}
 
 

@@ -9,7 +9,7 @@ from data.hybrid_moe import HybridWeights
 from data.specs import MXFP4_WEIGHT_BPP
 from domain.efficiency import EfficiencyParams
 from engine.inference.attention import _causal_attention_pairs
-from engine.inference.communication import hybrid_tp_seconds
+from engine.inference.communication import hybrid_tp_seconds, link_cost
 from engine.inference.execution import gpu_flops, resolve_execution
 from engine.inference.memory import draft_cache_bytes
 from engine.inference.speculation import SpecRuntime
@@ -29,16 +29,25 @@ def expected_experts(total: int, selected: int, positions: int) -> float:
     return -total * math.expm1(positions * math.log1p(-selected / total))
 
 
+def expert_reads(m: Model, positions: int, reuse: float) -> float:
+    unique = expected_experts(m.moe_routed_experts, m.moe_active_experts, positions)
+    return unique + (1 - reuse) * (positions * m.moe_active_experts - unique)
+
+
 def weight_reads(
-    m: Model, group: HybridWeights, prec: str, tp: int, positions: int, *, draft: bool = False
+    m: Model,
+    group: HybridWeights,
+    prec: str,
+    tp: int,
+    positions: int,
+    *,
+    draft: bool = False,
+    reuse: float = 1.0,
 ) -> float:
-    """One read per distinct expert and output matrix, one lookup per input."""
+    """Allow rereads of repeated experts, one output matrix, one lookup per input."""
     profile = m.hybrid_moe
     assert profile
-    fraction = (
-        expected_experts(m.moe_routed_experts, m.moe_active_experts, positions)
-        / m.moe_routed_experts
-    )
+    fraction = expert_reads(m, positions, reuse) / m.moe_routed_experts
     bpp = m.conversion_bpp(prec)
     output = profile.vocab_size * m.hidden_size / tp
     norm = 0 if draft else m.hidden_size + profile.residual_streams
@@ -92,8 +101,12 @@ def target_seconds(
         bf_rate = fp_rate = routed_rate = gpu_flops(g, prec)
 
     residual_bytes, residual_flops = residual_work(m, positions)
-    total_bytes = weight_reads(m, layers, prec, tp, positions) + cache_bytes + residual_bytes
-    n = expected_experts(m.moe_routed_experts, m.moe_active_experts, positions)
+    total_bytes = (
+        weight_reads(m, layers, prec, tp, positions, reuse=eff.expert_reuse)
+        + cache_bytes
+        + residual_bytes
+    )
+    n = expert_reads(m, positions, eff.expert_reuse)
     routed_bytes = layers.experts * (n / m.moe_routed_experts) / tp * (bpp or MXFP4_WEIGHT_BPP)
     bandwidth = g.effective_bw * eff.bw_eff
     routed_mem = routed_bytes / bandwidth
@@ -137,7 +150,7 @@ def draft_seconds(
     profile = m.hybrid_moe
     assert profile
     tokens = batch * positions
-    weights = weight_reads(m, profile.draft, prec, tp, tokens, draft=True)
+    weights = weight_reads(m, profile.draft, prec, tp, tokens, draft=True, reuse=eff.expert_reuse)
     reads = 0.0
     if prefill:
         prefix = max(length - positions, 0)
@@ -159,5 +172,6 @@ def draft_seconds(
     logits = batch * profile.vocab_size * m.hidden_size / tp
     compute = (2 * (linear * tokens + logits) + attention) / (g.bf16 * eff.comp_eff)
     memory = (weights + reads) / (g.effective_bw * eff.bw_eff)
-    comm = hybrid_tp_seconds(m, g, tp, tokens, eff.bw_eff, eff.ar_overlap, draft=True)
+    bandwidth, startup, overlap = link_cost(g, tp > g.node_size, eff)
+    comm = hybrid_tp_seconds(m, g, tp, tokens, bandwidth, overlap, draft=True, startup=startup)
     return max(memory, compute) + comm

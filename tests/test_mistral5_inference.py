@@ -153,7 +153,7 @@ def test_residuals_and_opt_in_shortcut_overlap(model):
         model, 2, 2, tokens, 1024, g, replace(eff, shortcut_overlap=0.5)
     )
     assert serial.pp_boundary == pytest.approx(
-        3e-6 + 2 * elems / (g.scale_up_collective_bw * eff.bw_eff)
+        3e-6 + 2 * elems / (g.scale_up_collective_bw * eff.link_eff)
     )
     assert serial.dense_tp > overlap.dense_tp > 0
     assert serial.pp_boundary == overlap.pp_boundary

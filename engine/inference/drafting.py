@@ -43,7 +43,7 @@ def draft_pass_seconds(
         # position starts drafting, with no second prompt cache to populate.
         positions = 1
     tokens = batch * positions
-    weights = spec.weight_reads(m, tokens, prefill=prefill) / tp
+    weights = spec.weight_reads(m, tokens, prefill=prefill, reuse=eff.expert_reuse) / tp
     projection_only = prefill and p.draft_tensors is not None
     if prefill and p.draft_tensors:
         # Project target features and seed every draft layer's KV. The prompt

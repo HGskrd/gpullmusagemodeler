@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Optional
 
 from data import (
@@ -12,6 +13,7 @@ from data import (
 )
 from data.draft_catalog import ACCEPTANCE_NOTES
 from deployment import Deployment, ResolvedAssignment
+from domain.configuration import PlannerState
 from domain.efficiency import EfficiencyParams
 from engine.inference.constants import USER_EXP_SWEEP
 from engine.inference.decode import choose_spec_decode, compute_decode, spec_decode_candidates
@@ -23,6 +25,7 @@ from engine.inference.sweeps import is_decode_pareto_model, iter_resolved_models
 from engine.placement.feasibility import workload_issue
 from presentation.cards.drafts import acceptance_source
 from presentation.cards.labels import short_spec_label
+from presentation.formatting import layout_label
 from presentation.series.shared import _hardware_label, _label, _spec_chart_selection, _style
 
 _DecodeAt = Callable[[int], tuple[DecodeResult | None, dict, float]]
@@ -34,11 +37,12 @@ def _decode_evaluator(
     model: Model,
     *,
     check_workload: bool,
+    efficiency: EfficiencyParams | None = None,
 ) -> tuple[dict, _DecodeAt | None]:
     """Share the exact same workload checks and Auto choices with the target search."""
     fixed, meta = _spec_chart_selection(state, am, model)
     gpu = am.gpu_spec
-    eff = state.decode_efficiency
+    eff = efficiency or state.decode_efficiency
 
     def decode(users: int, spec: SpecRuntime | None) -> DecodeResult | None:
         return compute_decode(
@@ -382,12 +386,45 @@ def _user_exp_curve(
     return points
 
 
+def compare_decode_load(rows: list[tuple[dict, ResolvedAssignment, PlannerState]]) -> None:
+    """Compare every visible curve at the largest shared sample, across A and B."""
+    if not rows:
+        return
+    users = min(ds["data"][-1]["x"] for ds, _, _ in rows)
+    for ds, am, state in rows:
+        eff = state.decode_efficiency
+        point = next(p for p in ds["data"] if p["x"] == users)
+        rates = [point["total_tps"]]
+        for delta in (-0.10, 0.10):
+            # Two explicit stress cases. Preserve legacy link coupling and
+            # memory capacity. Auto is allowed to reselect at the same load.
+            variant = replace(
+                eff,
+                bw_eff=min(1.0, eff.bw_eff * (1 + delta)),
+                comp_eff=min(1.0, eff.comp_eff * (1 + delta)),
+                link_eff=min(1.0, eff.link_eff * (1 + delta)),
+                expert_reuse=min(1.0, max(0.0, eff.expert_reuse + delta / 2)),
+            )
+            _, evaluate = _decode_evaluator(
+                state, am, am.model, check_workload=True, efficiency=variant
+            )
+            if evaluate:
+                result, _, _ = evaluate(users)
+                if result:
+                    rates.append(result.tps)
+        ds["comparison"] = dict(
+            users=users, total=point["total_tps"], low=min(rates), high=max(rates)
+        )
+        ds["layout"] = layout_label(am.tp, am.pp, am.dp)
+
+
 def chart_user_pareto(
     state,
     batch_sizes: Optional[list[int]] = None,
     panel_suffix: str = "",
     *,
     deployment: Deployment,
+    comparisons: list[tuple[dict, ResolvedAssignment, PlannerState]] | None = None,
 ) -> list[dict]:
     datasets = []
     is_b = panel_suffix != ""
@@ -453,4 +490,6 @@ def chart_user_pareto(
                     "pointRadius": 3.5,
                 }
             )
+            if comparisons is not None:
+                comparisons.append((datasets[-1], am, state))
     return datasets

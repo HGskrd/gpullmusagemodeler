@@ -17,7 +17,7 @@
         },
         {
           "x": 16,
-          "y": 19717
+          "y": 19716
         }
       ],
       "fill": true,
@@ -65,7 +65,7 @@
         },
         {
           "x": 16,
-          "y": 1056
+          "y": 1055
         }
       ],
       "fill": false,
@@ -147,15 +147,15 @@
       "data": [
         {
           "x": 1,
-          "y": 190700
+          "y": 171390
         },
         {
           "x": 4,
-          "y": 700994
+          "y": 495702
         },
         {
           "x": 16,
-          "y": 846317
+          "y": 705367
         }
       ],
       "fill": true,
@@ -173,15 +173,15 @@
       "data": [
         {
           "x": 1,
-          "y": 5579
+          "y": 4984
         },
         {
           "x": 4,
-          "y": 21935
+          "y": 14944
         },
         {
           "x": 16,
-          "y": 23837
+          "y": 20533
         }
       ],
       "fill": true,
@@ -202,15 +202,15 @@
       "data": [
         {
           "x": 1,
-          "y": 196279
+          "y": 176374
         },
         {
           "x": 4,
-          "y": 722929
+          "y": 510646
         },
         {
           "x": 16,
-          "y": 870154
+          "y": 725900
         }
       ],
       "fill": false,
@@ -318,7 +318,7 @@
           "spec_reason": "",
           "spec_speedup": 1.0,
           "x": 16,
-          "y": 1056
+          "y": 1055
         }
       ],
       "fill": true,
@@ -721,7 +721,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 12.39054687,
+          "x": 12.3912771809,
           "y": 81
         },
         {
@@ -734,7 +734,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 12.574692977,
+          "x": 12.5761535987,
           "y": 159
         },
         {
@@ -747,7 +747,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 12.9429851909,
+          "x": 12.9459064344,
           "y": 309
         },
         {
@@ -760,7 +760,7 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 13.6795696188,
+          "x": 13.6854121057,
           "y": 585
         },
         {
@@ -773,8 +773,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 15.1527384745,
-          "y": 1056
+          "x": 15.1644234484,
+          "y": 1055
         },
         {
           "bs": 32,
@@ -786,8 +786,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 18.099076186,
-          "y": 1768
+          "x": 18.1224461337,
+          "y": 1766
         },
         {
           "bs": 64,
@@ -799,8 +799,8 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "x": 23.9917516088,
-          "y": 2668
+          "x": 24.0384915042,
+          "y": 2662
         }
       ],
       "hardware": "2× H100 80GB SXM",
@@ -828,32 +828,32 @@
         {
           "in_len": 9139,
           "out_len": 775,
-          "rps": 3.67,
-          "tps": 36374,
+          "rps": 3.59,
+          "tps": 35601,
           "unavailable_reason": null,
           "workload": "Chat",
           "x": 1,
-          "y": 3.67
+          "y": 3.59
         },
         {
           "in_len": 9139,
           "out_len": 775,
-          "rps": 11.8,
-          "tps": 117010,
+          "rps": 11.03,
+          "tps": 109352,
           "unavailable_reason": null,
           "workload": "Chat",
           "x": 4,
-          "y": 11.8
+          "y": 11.03
         },
         {
           "in_len": 9139,
           "out_len": 775,
-          "rps": 26.7,
-          "tps": 264702,
+          "rps": 23.0,
+          "tps": 228032,
           "unavailable_reason": null,
           "workload": "Chat",
           "x": 16,
-          "y": 26.7
+          "y": 23.0
         }
       ],
       "fill": false,
@@ -872,32 +872,32 @@
         {
           "in_len": 21670,
           "out_len": 977,
-          "rps": 2.67,
-          "tps": 60365,
+          "rps": 2.55,
+          "tps": 57825,
           "unavailable_reason": null,
           "workload": "RAG",
           "x": 1,
-          "y": 2.67
+          "y": 2.55
         },
         {
           "in_len": 21670,
           "out_len": 977,
-          "rps": 7.25,
-          "tps": 164147,
+          "rps": 6.47,
+          "tps": 146588,
           "unavailable_reason": null,
           "workload": "RAG",
           "x": 4,
-          "y": 7.25
+          "y": 6.47
         },
         {
           "in_len": 21670,
           "out_len": 977,
-          "rps": 12.94,
-          "tps": 293048,
+          "rps": 10.6,
+          "tps": 240079,
           "unavailable_reason": null,
           "workload": "RAG",
           "x": 16,
-          "y": 12.94
+          "y": 10.6
         }
       ],
       "fill": false,
@@ -916,32 +916,32 @@
         {
           "in_len": 51092,
           "out_len": 1813,
-          "rps": 1.2,
-          "tps": 63505,
+          "rps": 1.13,
+          "tps": 59764,
           "unavailable_reason": null,
           "workload": "Long doc",
           "x": 1,
-          "y": 1.2
+          "y": 1.13
         },
         {
           "in_len": 51092,
           "out_len": 1813,
-          "rps": 2.57,
-          "tps": 135713,
+          "rps": 2.26,
+          "tps": 119601,
           "unavailable_reason": null,
           "workload": "Long doc",
           "x": 4,
-          "y": 2.57
+          "y": 2.26
         },
         {
           "in_len": 51092,
           "out_len": 1813,
-          "rps": 3.68,
-          "tps": 194949,
+          "rps": 3.06,
+          "tps": 161918,
           "unavailable_reason": null,
           "workload": "Long doc",
           "x": 16,
-          "y": 3.68
+          "y": 3.06
         }
       ],
       "fill": false,
@@ -960,32 +960,32 @@
         {
           "in_len": 12319,
           "out_len": 1212,
-          "rps": 2.29,
-          "tps": 30946,
+          "rps": 2.24,
+          "tps": 30366,
           "unavailable_reason": null,
           "workload": "Code",
           "x": 1,
-          "y": 2.29
+          "y": 2.24
         },
         {
           "in_len": 12319,
           "out_len": 1212,
-          "rps": 6.99,
-          "tps": 94556,
+          "rps": 6.6,
+          "tps": 89339,
           "unavailable_reason": null,
           "workload": "Code",
           "x": 4,
-          "y": 6.99
+          "y": 6.6
         },
         {
           "in_len": 12319,
           "out_len": 1212,
-          "rps": 14.54,
-          "tps": 196735,
+          "rps": 12.93,
+          "tps": 174997,
           "unavailable_reason": null,
           "workload": "Code",
           "x": 16,
-          "y": 14.54
+          "y": 12.93
         }
       ],
       "fill": false,
@@ -1004,32 +1004,32 @@
         {
           "in_len": 9884,
           "out_len": 86,
-          "rps": 32.96,
-          "tps": 328630,
+          "rps": 27.16,
+          "tps": 270830,
           "unavailable_reason": null,
           "workload": "Classify",
           "x": 1,
-          "y": 32.96
+          "y": 27.16
         },
         {
           "in_len": 9884,
           "out_len": 86,
-          "rps": 77.26,
-          "tps": 770282,
+          "rps": 56.5,
+          "tps": 563311,
           "unavailable_reason": null,
           "workload": "Classify",
           "x": 4,
-          "y": 77.26
+          "y": 56.5
         },
         {
           "in_len": 9884,
           "out_len": 86,
-          "rps": 77.26,
-          "tps": 770285,
+          "rps": 66.25,
+          "tps": 660549,
           "unavailable_reason": null,
           "workload": "Classify",
           "x": 16,
-          "y": 77.26
+          "y": 66.25
         }
       ],
       "fill": false,
@@ -1109,165 +1109,165 @@
       "borderWidth": 2,
       "data": [
         {
-          "arrival_rps": 3.3919741995,
+          "arrival_rps": 3.32317948689,
           "decode_step_ms": 0.380404597664,
           "inflight": 1.0,
           "response_s": 0.307019713613,
           "ttft_ms": 12.2061504234,
-          "x": 3.3919741995,
+          "x": 3.32317948689,
           "y": 0.307019713613
         },
         {
-          "arrival_rps": 6.26060809631,
+          "arrival_rps": 6.03020039795,
           "decode_step_ms": 0.412203594538,
           "inflight": 2.0,
           "response_s": 0.343870086614,
           "ttft_ms": 24.4123008468,
-          "x": 6.26060809631,
+          "x": 6.03020039795,
           "y": 0.343870086614
         },
         {
-          "arrival_rps": 10.8475685026,
+          "arrival_rps": 10.1740129663,
           "decode_step_ms": 0.475801588285,
           "inflight": 4.0,
           "response_s": 0.417570832615,
           "ttft_ms": 48.8246016936,
-          "x": 10.8475685026,
+          "x": 10.1740129663,
           "y": 0.417570832615
         },
         {
-          "arrival_rps": 17.1187763596,
+          "arrival_rps": 15.4994387163,
           "decode_step_ms": 0.602997575781,
           "inflight": 8.0,
           "response_s": 0.564972324617,
           "ttft_ms": 97.6492033871,
-          "x": 17.1187763596,
+          "x": 15.4994387163,
           "y": 0.564972324617
         },
         {
-          "arrival_rps": 21.2051594899,
+          "arrival_rps": 18.775319866,
           "decode_step_ms": 0.730193563277,
           "inflight": 12.0,
           "response_s": 0.71237381662,
           "ttft_ms": 146.473805081,
-          "x": 21.2051594899,
+          "x": 18.775319866,
           "y": 0.71237381662
         },
         {
-          "arrival_rps": 24.0790913205,
+          "arrival_rps": 20.9939009963,
           "decode_step_ms": 0.857389550772,
           "inflight": 16.0,
           "response_s": 0.859775308623,
           "ttft_ms": 195.298406774,
-          "x": 24.0790913205,
+          "x": 20.9939009963,
           "y": 0.859775308623
         },
         {
-          "arrival_rps": 27.8541612879,
+          "arrival_rps": 23.807056011,
           "decode_step_ms": 1.11178152576,
           "inflight": 24.0,
           "response_s": 1.15457829263,
           "ttft_ms": 292.947610161,
-          "x": 27.8541612879,
+          "x": 23.807056011,
           "y": 1.15457829263
         },
         {
-          "arrival_rps": 30.2233373417,
+          "arrival_rps": 25.5166550545,
           "decode_step_ms": 1.36617350075,
           "inflight": 32.0,
           "response_s": 1.44938127663,
           "ttft_ms": 390.596813549,
-          "x": 30.2233373417,
+          "x": 25.5166550545,
           "y": 1.44938127663
         },
         {
-          "arrival_rps": 33.0330076806,
+          "arrival_rps": 27.4907848895,
           "decode_step_ms": 1.87495745074,
           "inflight": 48.0,
           "response_s": 2.03898724464,
           "ttft_ms": 585.895220323,
-          "x": 33.0330076806,
+          "x": 27.4907848895,
           "y": 2.03898724464
         },
         {
-          "arrival_rps": 34.6432902228,
+          "arrival_rps": 28.5970075848,
           "decode_step_ms": 2.38374140072,
           "inflight": 64.0,
           "response_s": 2.62859321265,
           "ttft_ms": 781.193627097,
-          "x": 34.6432902228,
+          "x": 28.5970075848,
           "y": 2.62859321265
         },
         {
-          "arrival_rps": 36.4186131844,
+          "arrival_rps": 29.7959912396,
           "decode_step_ms": 3.40130930068,
           "inflight": 96.0,
           "response_s": 3.80780514867,
           "ttft_ms": 1171.79044065,
-          "x": 36.4186131844,
+          "x": 29.7959912396,
           "y": 3.80780514867
         },
         {
-          "arrival_rps": 37.3763023554,
+          "arrival_rps": 30.4339926035,
           "decode_step_ms": 4.41887720065,
           "inflight": 128.0,
           "response_s": 4.9870170847,
           "ttft_ms": 1562.38725419,
-          "x": 37.3763023554,
+          "x": 30.4339926035,
           "y": 4.9870170847
         },
         {
-          "arrival_rps": 38.385719933,
+          "arrival_rps": 31.0999139811,
           "decode_step_ms": 6.45401300058,
           "inflight": 192.0,
           "response_s": 7.34544095674,
           "ttft_ms": 2343.58088129,
-          "x": 38.385719933,
+          "x": 31.0999139811,
           "y": 7.34544095674
         },
         {
-          "arrival_rps": 38.9111545112,
+          "arrival_rps": 31.4439237417,
           "decode_step_ms": 8.4891488005,
           "inflight": 256.0,
           "response_s": 9.70386482878,
           "ttft_ms": 3124.77450839,
-          "x": 38.9111545112,
+          "x": 31.4439237417,
           "y": 9.70386482878
         },
         {
-          "arrival_rps": 39.4511733164,
+          "arrival_rps": 31.7956291118,
           "decode_step_ms": 12.5594204004,
           "inflight": 384.0,
           "response_s": 14.4207125729,
           "ttft_ms": 4687.16176258,
-          "x": 39.4511733164,
+          "x": 31.7956291118,
           "y": 14.4207125729
         },
         {
-          "arrival_rps": 39.7268428833,
+          "arrival_rps": 31.9744488012,
           "decode_step_ms": 16.6296920002,
           "inflight": 512.0,
           "response_s": 19.1375603169,
           "ttft_ms": 6249.54901678,
-          "x": 39.7268428833,
+          "x": 31.9744488012,
           "y": 19.1375603169
         },
         {
-          "arrival_rps": 40.0063921048,
+          "arrival_rps": 32.1552912425,
           "decode_step_ms": 24.7702351999,
           "inflight": 768.0,
           "response_s": 28.5712558051,
           "ttft_ms": 9374.32352516,
-          "x": 40.0063921048,
+          "x": 32.1552912425,
           "y": 28.5712558051
         },
         {
-          "arrival_rps": 40.1476472703,
+          "arrival_rps": 32.2464817508,
           "decode_step_ms": 32.9107783996,
           "inflight": 1024.0,
           "response_s": 38.0049512933,
           "ttft_ms": 12499.0980336,
-          "x": 40.1476472703,
+          "x": 32.2464817508,
           "y": 38.0049512933
         }
       ],
@@ -1285,103 +1285,103 @@
       "borderWidth": 2,
       "data": [
         {
-          "arrival_rps": 0.104137661895,
-          "decode_step_ms": 12.39054687,
+          "arrival_rps": 0.101975502256,
+          "decode_step_ms": 12.3912771809,
           "inflight": 1.0,
-          "response_s": 10.0026199139,
-          "ttft_ms": 399.946089582,
-          "x": 0.104137661895,
-          "y": 10.0026199139
+          "response_s": 10.0093137467,
+          "ttft_ms": 406.073931527,
+          "x": 0.101975502256,
+          "y": 10.0093137467
         },
         {
-          "arrival_rps": 0.205225301803,
-          "decode_step_ms": 12.574692977,
+          "arrival_rps": 0.19699698297,
+          "decode_step_ms": 12.5761535987,
           "inflight": 2.0,
-          "response_s": 10.5449727898,
-          "ttft_ms": 799.585732587,
-          "x": 0.205225301803,
-          "y": 10.5449727898
+          "response_s": 10.5583604555,
+          "ttft_ms": 811.841416478,
+          "x": 0.19699698297,
+          "y": 10.5583604555
         },
         {
-          "arrival_rps": 0.398771245307,
-          "decode_step_ms": 12.9429851909,
+          "arrival_rps": 0.368841533149,
+          "decode_step_ms": 12.9459064344,
           "inflight": 4.0,
-          "response_s": 11.6296785416,
-          "ttft_ms": 1598.8650186,
-          "x": 0.398771245307,
-          "y": 11.6296785416
+          "response_s": 11.656453873,
+          "ttft_ms": 1623.37638638,
+          "x": 0.368841533149,
+          "y": 11.656453873
         },
         {
-          "arrival_rps": 0.754598348692,
-          "decode_step_ms": 13.6795696188,
+          "arrival_rps": 0.654160344967,
+          "decode_step_ms": 13.6854121057,
           "inflight": 8.0,
-          "response_s": 13.7990900452,
-          "ttft_ms": 3197.42359062,
-          "x": 0.754598348692,
-          "y": 13.7990900452
+          "response_s": 13.8526407081,
+          "ttft_ms": 3246.44632618,
+          "x": 0.654160344967,
+          "y": 13.8526407081
         },
         {
-          "arrival_rps": 1.07406392285,
-          "decode_step_ms": 14.4161540467,
+          "arrival_rps": 0.881441076759,
+          "decode_step_ms": 14.4249177771,
           "inflight": 12.0,
-          "response_s": 15.9685015488,
-          "ttft_ms": 4795.98216264,
-          "x": 1.07406392285,
-          "y": 15.9685015488
+          "response_s": 16.0488275432,
+          "ttft_ms": 4869.51626598,
+          "x": 0.881441076759,
+          "y": 16.0488275432
         },
         {
-          "arrival_rps": 1.36247064021,
-          "decode_step_ms": 15.1527384745,
+          "arrival_rps": 1.06675760595,
+          "decode_step_ms": 15.1644234484,
           "inflight": 16.0,
-          "response_s": 18.1379130524,
-          "ttft_ms": 6394.54073466,
-          "x": 1.36247064021,
-          "y": 18.1379130524
+          "response_s": 18.2450143783,
+          "ttft_ms": 6492.58620578,
+          "x": 1.06675760595,
+          "y": 18.2450143783
         },
         {
-          "arrival_rps": 1.86261966462,
-          "decode_step_ms": 16.6259073302,
+          "arrival_rps": 1.35074100764,
+          "decode_step_ms": 16.643434791,
           "inflight": 24.0,
-          "response_s": 22.4767360596,
-          "ttft_ms": 9591.6578787,
-          "x": 1.86261966462,
-          "y": 22.4767360596
+          "response_s": 22.6373880484,
+          "ttft_ms": 9738.72608539,
+          "x": 1.35074100764,
+          "y": 22.6373880484
         },
         {
-          "arrival_rps": 2.28134973058,
-          "decode_step_ms": 18.099076186,
+          "arrival_rps": 1.55813837385,
+          "decode_step_ms": 18.1224461337,
           "inflight": 32.0,
-          "response_s": 26.8155590669,
-          "ttft_ms": 12788.7750227,
-          "x": 2.28134973058,
-          "y": 26.8155590669
+          "response_s": 27.0297617186,
+          "ttft_ms": 12984.865965,
+          "x": 1.55813837385,
+          "y": 27.0297617186
         },
         {
-          "arrival_rps": 2.50221428881,
-          "decode_step_ms": 21.0454138974,
+          "arrival_rps": 1.73624754724,
+          "decode_step_ms": 21.0804688189,
           "inflight": 48.0,
-          "response_s": 35.4932050813,
-          "ttft_ms": 19183.0093108,
-          "x": 2.50221428881,
-          "y": 35.4932050813
+          "response_s": 35.8145090589,
+          "ttft_ms": 19477.1457242,
+          "x": 1.73624754724,
+          "y": 35.8145090589
         },
         {
-          "arrival_rps": 2.50222428201,
-          "decode_step_ms": 23.9917516088,
+          "arrival_rps": 1.81383577793,
+          "decode_step_ms": 24.0384915042,
           "inflight": 64.0,
-          "response_s": 44.1708510958,
-          "ttft_ms": 25577.2435989,
-          "x": 2.50222428201,
-          "y": 44.1708510958
+          "response_s": 44.5992563992,
+          "ttft_ms": 25969.4254834,
+          "x": 1.81383577793,
+          "y": 44.5992563992
         },
         {
-          "arrival_rps": 2.50223427528,
-          "decode_step_ms": 29.8844270317,
+          "arrival_rps": 1.89868280309,
+          "decode_step_ms": 29.9545368748,
           "inflight": 96.0,
-          "response_s": 61.5261431247,
-          "ttft_ms": 38365.7121751,
-          "x": 2.50223427528,
-          "y": 61.5261431247
+          "response_s": 62.1687510798,
+          "ttft_ms": 38953.9850018,
+          "x": 1.89868280309,
+          "y": 62.1687510798
         }
       ],
       "fill": false,
@@ -1468,7 +1468,7 @@
       "borderWidth": 2,
       "data": [
         {
-          "lat": 12.39054687,
+          "lat": 12.3912771809,
           "spec_alpha": 0.0,
           "spec_auto": false,
           "spec_beneficial": false,
@@ -1480,10 +1480,10 @@
           "total_tps": 81,
           "users": 1,
           "x": 1,
-          "y": 80.7066879685
+          "y": 80.7019313183
         },
         {
-          "lat": 12.9429851909,
+          "lat": 12.9459064344,
           "spec_alpha": 0.0,
           "spec_auto": false,
           "spec_beneficial": false,
@@ -1495,10 +1495,10 @@
           "total_tps": 309,
           "users": 4,
           "x": 4,
-          "y": 77.2619287782
+          "y": 77.2444946259
         },
         {
-          "lat": 15.1527384745,
+          "lat": 15.1644234484,
           "spec_alpha": 0.0,
           "spec_auto": false,
           "spec_beneficial": false,
@@ -1507,10 +1507,10 @@
           "spec_probe_concurrency": 0,
           "spec_reason": "",
           "spec_speedup": 1.0,
-          "total_tps": 1056,
+          "total_tps": 1055,
           "users": 16,
           "x": 16,
-          "y": 65.9946716352
+          "y": 65.9438193219
         }
       ],
       "hardware": "2× H100 80GB SXM",

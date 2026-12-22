@@ -93,7 +93,9 @@
       2
     ],
     "out_pre": "Chat",
-    "pd_interference": 0.0,
+    "expert_reuse": 0.95,
+    "link_eff": 0.65,
+    "pd_interference": 0.5,
     "prefill_ar_overlap": 0.3,
     "prefill_bw_eff": 0.8,
     "prefill_comp_eff": 0.75,
@@ -1487,7 +1489,9 @@
       2
     ],
     "out_pre": "Chat",
-    "pd_interference": 0.0,
+    "expert_reuse": 0.95,
+    "link_eff": 0.65,
+    "pd_interference": 0.5,
     "prefill_ar_overlap": 0.3,
     "prefill_bw_eff": 0.8,
     "prefill_comp_eff": 0.75,

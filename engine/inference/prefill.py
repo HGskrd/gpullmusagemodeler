@@ -167,7 +167,9 @@ def _prefill_microbatch(
         att = _prefill_attention_work(m, pr, seq_len, pp, cached_tokens=prefix, tp=tp)
         ct = operator_compute_seconds(g, m, prec, ffn, att, "prefill") / (tp * eff.comp_eff)
 
-        aw = _active_weight_bytes(m, prec, "prefill", positions=pr * seq_len)
+        aw = _active_weight_bytes(
+            m, prec, "prefill", positions=pr * seq_len, reuse=eff.expert_reuse
+        )
         aw += m.conditional_memory_lookup_bytes_per_token * pr * seq_len
         if spec is not None:
             draft_time = draft_pass_seconds(
