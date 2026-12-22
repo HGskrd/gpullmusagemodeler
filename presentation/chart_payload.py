@@ -138,13 +138,22 @@ def _chart_data(
     # disclosure from the deployment probe would mislabel Off and Auto rows.
     comparisons: list = []
     datasets = chart_user_pareto(
-        sa, batch_sizes, deployment=deployments[0], comparisons=comparisons
+        sa,
+        batch_sizes,
+        deployment=deployments[0],
+        comparisons=comparisons,
+        sustained=user_target is not None,
     )
     if sb:
         datasets += chart_user_pareto(
-            sb, batch_sizes, " (B)", deployment=deployments[1], comparisons=comparisons
+            sb,
+            batch_sizes,
+            " (B)",
+            deployment=deployments[1],
+            comparisons=comparisons,
+            sustained=user_target is not None,
         )
-    compare_decode_load(comparisons)
+    compare_decode_load(comparisons, sustained=user_target is not None)
     return {"type": "line", "datasets": datasets, "mode": mode, "x_max": batch_sizes[-1]}
 
 
@@ -172,12 +181,23 @@ def _build_chart_payload(
         if not matches:
             choices = sorted({modes[model_workload_kind(am.model)] for am in state.models})
             notices.append(f"{prefix}For the selected models, switch to {' or '.join(choices)}.")
-        for am in matches:
+        for index, am in enumerate(state.models, 1):
+            if model_workload_kind(am.model) != kind:
+                continue
             issue = assignment_issue(state, am)
             # Sweep charts can still have points at other lengths or hit rates.
             if issue:
+                if sum(other.model_key == am.model_key for other in matches) > 1:
+                    if issue.label == "not deployed":
+                        notices.append(
+                            f"{prefix}{am.model.name} · assignment {index} has no GPU and is excluded from this chart."
+                        )
+                        continue
+                    name = f"{am.model.name} · assignment {index}"
+                else:
+                    name = am.model.name
                 notices.append(
-                    f"{prefix}{am.model.name} · {issue.label} at current settings. {issue.detail}"
+                    f"{prefix}{name} · {issue.label} at current settings. {issue.detail}"
                 )
     if notices:
         payload["notices"] = notices

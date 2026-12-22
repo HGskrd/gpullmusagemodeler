@@ -114,6 +114,6 @@ def test_same_load_across_panels_and_legacy_scenario_round_trip():
             del payload[panel][setting]
     old, old_b = deserialize_scenario(payload)
     assert old.pd_interference == 0
-    prior = _build_chart_payload(old, old_b, user_target=50)["datasets"]
+    prior = _build_chart_payload(old, old_b)["datasets"]
     assert [ds["data"][-1]["total_tps"] for ds in prior] == [3635, 10508]
-    assert [max(p["users"] for p in ds["data"] if p["y"] >= 50) for ds in prior] == [14, 41]
+    assert all("sustained" not in ds for ds in prior)

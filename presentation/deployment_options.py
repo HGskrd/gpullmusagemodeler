@@ -25,7 +25,10 @@ def measure_load(state: PlannerState, am: ResolvedAssignment, target: float) -> 
     limit = min(128, single.max_slots)
     batches = {b for b in probe_batch_sizes(am.dp) if b <= limit} | {1, limit}
     peak, batch = max((r.tps, b) for b in batches if (r := evaluate(b)[0]))
-    return Load(_target_capacity(evaluate, target), peak, batch, single.per_user_tps)
+    # Keep peak decode separate from the repeated-request speed floor.
+    _, sustained = _decode_evaluator(state, am, am.model, check_workload=True, sustained=True)
+    users = _target_capacity(sustained, target) if sustained else 0
+    return Load(users, peak, batch, single.per_user_tps)
 
 
 def recipe_rows(

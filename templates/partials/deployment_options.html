@@ -23,7 +23,7 @@
 {% endfor %}
 {% if c.plans %}
   <div class="spark-caption">
-    <b>{{ 'Peak decode by model' if peak else 'Users after one replica loss' if failover else 'Concurrent users at ≥ %g tok/s'|format(c.target) }}</b>
+    <b>{{ 'Peak decode by model' if peak else 'Users after one replica loss' if failover else 'Sustained users including prefill at ≥ %g tok/s'|format(c.target) }}</b>
     <span>{{ c.available }} available</span>
   </div>
   {% if not c.best %}<p class="spark-miss">No split meets every minimum{% if failover %} after a failure{% endif %}. Showing the closest options.</p>{% endif %}

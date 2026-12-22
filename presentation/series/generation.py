@@ -17,11 +17,12 @@ from domain.configuration import PlannerState
 from domain.efficiency import EfficiencyParams
 from engine.inference.constants import USER_EXP_SWEEP
 from engine.inference.decode import choose_spec_decode, compute_decode, spec_decode_candidates
-from engine.inference.processing import compute_user_experience
+from engine.inference.processing import compute_user_experience, sustained_output
 from engine.inference.results import DecodeResult
 from engine.inference.runtime import spec_runtime_for
 from engine.inference.speculation import SpecRuntime
 from engine.inference.sweeps import is_decode_pareto_model, iter_resolved_models
+from engine.market.demand import workload_profile
 from engine.placement.feasibility import workload_issue
 from presentation.cards.drafts import acceptance_source
 from presentation.cards.labels import short_spec_label
@@ -38,13 +39,33 @@ def _decode_evaluator(
     *,
     check_workload: bool,
     efficiency: EfficiencyParams | None = None,
+    sustained: bool = False,
+    prefill_efficiency: EfficiencyParams | None = None,
 ) -> tuple[dict, _DecodeAt | None]:
     """Share the exact same workload checks and Auto choices with the target search."""
     fixed, meta = _spec_chart_selection(state, am, model)
     gpu = am.gpu_spec
     eff = efficiency or state.decode_efficiency
 
+    profile = workload_profile(state) if sustained else None
+
     def decode(users: int, spec: SpecRuntime | None) -> DecodeResult | None:
+        if profile:
+            return sustained_output(
+                model,
+                (am.tp, am.pp, am.dp),
+                users,
+                profile["in_len"],
+                profile["out_len"],
+                gpu,
+                state.mu,
+                state.profiled_non_kv_gb,
+                am.prec,
+                state.prefix_hit_rate,
+                prefill_efficiency or state.prefill_efficiency,
+                eff,
+                spec,
+            )
         return compute_decode(
             model,
             am.tp,
@@ -99,7 +120,12 @@ def _decode_evaluator(
                 spec_candidate_speedup=round(selection.speedup, 2) if selection.runtime else None,
             )
         elif result is not None:
-            point["spec_speedup"] = result.spec_speedup
+            if sustained and fixed:
+                baseline = decode(users, None)
+                if baseline:
+                    point["spec_speedup"] = result.per_user_tps / baseline.per_user_tps
+            else:
+                point["spec_speedup"] = result.spec_speedup
         if active is not None:
             point["spec_alpha_source"] = acceptance_source(active, state.spec_acceptance)[0]
         return result, point, ceiling
@@ -114,8 +140,11 @@ def _decode_curve(
     batch_sizes: list[int],
     *,
     check_workload: bool = False,
+    sustained: bool = False,
 ) -> tuple[dict, list[tuple[int, DecodeResult | None, dict]]]:
-    meta, evaluate = _decode_evaluator(state, am, model, check_workload=check_workload)
+    meta, evaluate = _decode_evaluator(
+        state, am, model, check_workload=check_workload, sustained=sustained
+    )
     if evaluate is None:
         return meta, []
     points = []
@@ -161,8 +190,11 @@ def user_target_batches(state, deployment: Deployment, target: float) -> set[int
     for am in deployment.decode:
         if not is_decode_pareto_model(am.model) or am.gpu_spec is None:
             continue
-        _, evaluate = _decode_evaluator(state, am, am.model, check_workload=True)
+        _, evaluate = _decode_evaluator(state, am, am.model, check_workload=True, sustained=True)
         if evaluate:
+            first = evaluate(1)[0]
+            if first:
+                loads.add(first.max_slots)
             users = _target_capacity(evaluate, target)
             if users:
                 loads.update((users, users + 1))
@@ -386,7 +418,9 @@ def _user_exp_curve(
     return points
 
 
-def compare_decode_load(rows: list[tuple[dict, ResolvedAssignment, PlannerState]]) -> None:
+def compare_decode_load(
+    rows: list[tuple[dict, ResolvedAssignment, PlannerState]], *, sustained: bool = False
+) -> None:
     """Compare every visible curve at the largest shared sample, across A and B."""
     if not rows:
         return
@@ -398,15 +432,23 @@ def compare_decode_load(rows: list[tuple[dict, ResolvedAssignment, PlannerState]
         for delta in (-0.10, 0.10):
             # Two explicit stress cases. Preserve legacy link coupling and
             # memory capacity. Auto is allowed to reselect at the same load.
-            variant = replace(
-                eff,
-                bw_eff=min(1.0, eff.bw_eff * (1 + delta)),
-                comp_eff=min(1.0, eff.comp_eff * (1 + delta)),
-                link_eff=min(1.0, eff.link_eff * (1 + delta)),
-                expert_reuse=min(1.0, max(0.0, eff.expert_reuse + delta / 2)),
-            )
+            def vary(eff: EfficiencyParams) -> EfficiencyParams:
+                return replace(
+                    eff,
+                    bw_eff=min(1.0, eff.bw_eff * (1 + delta)),
+                    comp_eff=min(1.0, eff.comp_eff * (1 + delta)),
+                    link_eff=min(1.0, eff.link_eff * (1 + delta)),
+                    expert_reuse=min(1.0, max(0.0, eff.expert_reuse + delta / 2)),
+                )
+
             _, evaluate = _decode_evaluator(
-                state, am, am.model, check_workload=True, efficiency=variant
+                state,
+                am,
+                am.model,
+                check_workload=True,
+                efficiency=vary(eff),
+                sustained=sustained,
+                prefill_efficiency=vary(state.prefill_efficiency),
             )
             if evaluate:
                 result, _, _ = evaluate(users)
@@ -424,6 +466,7 @@ def chart_user_pareto(
     panel_suffix: str = "",
     *,
     deployment: Deployment,
+    sustained: bool = False,
     comparisons: list[tuple[dict, ResolvedAssignment, PlannerState]] | None = None,
 ) -> list[dict]:
     datasets = []
@@ -437,7 +480,9 @@ def chart_user_pareto(
         gpu = am.gpu_spec
         if gpu is None:
             continue
-        spec_meta, curve = _decode_curve(state, am, model, batch_sizes, check_workload=True)
+        spec_meta, curve = _decode_curve(
+            state, am, model, batch_sizes, check_workload=True, sustained=sustained
+        )
         pts = [
             {
                 "x": users,
@@ -471,6 +516,7 @@ def chart_user_pareto(
                         else model.name
                     )
                     + (" (B)" if is_b else ""),
+                    **({"sustained": True} if sustained else {}),
                     **({"draft_label": draft} if draft else {}),
                     **({"acceptance_note": note} if note else {}),
                     **(

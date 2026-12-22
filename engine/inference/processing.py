@@ -109,6 +109,62 @@ def _data_phases(
     return pf, dec
 
 
+def _cycle_seconds(
+    prefill: float, decode: float, prefill_eff: EfficiencyParams, decode_eff: EfficiencyParams
+) -> float:
+    interference = min(max(max(prefill_eff.pd_interference, decode_eff.pd_interference), 0.0), 1.0)
+    overlap_time = max(prefill, decode)
+    return overlap_time + ((prefill + decode) - overlap_time) * interference
+
+
+def sustained_output(
+    m: Model,
+    layout: tuple[int, int, int],
+    users: int,
+    in_len: int,
+    out_len: int,
+    g: GPU,
+    mu: float,
+    profiled_non_kv_gb: float,
+    prec: str,
+    prefix_hit_rate: float,
+    prefill_eff: EfficiencyParams,
+    decode_eff: EfficiencyParams,
+    spec: Optional[SpecRuntime],
+) -> Optional[DecodeResult]:
+    """Output per user over repeated request cycles, at the busiest replica's pace."""
+    pair = _data_phases(
+        m,
+        layout,
+        layout,
+        users,
+        in_len,
+        out_len,
+        g,
+        mu,
+        profiled_non_kv_gb,
+        prec,
+        prefix_hit_rate,
+        prefill_eff,
+        decode_eff,
+        spec,
+        None,
+    )
+    if pair is None or out_len <= 0:
+        return None
+    pf, dec = pair
+    seconds = _cycle_seconds(pf.service_time, out_len * dec.step_ms / 1000, prefill_eff, decode_eff)
+    rate = out_len / seconds
+    return DecodeResult(
+        tps=round(users * rate),
+        lat=1000 / rate,
+        step_ms=1000 / rate,
+        max_slots=min(pf.max_batch, dec.max_slots),
+        per_user_tps=rate,
+        spec_tau=dec.spec_tau,
+    )
+
+
 def compute_data(
     m: Model,
     prefill_strat: tuple[int, int, int],
@@ -148,9 +204,7 @@ def compute_data(
         return None
     pf, dec = pair
     decode_time = out_len * dec.step_ms / 1000
-    interference = min(max(max(prefill_eff.pd_interference, decode_eff.pd_interference), 0.0), 1.0)
-    overlap_time = max(pf.service_time, decode_time)
-    total_time = overlap_time + ((pf.service_time + decode_time) - overlap_time) * interference
+    total_time = _cycle_seconds(pf.service_time, decode_time, prefill_eff, decode_eff)
     rps = bs / total_time if total_time > 0 else 0.0
     return DataResult(
         rps=rps,
@@ -267,9 +321,7 @@ def compute_user_experience(
     ttft_ms = pf.service_time * 1000
     decode_time = avg_out * dec.step_ms / 1000
     response_s = (ttft_ms / 1000) + decode_time
-    interference = min(max(max(prefill_eff.pd_interference, decode_eff.pd_interference), 0.0), 1.0)
-    overlap_time = max(pf.service_time, decode_time)
-    cycle_time = overlap_time + ((pf.service_time + decode_time) - overlap_time) * interference
+    cycle_time = _cycle_seconds(pf.service_time, decode_time, prefill_eff, decode_eff)
     arrival_rps = bs / cycle_time if cycle_time > 0 else 0.0
     return UserExperienceResult(
         arrival_rps=arrival_rps,

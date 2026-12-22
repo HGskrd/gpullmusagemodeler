@@ -100,7 +100,7 @@ def test_exhaustive_splits_targets_and_failure_are_model_specific():
     assert split(result["best"]) == (4, 4)
     assert [(o.load.users, o.load.peak, o.remaining) for o in result["best"].options] == [
         (8, 88, 4),
-        (5, 265, 0),
+        (4, 265, 0),
     ]
     assert any(
         n == 6 and m == 2 and "131.19 GB" in reason for n, m, _, reason in result["excluded"]
@@ -117,7 +117,7 @@ def test_exhaustive_splits_targets_and_failure_are_model_specific():
     pool.count = 12
     survival = deployment_options(state, pool, "redundancy")
     assert split(survival["best"]) == (4, 8)
-    assert [o.remaining for o in survival["best"].options] == [4, 5]
+    assert [o.remaining for o in survival["best"].options] == [4, 4]
     pool.count = 65
     limited = deployment_options(state, pool)
     assert limited["limit_notice"] and not limited["plans"] and not limited["reasons"]
@@ -151,7 +151,7 @@ def test_native_spark_recipe_has_separate_residency_cache_and_identity():
     assert rows[0]["issue"].startswith("Needs a 95% cap")
     assert rows[0]["recipe"] is FLASH_1214_SINGLE
     assert rows[1]["recipe"].top1_agreement_pct == 97.13
-    assert [row["option"].load.users for row in rows[1:]] == [4, 8, 10]
+    assert [row["option"].load.users for row in rows[1:]] == [4, 8, 7]
     assert am.model.spark_recipe is FLASH_1214
     apply_allocation(state, result["best"])
     applied = state.models[0]

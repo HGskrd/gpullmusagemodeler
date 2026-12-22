@@ -55,7 +55,7 @@ function userEnd(ds, xMax) {
   const last = pts[pts.length - 1];
   const x = Number(last.x);
   const limit = x === ds.stream_limit ? 'stream limit'
-    : xMax && x < Number(xMax) ? 'KV cache full' : null;
+    : xMax && x < Number(xMax) ? (ds.sustained ? 'batch or cache limit' : 'KV cache full') : null;
   return { x, y: Number(last.y), raw: last, limit };
 }
 
@@ -306,7 +306,7 @@ function renderUserChart(data, el, theme, datasets, f) {
     xAxis: axisCommon(theme, 'Concurrent users', v => fmtBatch(Number(v)), {
       type: 'log', min: 1, max: xMax, nameGap: 30,
     }),
-    yAxis: axisCommon(theme, 'Decode tok/s each user sees', axisFmt, {
+    yAxis: axisCommon(theme, targetOn ? 'Sustained output tok/s per user' : 'Decode tok/s each user sees', axisFmt, {
       type: 'log', logBase: 2,
       min: Number.isFinite(yMin) ? yMin : undefined,
       max: yMax > 0 ? yMax : undefined,
@@ -317,7 +317,9 @@ function renderUserChart(data, el, theme, datasets, f) {
     series: [...datasets.map(ds => userSeries(ds, xMax)), ...targetSeries],
   });
   if (sideLabels) chart.setOption({ graphic: userLabelColumn(theme, datasets, xMax, 0, f) });
-  setChartCaption('A bar marks the most simultaneous users allowed by the KV cache or runtime stream limit.' + userDraftCaption(datasets));
+  setChartCaption((targetOn
+    ? 'Speed target includes prompt processing and generation over repeated requests. Bars mark batch, cache or stream limits.'
+    : 'Decode speed excludes prompt processing. Turn on Speed target to include it. Bars mark cache or stream limits.') + userDraftCaption(datasets));
 
   const shared = comparisonHeader(datasets[0]);
   const note = shared ? '<div class="T">Same load across deployments. Range varies memory, compute and link efficiency by ±10% and expert reuse by ±5 percentage points. These are uncalibrated estimates.</div>' : '';
@@ -430,5 +432,5 @@ function renderUserCapacityChart(data, theme, datasets, f) {
       },
     ],
   });
-  setChartCaption('Each strip runs from 1 user to the cache or stream limit (bar). Darker means faster per user.' + userDraftCaption(datasets));
+  setChartCaption((data.user_target != null ? 'Sustained output includes prompt processing and generation.' : 'Decode speed excludes prompt processing.') + ' Darker means faster per user.' + userDraftCaption(datasets));
 }
