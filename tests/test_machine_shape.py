@@ -160,3 +160,48 @@ def test_pool_placement_view_flags_cross_machine_spanning_copy():
     assert [m["partners"] for m in ppv["machines"]] == ["M2", "M1"]
     assert ppv["machines"][0]["link_next"] == {"kind": "pp", "label": "PP →"}
     assert ppv["machines"][0]["hot_kind"] == "pp"
+
+
+def test_pool_packs_whole_assignments_across_unequal_machines():
+    from state import GpuPool, ModelAssignment
+
+    pool = GpuPool(1, "RTXPRO6000_BW_WS", 21, gpus_per_machine=16)
+    models = [
+        ModelAssignment(i, "mistral-5-nano", 1, tp * dp, tp, dp, "mxfp4")
+        for i, (tp, dp) in enumerate([(1, 1), (2, 1), (4, 1), (2, 3), (8, 1)], 2)
+    ]
+    for order in (models, models[::-1]):
+        state = PlannerState(gpus=[pool], models=order)
+        view = pool_placement_view(state, pool)
+        assert not view["any_span"] and not view["any_ep_cross"]
+        assert view["free_gpus"] == 0
+        assert [row["gpu_count"] for row in view["models"]] == [a.gpu_count for a in order]
+        first, last = view["machines"]
+        assert first["link_next"] is None
+        assert {slot["uid"] for slot in first["slots"]} == {3, 5, 6}
+        assert {slot["uid"] for slot in last["slots"]} == {2, 4}
+        assert [slot["rank"] for slot in first["slots"] if slot["uid"] == 6] == list(range(8))
+
+    pool.gpus_per_machine = 4
+    view = pool_placement_view(PlannerState(gpus=[pool], models=models), pool)
+    assert view["any_span"] and view["any_ep_cross"]
+    assert [row["span"] for row in view["models"]] == [1, 1, 1, 1, 2]
+    assert sum(bool(machine["link_next"]) for machine in view["machines"]) == 1
+
+
+def test_pool_retries_greedy_packing_and_splits_replicas_before_stages():
+    from engine.placement.hosts import _fit_groups, pack_pool
+    from state import ModelAssignment
+
+    # Largest first would leave two single slots for the last pair.
+    widths = [6, 5, 3, 2, 2, 2]
+    packed = _fit_groups([10, 10], widths)
+    assert packed is not None
+    assert sum(w for w, mi in zip(widths, packed, strict=True) if mi == 0) == 10
+    models = [
+        ModelAssignment(1, "l8", 1, 2, 2, 1, "bf16"),
+        ModelAssignment(2, "l8", 1, 8, 4, 2, "bf16"),
+    ]
+    assert pack_pool([5, 5, 2], models) == [[2, 2], [0] * 4 + [1] * 4]
+    # A single TP group wider than either machine still spans the network.
+    assert pack_pool([3, 1], [ModelAssignment(1, "l8", 1, 4, 4, 1, "bf16")]) == [[0, 0, 0, 1]]

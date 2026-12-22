@@ -27,7 +27,7 @@ from engine.inference.decode import compute_decode
 from engine.inference.memory import compute_memory, host_bytes_by_stage
 from engine.inference.runtime import spec_runtime_for
 from engine.placement.feasibility import probe_batch_sizes
-from engine.placement.hosts import pack_copy
+from engine.placement.hosts import pack_pool, pool_layout
 from engine.placement.resolution import assignment_issue, evaluate_deployment
 from engine.placement.strategies import retune_model
 from presentation.formatting import layout_label, short_model_name
@@ -158,9 +158,7 @@ def _layout_row(
 def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
     """Unified machine allocation map for one GPU pool across all deployed models.
 
-    Packs every deployed model's copies onto the pool's machines in order,
-    keeping each copy (and each TP group) inside one machine whenever room
-    exists, and leaving remaining pool GPUs visibly free.
+    Plan the pool together, then draw each machine in the original row order.
     """
     if gp.count <= 0:
         return None
@@ -188,15 +186,10 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
         slots_by_machine[mi][pos] = slot_data
 
     active_models = [am for am in state.models if am.gpu_uid == gp.uid and am.gpu_count > 0]
-    for am in active_models:
+    placements = pack_pool(capacities, active_models)
+    for am, machines in zip(active_models, placements, strict=True):
         m = am.model
-        if m.is_embedding_model or m.is_decision_model:
-            tp, pp, dp = am.prefill_tp, am.prefill_pp, am.prefill_dp
-        else:
-            tp, pp, dp = am.tp, am.pp, am.dp
-        if tp <= 0 or pp <= 0 or dp <= 0 or tp * pp * dp != am.gpu_count:
-            tp, pp, dp = 1, 1, am.gpu_count
-
+        tp, pp, dp = pool_layout(am)
         host_stages = host_bytes_by_stage(m, am.prec, pp)
         evaluation = evaluate_deployment(state, am, g)
         mem = (
@@ -212,7 +205,10 @@ def pool_placement_view(state: PlannerState, gp: GpuPool) -> Optional[dict]:
 
         for rep in range(dp):
             copy_machines: set[int] = set()
-            for mi, stage, rank in pack_copy(free, tp, pp):
+            start = rep * tp * pp
+            for offset, mi in enumerate(machines[start : start + tp * pp]):
+                stage, rank = divmod(offset, tp)
+                free[mi] -= 1
                 _assign_slot(
                     mi,
                     {
