@@ -435,6 +435,23 @@ GPUS: dict[str, GPU] = {
         800e9,
         8,
     ),
+    # QuietBox 2, reviewed 2026-12-22. Use the p150 compute proxy per Blackhole
+    # chip and one 800 Gb/s peer path in each direction across the two cards.
+    "TT_QUIETBOX_2": GPU(
+        "TT_QUIETBOX_2",
+        "Tenstorrent QuietBox 2 (4×) 32GB/ASIC",
+        "tenstorrent",
+        32e9,
+        512e9,
+        332e12,
+        664e12,
+        200e9,
+        node_size=4,
+        min_count=4,
+        count_multiple=4,
+        inter_node_bw=0.125e9 / 4,  # Shared Gigabit LAN
+        price_note="$9,999 per four-chip workstation. Power uses the 1,100 W combined card limit.",
+    ),
     "TT_GALAXY_BLACKHOLE": GPU(
         "TT_GALAXY_BLACKHOLE",
         "Tenstorrent Galaxy Blackhole (32×) 32GB/ASIC",
@@ -742,6 +759,7 @@ GPU_TDP_WATTS = {
     "RadeonAIProR9700": 300,
     "TT_BLACKHOLE_P100A": 300,
     "TT_BLACKHOLE_P150": 300,
+    "TT_QUIETBOX_2": 275,
     "TT_GALAXY_BLACKHOLE": 350,
     "FURIOSA_RNGD": 180,
     "Gaudi2": 600,
@@ -831,6 +849,7 @@ GPU_TCO_PRICE_USD: dict[str, float] = {
     # Specialist accelerators, Intel, and Apple.
     "TT_BLACKHOLE_P100A": 999.0,
     "TT_BLACKHOLE_P150": 1_399.0,
+    "TT_QUIETBOX_2": 9_999.0 / 4,
     "TT_GALAXY_BLACKHOLE": 160_000.0 / 32.0,  # official list, captured 2026-11-11
     "FURIOSA_RNGD": 7_000.0,  # proxy: no public card price; L40S-class
     "Gaudi2": 65_000.0 / 8.0,
@@ -875,6 +894,7 @@ GPU_TCO_COMPLETE_SYSTEMS = frozenset(
         "MI455X",
         "HELIOS_MI455X",
         "MI400",
+        "TT_QUIETBOX_2",
         "TT_GALAXY_BLACKHOLE",
         "MAC_MINI_M4_PRO",
         "MAC_STUDIO_M4_MAX",
@@ -892,7 +912,10 @@ GPU_TCO_POWER_WATTS_OVERRIDE = {
     "RTX_SPARK_MSI_EDGEMESA_128": 240.0,
 }
 
+QUIETBOX_2_BUY = "https://tenstorrent.com/hardware/tt-quietbox"
+
 GPU_TCO_PRICE_SOURCES = {
+    "Tenstorrent QuietBox 2": QUIETBOX_2_BUY,
     "NVIDIA current market": "https://gpupoet.com/gpu/price-compare",
     "NVIDIA datacenter pricing guide": "https://intuitionlabs.ai/articles/nvidia-ai-gpu-pricing-guide",
     "NVIDIA Blackwell rack pricing": "https://www.spheron.network/blog/gb300-nvl72-vs-gb200-nvl72-pricing-availability-2026/",
@@ -1538,6 +1561,16 @@ GPU_CARDS: list[GPUCard] = [
         "Reference-only: AMD has announced the compact 8-GPU system but has not published planner-grade memory, bandwidth, precision-throughput, or power specifications.",
     ),
     # ── Specialist inference accelerators ──────────────────────────────────
+    GPUCard(
+        "Tenstorrent QuietBox 2",
+        "Tenstorrent",
+        "Blackhole Tensix",
+        "4 ASICs · 128 GB GDDR6 · 2,048 GB/s",
+        "Liquid-cooled workstation with two p300c cards",
+        (GPUPlannerOption("Add", "TT_QUIETBOX_2"),),
+        "Quantity rounds up to four-chip systems. Each chip has 32 GB and 512 GB/s. "
+        "Models one 800 Gb/s peer path per chip per direction and uses p150 compute estimates.",
+    ),
     GPUCard(
         "Tenstorrent Galaxy Blackhole",
         "Tenstorrent",

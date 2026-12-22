@@ -51,7 +51,7 @@
 {% set cur_g = gp.gpu %}
 <div class="pm">
   <div class="pm-ctl">
-    <span class="T tip" title="How the pool's GPUs are split into machines. GPUs inside one machine talk over {{ 'PCIe' if cur_g.scale_up_p2p_bw_bidir <= 128e9 else 'NVLink' }} ({{ (cur_g.scale_up_collective_bw / 1e9)|round|int }} GB/s per GPU); between machines over the network. The planner re-picks each model's layout for the shape.">Machines</span>
+    <span class="T tip" title="How the pool's GPUs are split into machines. GPUs inside one machine talk over {{ mo.scale_up_label }} ({{ (cur_g.scale_up_collective_bw / 1e9)|round|int }} GB/s per GPU); between machines over the network. The planner re-picks each model's layout for the shape.">Machines</span>
     <label class="pick">
       <span class="lbl">{{ mo.shape_labels[mo.cur_size] }}</span><span class="car">▾</span>
       <select name="gpus_per_machine" aria-label="GPUs per machine for {{ cur_g.name }}"
@@ -64,12 +64,12 @@
     </label>
     <span class="T tip" title="Scale-out bandwidth per GPU between machines (NIC line rate). Capped at the GPU's own peer bandwidth, since the NIC shares the host link.">Network</span>
     <label class="pick">
-      <span class="lbl">{{ mo.cur_net|round|int }} Gb/s per GPU</span><span class="car">▾</span>
+      <span class="lbl">{{ '%g'|format(mo.cur_net) }} Gb/s per GPU</span><span class="car">▾</span>
       <select name="network_gbps" aria-label="Network per GPU for {{ cur_g.name }}"
               hx-post="/gpu/machines" hx-target="#main-content" hx-trigger="change" hx-include="this"
               hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}","gpus_per_machine":"{{ gp.gpus_per_machine }}"}'>
         {% for net in mo.networks %}
-        <option value="{{ 0 if net == mo.default_net else net }}" {{ 'selected' if (net - mo.cur_net)|abs < 0.5 }}>{{ net|round|int }} Gb/s per GPU{{ ' (default)' if net == mo.default_net }}</option>
+        <option value="{{ 0 if net == mo.default_net else net }}" {{ 'selected' if (net - mo.cur_net)|abs < 0.5 }}>{{ '%g'|format(net) }} Gb/s per GPU{{ ' (default)' if net == mo.default_net }}</option>
         {% endfor %}
       </select>
     </label>
@@ -81,7 +81,7 @@
     </button>
     {% if b0 and c0 and b0.delta > 0.005 %}
       {% if b0 is sameas c0 %}<span class="pl-bad T" title="Same machines, planner's layout {{ b0.layouts }} gives {{ b0.tps|fmt_num }} tok/s (yours {{ c0.own_layouts }}: {{ c0.own_tps|fmt_num }}). Click the outlined cell to apply.">{{ '%+.0f'|format(b0.delta * 100) }}% with layout {{ b0.layouts }}</span>
-      {% else %}<span class="pl-bad T" title="{{ b0.machines }} × {{ b0.size }} GPU at {{ b0.net|round|int }} Gb/s with {{ b0.layouts }} gives {{ b0.tps|fmt_num }} tok/s (now {{ c0.own_tps|fmt_num }})">{{ '%+.0f'|format(b0.delta * 100) }}% with another shape</span>{% endif %}
+      {% else %}<span class="pl-bad T" title="{{ b0.machines }} × {{ b0.size }} GPU at {{ '%g'|format(b0.net) }} Gb/s with {{ b0.layouts }} gives {{ b0.tps|fmt_num }} tok/s (now {{ c0.own_tps|fmt_num }})">{{ '%+.0f'|format(b0.delta * 100) }}% with another shape</span>{% endif %}
     {% endif %}
     {% endif %}
   </div>

@@ -45,6 +45,8 @@ COPY_COLORS = [
 
 
 def _scale_up_label(g: GPU) -> str:
+    if g.key == "TT_QUIETBOX_2":
+        return "Ethernet"
     # Catalog has no interconnect name; PCIe-class peer bandwidth is <= 128 GB/s bidir.
     return "PCIe" if g.scale_up_p2p_bw_bidir <= 128e9 else "NVLink"
 
@@ -480,6 +482,7 @@ def machine_controls(state: PlannerState, gp: GpuPool) -> dict:
         sizes = [1]
         rates = [rate for rate in rates if rate <= 200]
     return {
+        "scale_up_label": _scale_up_label(cur),
         "sizes": sizes,
         "shape_labels": {size: _machine_shape_label(gp.count, size) for size in sizes},
         "networks": rates,

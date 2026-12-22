@@ -12,6 +12,7 @@ from .hardware import (
     GPU_CARDS,
     GPUS,
     MSI_EDGEMESA_BUY,
+    QUIETBOX_2_BUY,
     RTX_SPARK_REVIEWED_AT,
     GPUCard,
 )
@@ -45,6 +46,7 @@ RTX_SPARK_PURCHASE_SOURCES = {
     "RTX_SPARK_MSI_EDGEMESA_128": MSI_EDGEMESA_BUY,
 }
 HARDWARE_SOURCES = {
+    "TT_QUIETBOX_2": "https://docs.tenstorrent.com/systems/quietbox/quietbox-bh-2/specifications.html",
     "RTX_SPARK_ASUS_GR1X_64": ASUS_GR1X_SPEC,
     "RTX_SPARK_MSI_EDGEMESA_128": MSI_EDGEMESA_BUY,
     **{key: config.source for key, config in TINYBOX_GPU_CONFIGS.items()},
@@ -154,6 +156,9 @@ def hardware_choices() -> list[HardwareChoice]:
                 channel = tinybox.availability
             purchase_source = RTX_SPARK_PURCHASE_SOURCES.get(key, source)
             reviewed_at = HARDWARE_REVIEWED_AT
+            if key == "TT_QUIETBOX_2":
+                purchase_source = QUIETBOX_2_BUY
+                reviewed_at = "2026-12-22"
             if key == "RYZEN_AI_MAX_395_128":
                 purchase_source = RYZEN_BUY
             if key in RTX_SPARK_PURCHASE_SOURCES:
@@ -281,6 +286,7 @@ PICKER_FAMILIES = {
             "Blackhole",
             (("TT_BLACKHOLE_P100A", "p100a · 28 GB"), ("TT_BLACKHOLE_P150", "p150 · 32 GB")),
         ),
+        ("QuietBox 2", (("TT_QUIETBOX_2", "Blackhole · 4 chips · 128 GB"),)),
         ("Galaxy", (("TT_GALAXY_BLACKHOLE", "Blackhole · 32 chips"),)),
     ),
     "FuriosaAI": (("RNGD", (("FURIOSA_RNGD", "48 GB"),)),),

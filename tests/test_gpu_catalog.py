@@ -13,6 +13,7 @@ from data import (
 )
 from planner_service import add_model, add_models, change_gpu_qty, set_model_gpu_count
 from presentation.model_cards import get_model_info
+from presentation.placement_view import machine_controls
 from scenarios import deserialize_planner_state
 from state import (
     PlannerState,
@@ -195,6 +196,7 @@ class GPUCatalogTests(unittest.TestCase):
         for key in {
             "HELIOS_MI455X",
             "TT_GALAXY_BLACKHOLE",
+            "TT_QUIETBOX_2",
             "TT_BLACKHOLE_P150",
             "TT_BLACKHOLE_P100A",
             "FURIOSA_RNGD",
@@ -207,6 +209,24 @@ class GPUCatalogTests(unittest.TestCase):
         self.assertEqual(GPUS["TT_GALAXY_BLACKHOLE"].min_count, 32)
         self.assertEqual(GPUS["FURIOSA_RNGD"].mem, 48e9)
         self.assertEqual(GPUS["FURIOSA_RNGD"].bw, 1.5e12)
+
+    def test_quietbox_2_uses_complete_workstations(self):
+        gpu = GPUS["TT_QUIETBOX_2"]
+        state = PlannerState()
+        add_gpu(state, gpu.key, 1)
+        count = state.gpus[0].count
+        self.assertEqual((count, gpu.node_size), (4, 4))
+        self.assertEqual(count * gpu.mem, 128e9)
+        self.assertEqual(count * gpu.bw, 2048e9)
+        self.assertEqual(count * gpu.tdp_watts, 1100)
+        self.assertEqual(count * GPU_TCO_PRICE_USD[gpu.key], 9999)
+        self.assertEqual(count * gpu.inter_node_bw, 0.125e9)
+        controls = machine_controls(state, state.gpus[0])
+        self.assertEqual(controls["scale_up_label"], "Ethernet")
+        self.assertEqual(controls["cur_net"], 0.25)
+        second = PlannerState()
+        add_gpu(second, gpu.key, 6)
+        self.assertEqual(second.gpus[0].count, 8)
 
     def test_unpublished_accelerators_are_reference_only(self):
         cards = {card.name: card for card in GPU_CARDS}
