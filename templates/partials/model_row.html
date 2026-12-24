@@ -160,7 +160,10 @@
   {% if am.gpu_count > 0 and info.issue and info.strats %}
   <span class="mr-bad" title="{{ info.issue.detail }}">{{ info.issue.label }}</span>
   {% elif notes.items %}
-  <span class="mr-tag" title="{{ notes.items|join('\n') }}">⚠ {{ short_note(notes.items[0]) }}{% if notes.items|length > 1 %} +{{ notes.items|length - 1 }}{% endif %}</span>
+  {# The MoE note is a modelling limit every MoE model carries, not a problem to act on. #}
+  {% set problems = namespace(n=0) %}{% for note in notes.items %}{% if short_note(note) != 'MoE' %}{% set problems.n = problems.n + 1 %}{% endif %}{% endfor %}
+  {% set info_only = problems.n == 0 %}
+  <span class="mr-tag{{ ' info' if info_only }}" title="{{ notes.items|join('\n') }}">{{ '⚠ ' if not info_only }}{{ short_note(notes.items[0]) }}{% if notes.items|length > 1 %} +{{ notes.items|length - 1 }}{% endif %}</span>
   {% else %}<span class="T">none</span>{% endif %}
 </div>
 <div class="mr-c">
@@ -170,7 +173,7 @@
           hx-vals='{"panel":"{{ panel }}","uid":"{{ am.uid }}"}'>✕</button>
 </div>
 <div class="mr-detail" id="{{ more_id }}" hidden>
-  {% if notes.items %}<ul class="mr-notes">{% for note in notes.items %}<li>⚠ {{ note }}</li>{% endfor %}</ul>{% endif %}
+  {% if notes.items %}<ul class="mr-notes">{% for note in notes.items %}{% if short_note(note) == 'MoE' %}<li class="info">{{ note }}</li>{% else %}<li>⚠ {{ note }}</li>{% endif %}{% endfor %}</ul>{% endif %}
   {% if is_llm %}
   {% if m.available_spec_profiles %}
   <details class="draft-comparison" data-persist-key="spec-compare-{{ panel }}-{{ am.uid }}">

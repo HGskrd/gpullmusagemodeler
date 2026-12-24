@@ -57,6 +57,25 @@
 .wl-lock[aria-pressed="true"] { color: var(--fg0); }
 .uc-remove { color: var(--fg2); padding: 0; font-size: 10px; }
 .uc-remove:hover { color: var(--red); background: none; }
+.wl-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
+@media (max-width: 1000px) {
+  .wl-cols { grid-template-columns: minmax(0, 1fr); }
+  .wl-cols > .wl-table + .wl-table > .wl-h { display: none; }
+}
+/* Compare: one row per use case, A then B; blue marks what differs. */
+.wl-compare { margin-top: 6px; overflow-x: auto; }
+.wl-pair { display: grid; grid-template-columns: minmax(130px, 1.4fr) repeat(2, 176px 52px 64px 16px 14px 12px) minmax(96px, 1fr); column-gap: 6px; align-items: center; font-size: 11px; }
+.wl-cfg { grid-column: span 6; font-weight: 600; padding-bottom: 2px; }
+.wl-pair .wl-c { height: 21px; }
+.wl-none { grid-column: span 5; color: var(--fg2); }
+.wl-diff { background: color-mix(in srgb, var(--acc) 24%, transparent); }
+.wl-diff .wl-num { border-color: var(--acc); }
+.wl-change { font: 10.5px var(--mono); color: var(--fg2); }
+.wl-change.wl-diff { color: var(--fg0); font-weight: 600; padding-left: 6px; }
+@media (max-width: 1100px) {
+  .wl-pair { grid-template-columns: minmax(110px, 1.4fr) repeat(2, 78px 48px 58px 16px 14px 6px) minmax(90px, 1fr); column-gap: 4px; }
+  .wl-pair .wl-unit { display: none; }
+}
 
 /* Step 1: hardware (left ~40%) and models (right ~60%), giving model names room. */
 .hm-row { display: grid; grid-template-columns: minmax(430px, 0.8fr) minmax(0, 1.2fr); gap: 8px; align-items: start; }
@@ -71,17 +90,24 @@
 /* Model rows: one shared grid, so every column lines up across models. */
 /* Fixed tracks: a click that changes a control's content never shifts the row. */
 .model-panel { container-type: inline-size; }
-.mrows { display: grid; grid-template-columns: minmax(130px, 1fr) 84px 68px 94px 134px 64px minmax(54px, 72px) 14px; column-gap: 6px; align-items: center; font-size: 11px; }
-.mrows.multi-pool { grid-template-columns: minmax(122px, 1fr) 78px 84px 68px 94px 134px 64px minmax(54px, 72px) 14px; }
+.mrows { display: grid; grid-template-columns: minmax(130px, 1fr) 84px 68px 106px 134px 64px minmax(54px, 72px) 14px; column-gap: 6px; align-items: center; font-size: 11px; }
+.mrows.multi-pool { grid-template-columns: minmax(122px, 1fr) 78px 84px 68px 106px 134px 64px minmax(54px, 72px) 14px; }
 .mr-spec { gap: 3px; }
 .mr-spec .spec-depth { flex: none; background: var(--bg0); border-color: var(--b1); }
 @container (max-width: 765px) {
-  .mrows { grid-template-columns: minmax(112px, 1fr) 78px 64px 86px 78px 64px 54px 14px; }
-  .mrows.multi-pool { grid-template-columns: minmax(112px, 1fr) 68px 78px 64px 86px 78px 64px 54px 14px; }
+  .mrows { grid-template-columns: minmax(112px, 1fr) 78px 66px 98px 78px 64px 54px 14px; }
+  .mrows.multi-pool { grid-template-columns: minmax(112px, 1fr) 68px 78px 66px 98px 78px 64px 54px 14px; }
+  .mrows .seg button { min-width: 0; padding: 1px 4px; }
   .mr-c.mr-spec { flex-direction: column; align-items: flex-start; gap: 0; }
 }
-/* Keep the draft and depth controls together on narrow panels. */
+/* Compare on a full-size window (655px panels): still one line per model. */
 @container (max-width: 670px) {
+  .mrows { grid-template-columns: minmax(0, 1fr) 58px 66px 98px 72px 56px 50px 14px; }
+  .mrows.multi-pool { grid-template-columns: minmax(0, 1fr) 56px 58px 66px 98px 72px 54px 46px 14px; }
+  .mrows .mr-h { overflow: hidden; text-overflow: ellipsis; }
+}
+/* Below that a line no longer fits: stack the settings under the name. */
+@container (max-width: 559px) {
   .mrows, .mrows.multi-pool { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0 4px; }
   .mrows .mr-h { display: none; }
   .mrows .mr-name { grid-column: 1 / -1; }
@@ -122,6 +148,7 @@
 .mr-qbar { flex: 1; height: 5px; background: var(--bg2); min-width: 24px; }
 .mr-qbar i { display: block; height: 100%; background: var(--fg1); }
 .mr-tag { font-size: 9.5px; color: var(--amber); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; white-space: nowrap; cursor: help; overflow: hidden; text-overflow: ellipsis; }
+.mr-tag.info { color: var(--fg2); border-color: var(--b2); }
 .mr-rm { font-size: 11px; color: var(--fg2); padding: 0; }
 .mr-rm:hover { color: var(--red); background: none; }
 .mr-detail { min-width: 0; grid-column: 1 / -1; padding: 4px 0 6px 18px; border-bottom: 1px solid var(--b1); font-size: 11px; }
@@ -135,6 +162,7 @@
 .draft-row b { color: var(--fg0); }
 .draft-row a { color: var(--acc); }
 .mr-notes { margin: 0 0 4px 0; padding: 0; list-style: none; color: var(--amber); font-size: 10px; }
+.mr-notes .info { color: var(--fg2); }
 .mr-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 16px; }
 .mr-detail-col { display: grid; gap: 3px; align-content: start; min-width: 0; }
 
@@ -185,6 +213,19 @@
 .tsc-c b { font-weight: 600; flex: 0 1 auto; }
 .tsc-sub { font-size: 10px; color: var(--fg2); flex: 0 0 auto; }
 .tsc-cfg { grid-column: 1 / -1; font-size: 10px; font-weight: 600; color: var(--fg2); padding-top: 4px; }
+/* One line per config: how much of its demand the GPUs serve. */
+.tsc-verdict { grid-column: 1 / -1; display: grid; grid-template-columns: 76px 280px minmax(120px, 1fr) 270px; gap: 14px; align-items: center; padding: 8px 0 5px; border-bottom: 1px solid var(--b2); font-size: 12px; color: var(--fg1); }
+.tsc-verdict b { font-weight: 600; color: var(--fg0); }
+.tv-served { white-space: nowrap; }
+.tv-served b { font-size: 20px; margin-right: 2px; }
+.tv-bar { display: flex; height: 16px; background: var(--bg2); }
+.tv-bar .fate-seg { min-width: 0; }
+.tv-rest { text-align: right; }
+/* The table scrolls sideways on narrow windows; the verdict stays in view. */
+@media (max-width: 1100px) {
+  .tsc-verdict { width: min(100%, calc(100vw - 24px)); grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 12px; }
+  .tv-bar { grid-column: 1 / -1; grid-row: 2; }
+}
 .tsc-pill { font: 600 9.5px var(--mono); padding: 0 5px; border-radius: 3px; letter-spacing: .03em; color: #fff; }
 .tsc-pill.sat { background: var(--amber); }
 .tsc-pill.ok { background: var(--acc2); }
@@ -195,6 +236,8 @@
 .tsc-rng .d.alone { background: var(--bg0); border: 2px solid; box-sizing: border-box; }
 .tsc-mem { position: relative; display: flex; flex: 1; height: 10px; background: var(--bg2); }
 .tsc-mem i { display: block; height: 100%; }
+/* Runtime memory is a normal cost, so it is hatched grey rather than amber. */
+i.mem-runtime { background: repeating-linear-gradient(135deg, var(--fg2) 0 2px, var(--bg0) 2px 4px); }
 .tsc-mem .bud { position: absolute; top: -2px; bottom: -2px; border-left: 1px dashed var(--fg0); }
 .tsc-v { font-size: 10px; color: var(--fg1); flex: 0 0 auto; min-width: 64px; text-align: right; }
 .tsc-foot { margin-top: 4px; font-size: 10px; }
@@ -243,7 +286,7 @@
 
 /* App-wide cloud switch (top bar). Off = demand the GPUs cannot serve is lost. */
 
-.no-cloud-tag { font: 600 10px var(--mono); color: var(--bg0); background: var(--fg0); padding: 0 6px; border-radius: 3px; }
+.no-cloud-tag { font: 600 10px var(--mono); color: var(--fg1); border: 1px solid var(--b2); padding: 0 6px; border-radius: 3px; }
 
 /* Step 4 fold: closed by default. */
 .econ-fold > summary { cursor: pointer; list-style: none; font-size: 11px; padding: 3px 0 6px; display: flex; gap: 8px; align-items: baseline; }
@@ -274,3 +317,6 @@
 .scenario-actions { display: inline-flex; align-items: center; gap: 2px; }
 .subbar-sep { width: 1px; height: 13px; background: var(--b1); }
 .wl-figs { font-size: 10px; color: var(--fg2); margin: 4px 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-k { font-size: 10px; color: var(--fg2); margin-right: 2px; }
+.subbar-actions button.sm { background: var(--bg2); border-color: var(--b1); color: var(--fg0); }
+.subbar-actions button.sm.armed { background: var(--red); border-color: var(--red); color: var(--bg0); }

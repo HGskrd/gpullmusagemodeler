@@ -29,7 +29,7 @@
         <span class="memlab"><span class="dot" style="background:{{ m.color }};"></span><span class="ell">{{ m.name }}</span><span class="M">×{{ am.gpu_count }}</span></span>
         <span class="membar">
           <i style="width:{{ [w / g.mem * 100, 100]|min }}%;background:{{ m.color }};"></i>
-          <i style="width:{{ non_kv / g.mem * 100 }}%;background:var(--amber);"></i>
+          <i style="width:{{ non_kv / g.mem * 100 }}%;" class="mem-runtime"></i>
           <i style="width:{{ kv / g.mem * 100 }}%;background:{{ m.color }};opacity:.35;"></i>
           <span class="membudget" style="left:{{ state.mu * 100 }}%;"></span>
         </span>
@@ -50,7 +50,7 @@
   {% endfor %}
   <div class="memlegend T">
     <span><i style="background:var(--fg1);"></i>weights</span>
-    <span><i style="background:var(--amber);"></i>runtime</span>
+    <span><i class="mem-runtime"></i>runtime</span>
     <span><i style="background:var(--fg1);opacity:.35;"></i>{{ buffer_label }}</span>
     <span><i style="background:var(--bg2);"></i>free</span>
     <span>┆ budget {{ (state.mu * 100)|round|int }}%</span>

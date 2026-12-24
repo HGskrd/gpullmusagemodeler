@@ -34,6 +34,7 @@ const { webkit } = require("playwright"),
     await page.goto(base);
     await loc("#main-content:not([inert])").waitFor();
     await click('[hx-post="/session/reset"]');
+    await click('[hx-post="/session/reset"]');
     await loc("[data-picker=model]:disabled").waitFor();
     await click("[data-picker=gpu]");
     await click("[data-gpu-key=H100]");
@@ -79,6 +80,7 @@ const { webkit } = require("playwright"),
     const path = await download.path();
     const payload = JSON.parse(fs.readFileSync(path));
     assert.equal(payload.panel_b.models[0].artifact_id, alt);
+    await click('[hx-post="/session/reset"]');
     await click('[hx-post="/session/reset"]');
     await loc("[data-picker=model]:disabled").waitFor();
     await loc("#scenarioImportInput").setInputFiles({

@@ -70,7 +70,7 @@ from presentation.cards.labels import (
     short_note,
     short_spec_label,
 )
-from presentation.compare import compare_summary
+from presentation.compare import compare_summary, workload_comparison
 from presentation.econ import econ_payload
 from presentation.formatting import layout_label
 from presentation.model_cards import get_model_info, get_model_infos, tech_scorecard
@@ -305,6 +305,7 @@ def _template_context() -> dict:
         "draft_exclusion": draft_exclusion,
         "short_note": short_note,
         "tech_scorecard": tech_scorecard,
+        "workload_comparison": workload_comparison,
         "demand_multiplier": demand_multiplier,
         "effective_scale_value": effective_scale_value,
         "project_demand_multiplier": project_demand_multiplier,

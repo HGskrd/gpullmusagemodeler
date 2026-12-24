@@ -20,6 +20,7 @@ from presentation.formatting import (
     fmt_mult,
     fmt_num,
     fmt_price_pm,
+    fmt_share,
     log2int,
     short_model_name,
 )
@@ -138,6 +139,7 @@ def create_app(config: dict | None = None) -> Flask:
     application.add_template_filter(fmt_int)
     application.add_template_filter(fmt_price_pm)
     application.add_template_filter(fmt_mult)
+    application.add_template_filter(fmt_share)
     application.add_template_filter(short_model_name)
     application.add_template_filter(math.log10, "log10")
     application.add_template_filter(log2int)

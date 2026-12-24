@@ -1,0 +1,23 @@
+{# Compare mode: one row per use case, A and B side by side, differences blue. #}
+{% set rows = workload_comparison(A, B) %}
+{% if rows %}
+{% set native = (A.projects + B.projects)|rejectattr("workload_kind", "equalto", "llm")|list %}
+<div class="panel wl-compare" role="group" aria-label="Use cases, config A and B">
+  <div class="wl-pair">
+    <div></div><div class="wl-cfg">Config A</div><div class="wl-cfg">Config B</div><div></div>
+    <div class="wl-h">Use case</div>
+    {% for _ in range(2) %}
+    <div class="wl-h wl-r">Scale / day</div><div class="wl-h wl-r">{{ "Work units" if native else "Tokens" }}</div><div class="wl-h" title="When the demand arrives. Batch work runs in whatever hours are free.">When</div><div class="wl-h wl-blank"></div><div class="wl-h wl-blank"></div><div></div>
+    {% endfor %}
+    <div class="wl-h">B compared with A</div>
+    {% for row in rows %}
+    {% set differs = row.differs %}
+    {% with proj = row.a or row.b %}{% include "partials/use_case_name.html" %}{% endwith %}
+    {% for panel, state, proj in [("A", A, row.a), ("B", B, row.b)] %}
+    {% if proj %}{% include "partials/use_case_cells.html" %}{% else %}<div class="wl-c wl-none">—</div>{% endif %}<div></div>
+    {% endfor %}
+    <div class="wl-c wl-change{{ ' wl-diff' if row.changes }}" title="{{ row.changes|join(' · ') }}"><span class="ell">{{ row.changes|join(' · ') or 'same' }}</span></div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}

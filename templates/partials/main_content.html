@@ -49,3 +49,4 @@
   <div class="cp">{% with label="Config " ~ panel if B else "" %}{% include "partials/panel_workload.html" %}{% endwith %}</div>
   {% endfor %}
 </div>
+{% if B %}{% include "partials/workload_compare.html" %}{% endif %}

@@ -351,3 +351,28 @@ document.addEventListener('change', e => {
     });
   });
 })();
+
+/* Actions that erase work ask for a second click on the same button. The first
+ * click swaps the label for the question; clicking elsewhere, leaving with the
+ * keyboard or Escape puts it back. Runs in the capture phase, before htmx. */
+(function () {
+  let armed = null;
+  function disarm() {
+    if (!armed) return;
+    armed.button.textContent = armed.label;
+    armed.button.classList.remove('armed');
+    armed = null;
+  }
+  document.addEventListener('click', e => {
+    const button = e.target.closest('[data-confirm]');
+    if (!button || armed?.button === button) { disarm(); return; }
+    disarm();
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    armed = {button, label: button.textContent};
+    button.textContent = button.dataset.confirm;
+    button.classList.add('armed');
+  }, true);
+  document.addEventListener('focusout', e => { if (armed?.button === e.target) disarm(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') disarm(); });
+})();

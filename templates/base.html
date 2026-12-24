@@ -29,9 +29,10 @@
     </div>
     <span class="subbar-sep" aria-hidden="true"></span>
     <span class="scenario-actions" aria-label="Scenario actions">
-      <button type="button" class="ghost sm" hx-post="/session/reset" hx-target="#main-content">Start blank</button>
+      <span class="tb-k">Scenario</span>
       <button type="button" class="ghost sm" onclick="exportScenario()">Export</button>
       <button type="button" class="ghost sm" onclick="document.getElementById('scenarioImportInput').click()">Import</button>
+      <button type="button" class="ghost sm" hx-post="/session/reset" data-confirm="Erase everything?" hx-target="#main-content">Start blank</button>
     </span>
   </div>
 </div>

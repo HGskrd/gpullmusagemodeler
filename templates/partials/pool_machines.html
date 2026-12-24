@@ -80,8 +80,8 @@
       <span class="pm-show">Compare shapes ▸</span><span class="pm-hide">Hide shapes ▾</span>
     </button>
     {% if b0 and c0 and b0.delta > 0.005 %}
-      {% if b0 is sameas c0 %}<span class="pl-bad T" title="Same machines, planner's layout {{ b0.layouts }} gives {{ b0.tps|fmt_num }} tok/s (yours {{ c0.own_layouts }}: {{ c0.own_tps|fmt_num }}). Click the outlined cell to apply.">{{ '%+.0f'|format(b0.delta * 100) }}% with layout {{ b0.layouts }}</span>
-      {% else %}<span class="pl-bad T" title="{{ b0.machines }} × {{ b0.size }} GPU at {{ '%g'|format(b0.net) }} Gb/s with {{ b0.layouts }} gives {{ b0.tps|fmt_num }} tok/s (now {{ c0.own_tps|fmt_num }})">{{ '%+.0f'|format(b0.delta * 100) }}% with another shape</span>{% endif %}
+      {% if b0 is sameas c0 %}<span class="pl-tip T" title="Same machines, planner's layout {{ b0.layouts }} gives {{ b0.tps|fmt_num }} tok/s (yours {{ c0.own_layouts }}: {{ c0.own_tps|fmt_num }}). Click the outlined cell to apply.">{{ '%+.0f'|format(b0.delta * 100) }}% with layout {{ b0.layouts }}</span>
+      {% else %}<span class="pl-tip T" title="{{ b0.machines }} × {{ b0.size }} GPU at {{ '%g'|format(b0.net) }} Gb/s with {{ b0.layouts }} gives {{ b0.tps|fmt_num }} tok/s (now {{ c0.own_tps|fmt_num }})">{{ '%+.0f'|format(b0.delta * 100) }}% with another shape</span>{% endif %}
     {% endif %}
     {% endif %}
   </div>

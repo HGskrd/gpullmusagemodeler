@@ -1,7 +1,7 @@
 {# Loaded only when Compare shapes is expanded, from the current scenario. #}
 {% set b0 = mo.best %}{% set c0 = mo.current %}
 {% if b0 and c0 and b0.delta > 0.005 %}
-<p class="pl-bad T">{% if b0 is sameas c0 %}{{ '%+.0f'|format(b0.delta * 100) }}% with layout {{ b0.layouts }}{% else %}{{ '%+.0f'|format(b0.delta * 100) }}% with another shape{% endif %}</p>
+<p class="pl-tip T">{% if b0 is sameas c0 %}{{ '%+.0f'|format(b0.delta * 100) }}% with layout {{ b0.layouts }}{% else %}{{ '%+.0f'|format(b0.delta * 100) }}% with another shape{% endif %}</p>
 {% endif %}
     <table class="pm-grid">
       <thead>

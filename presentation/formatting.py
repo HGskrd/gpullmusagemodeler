@@ -62,6 +62,16 @@ def fmt_price_pm(value) -> str:
     return f"${value:,.2f}"
 
 
+def fmt_share(percent) -> str:
+    """Whole percent that never rounds a small remainder away: '<1%', '>99%'."""
+    percent = float(percent or 0.0)
+    if 0 < percent < 1:
+        return "<1%"
+    if 99 < percent < 100 - 1e-9:
+        return ">99%"
+    return f"{percent:.0f}%"
+
+
 def fmt_mult(value) -> str:
     """Ratio such as value/cost: '96×' at or above 10, '1.4×' below."""
     value = float(value or 0.0)

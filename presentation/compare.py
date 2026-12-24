@@ -7,9 +7,12 @@ reads two planner states plus their economics payloads and returns data.
 
 from __future__ import annotations
 
+from dataclasses import fields
 from typing import Any
 
 from data import GPUS
+from domain.demand import effective_scale_value
+from domain.project import Project
 
 # Settings compared field-by-field, with the label shown when they differ.
 _SETTING_LABELS: tuple[tuple[str, str], ...] = (
@@ -135,3 +138,58 @@ def compare_summary(state_a, state_b, econ_a: dict, econ_b: dict) -> dict[str, A
         "demand_mismatch": mismatch,
         "equal_demand": equal_demand,
     }
+
+
+# Shown as their own change (volume, arrival, lock) or not part of the work itself.
+_NOT_DEFINITION = frozenset(
+    {"uid", "tokens_day", "scale_value", "scale_locked", "batch_eligible", "day_shape"}
+)
+_DEFINITION_FIELDS = tuple(f.name for f in fields(Project) if f.name not in _NOT_DEFINITION)
+
+
+def _arrival(project) -> str:
+    return "batch" if project.batch_eligible else project.day_shape
+
+
+def _volume_change(before: float, after: float) -> str:
+    if before <= 0:
+        return "volume only in B"
+    if after <= 0:
+        return "no volume in B"
+    percent = (after / before - 1) * 100
+    if percent >= 1000:
+        return f"{after / before:,.0f}× volume"
+    if abs(percent) < 1:
+        return f"{'+' if percent > 0 else '−'}<1% volume"
+    return f"{'+' if percent > 0 else '−'}{abs(percent):.0f}% volume"
+
+
+def workload_comparison(state_a, state_b) -> list[dict[str, Any]]:
+    """Pair A's and B's use cases into shared rows and name what B changes.
+
+    Pairs match on definition and name, in order, so two copies of one use case
+    stay separate. B-only use cases follow A's list.
+    """
+    unmatched = list(state_b.projects)
+    rows: list[dict[str, Any]] = []
+    for a in state_a.projects:
+        b = next((p for p in unmatched if (p.kind_key, p.name) == (a.kind_key, a.name)), None)
+        if b is None:
+            rows.append({"a": a, "b": None, "changes": ["only in A"], "differs": []})
+            continue
+        unmatched = [p for p in unmatched if p is not b]
+        changes, differs = [], []
+        volume_a, volume_b = effective_scale_value(state_a, a), effective_scale_value(state_b, b)
+        if abs(volume_a - volume_b) > 1e-9 * max(volume_a, volume_b):
+            changes.append(_volume_change(volume_a, volume_b))
+            differs.append("volume")
+        if _arrival(a) != _arrival(b):
+            changes.append("other hours")
+            differs.append("when")
+        if a.scale_locked != b.scale_locked:
+            changes.append(f"volume fixed in {'A' if a.scale_locked else 'B'} only")
+        if any(getattr(a, name) != getattr(b, name) for name in _DEFINITION_FIELDS):
+            changes.append("definition")
+        rows.append({"a": a, "b": b, "changes": changes, "differs": differs})
+    rows.extend({"a": None, "b": b, "changes": ["only in B"], "differs": []} for b in unmatched)
+    return rows

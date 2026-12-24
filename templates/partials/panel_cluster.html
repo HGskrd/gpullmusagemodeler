@@ -16,7 +16,7 @@
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
       <div style="flex:1;min-width:0;">
         <div style="font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ gpu.name }}</div>
-        <div class="T">{{ "%.1f"|format(gpu.bw / 1e12) }} TB/s · {{ gpu.vendor_label }}{% if gpu.min_count > 1 or gpu.count_multiple > 1 %} · set {{ gpu.count_multiple }}{% endif %}{% if free < gp.count %} · <span style="color:var(--amber);">{{ free }}/{{ gp.count }} free</span>{% endif %}</div>
+        <div class="T">{{ "%.1f"|format(gpu.bw / 1e12) }} TB/s · {{ gpu.vendor_label }}{% if gpu.min_count > 1 or gpu.count_multiple > 1 %} · set {{ gpu.count_multiple }}{% endif %}{% if free < gp.count %} · {% if free == 0 %}all {{ gp.count }} in use{% else %}<span style="color:var(--amber);">{{ free }}/{{ gp.count }} free</span>{% endif %}{% endif %}</div>
       </div>
       <div class="qty">
         <button type="button" aria-label="Remove {{ count_step }} {{ gpu.name }} GPU{{ 's' if count_step != 1 else '' }}" hx-post="/gpu/qty" hx-target="#main-content" hx-vals='{"panel":"{{ panel }}","uid":"{{ gp.uid }}","delta":"-{{ count_step }}"}' {{ 'disabled' if gp.count <= 0 else '' }}>−</button>

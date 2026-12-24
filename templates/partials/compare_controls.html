@@ -1,16 +1,15 @@
+{% if B %}<span class="tb-k">Compare</span>{% endif %}
 <button id="compareBtn"
         type="button"
         hx-post="/compare/duplicate"
         hx-target="#main-content"
-        class="sm {{ 'outline-acc' if B else '' }}">
-  ⊞ {{ 'Replace B with A' if B else 'Compare A/B' }}
-</button>
+        {% if B %}data-confirm="Erase B and copy A?"{% endif %}
+        class="ghost sm">{{ 'Overwrite B with A' if B else '⊞ Compare A/B' }}</button>
 {% if B %}
 <button id="closeCompareBtn"
-        type="button" aria-label="Close comparison and remove configuration B"
+        type="button" title="Close the comparison and remove config B"
         hx-post="/compare/close"
         hx-target="#main-content"
-        class="ghost sm">
-  ✕ Close Compare
-</button>
+        data-confirm="Discard B?"
+        class="ghost sm">Close B</button>
 {% endif %}

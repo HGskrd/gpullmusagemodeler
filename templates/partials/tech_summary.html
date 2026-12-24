@@ -16,7 +16,14 @@
     <div class="tsc-h">tok/s per user · alone ○ → full load ●</div>
     <div class="tsc-h">Memory per GPU · weights · runtime · KV/work</div><div class="tsc-h tsc-r">Users/batch</div>
     {% for panel, st, ep in [("A", A, ECON_A)] + ([("B", B, ECON_B)] if B else []) %}
-      {% if B %}<div class="tsc-cfg">Config {{ panel }}</div>{% endif %}
+      {% set f = ep.f %}
+      {% if f.total_tokens > 0 and not ep.p.mixed_workload_units %}
+      <div class="tsc-verdict"><b>{{ 'Config ' ~ panel if B else 'Total' }}</b>
+        <span class="tv-served"><b class="M">{{ f.served_pct|fmt_share }}</b> of {{ f.total_tokens|fmt_num }} {{ ep.p.workload_unit }}/day served</span>
+        <span class="tv-bar" aria-hidden="true">{% for cls, pct in [('served', f.served_pct), ('spilled', f.spilled_pct), ('leaked', f.leaked_pct), ('destroyed', f.destroyed_pct)] %}<i class="fate-seg {{ cls }}" style="width:{{ pct }}%"></i>{% endfor %}</span>
+        <span class="tv-rest">{% if st.cloud_enabled %}{{ (f.spilled_pct + f.leaked_pct)|fmt_share }} to cloud · {% endif %}{{ f.destroyed_pct|fmt_share }} lost
+        {%- if B %}{% set other = ECON_B if panel == 'A' else ECON_A %}{% if other.f.total_tokens > 0 and not other.p.mixed_workload_units %}{% set d = f.served_pct|round|int - other.f.served_pct|round|int %} · <b>{% if d > 0 %}serves {{ d }} points more{% elif d < 0 %}serves {{ -d }} points less{% else %}same share as {{ 'B' if panel == 'A' else 'A' }}{% endif %}</b>{% endif %}{% endif %}</span></div>
+      {% elif B %}<div class="tsc-cfg">Config {{ panel }}</div>{% endif %}
       {% for r in tech_scorecard(st, ep) %}
       {% set m = r.info.model %}{% set am = r.info.am %}
       <div class="tsc-c"><span class="dot" style="background:{{ m.color }};"></span></div>
@@ -39,7 +46,7 @@
         {% if r.info.mem %}
         <span class="tsc-mem" title="Per GPU of {{ r.gpu_mem_gb|round|int }} GB: weights {{ '%.1f'|format(r.weights_gb) }}{% if r.info.mem and r.info.mem.shared_host_charge %} (includes {{ '%.1f'|format(r.info.mem.shared_host_charge / 1e9) }} for shared host tables){% endif %} · runtime {{ '%.1f'|format(r.runtime_gb) }} · KV {{ '%.1f'|format(r.kv_gb) }} · budget {{ (st.mu * 100)|round|int }}%">
           <i style="width:{{ ([r.weights_gb / r.gpu_mem_gb * 100, 100]|min)|round(2) }}%;background:{{ m.color }};"></i>
-          <i style="width:{{ (r.runtime_gb / r.gpu_mem_gb * 100)|round(2) }}%;background:var(--amber);"></i>
+          <i style="width:{{ (r.runtime_gb / r.gpu_mem_gb * 100)|round(2) }}%;" class="mem-runtime"></i>
           <i style="width:{{ (r.kv_gb / r.gpu_mem_gb * 100)|round(2) }}%;background:{{ m.color }};opacity:.35;"></i>
           <span class="bud" style="left:{{ st.mu * 100 }}%;"></span>
         </span>

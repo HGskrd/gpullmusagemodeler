@@ -1,0 +1,41 @@
+{# Editable cells of one use case in one config: volume, tokens, when, lock,
+   remove. `differs` names the values that differ from the other config. #}
+{% set differs = differs|default([]) %}
+{% set scale_cfg = project_scale_config(state, proj) %}
+{% set eff = effective_scale_value(state, proj) %}
+<div class="wl-c wl-r{{ ' wl-diff' if 'volume' in differs }}">
+  <input type="text" class="wl-num scale-val-input" inputmode="decimal"
+         id="proj-demand-val-{{ proj.uid }}-{{ panel }}"
+         value="{{ eff|fmt_int if scale_cfg.decimals == 0 else ('%.' ~ scale_cfg.decimals ~ 'f')|format(eff) }}"
+         aria-label="Scale for {{ proj.name }} in {{ scale_cfg.unit }}"
+         title="{{ scale_cfg.formula }}"
+         name="value" hx-post="/project/set" hx-target="#main-content" hx-trigger="change"
+         hx-vals='{"panel":"{{ panel }}","uid":"{{ proj.uid }}","field":"scale_value"}' />
+  <span class="wl-unit" title="{{ scale_cfg.unit }}">{{ scale_cfg.unit|replace('/day', '') }}</span>
+</div>
+<div class="wl-c wl-r M{{ ' wl-diff' if 'volume' in differs }}">{{ (proj.tokens_day * project_demand_multiplier(state, proj))|fmt_num }}</div>
+<div class="wl-c{{ ' wl-diff' if 'when' in differs }}">
+  <label class="pick" title="When {{ proj.name }}'s demand arrives">
+    <span class="lbl">{{ 'Batch' if proj.batch_eligible else DAY_SHAPE_SHORT.get(proj.day_shape, proj.day_shape) }}</span><span class="car">▾</span>
+    <select name="value" aria-label="When {{ proj.name }}'s demand arrives"
+            hx-post="/project/day-shape" hx-target="#main-content" hx-trigger="change"
+            hx-vals='{"panel":"{{ panel }}","uid":"{{ proj.uid }}"}'>
+      {% for key in DAY_SHAPE_CHOICES %}<option value="{{ key }}" {{ 'selected' if not proj.batch_eligible and proj.day_shape == key }}>{{ DAY_SHAPES[key].label }}</option>{% endfor %}
+      <option value="batch" {{ 'selected' if proj.batch_eligible }}>Batch · any free hour</option>
+    </select>
+  </label>
+</div>
+<div class="wl-c">
+  <button type="button" class="wl-lock" aria-pressed="{{ 'true' if proj.scale_locked else 'false' }}"
+          aria-label="{{ 'Unlock' if proj.scale_locked else 'Lock' }} the volume of {{ proj.name }}"
+          title="{{ 'Fixed: ignores company size and savviness. Click to scale again.' if proj.scale_locked else 'Scales with company size and savviness. Click to fix this volume.' }}"
+          hx-post="/project/lock" hx-target="#main-content"
+          hx-vals='{"panel":"{{ panel }}","uid":"{{ proj.uid }}","value":"{{ 'off' if proj.scale_locked else 'on' }}"}'>
+    <svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="8" rx="1.5" fill="{{ 'currentColor' if proj.scale_locked else 'none' }}" stroke="currentColor" stroke-width="1.5"/><path d="{{ 'M5 7V5a3 3 0 0 1 6 0v2' if proj.scale_locked else 'M5 7V5a3 3 0 0 1 6 0' }}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+  </button>
+</div>
+<div class="wl-c">
+  <button class="ghost sm uc-remove" aria-label="Remove use case {{ proj.name }}" title="Remove use case {{ proj.name }}"
+          hx-post="/project/remove" hx-target="#main-content" data-fast-remove
+          hx-vals='{"panel":"{{ panel }}","uid":"{{ proj.uid }}"}'>✕</button>
+</div>
