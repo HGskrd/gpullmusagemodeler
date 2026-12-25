@@ -1,9 +1,10 @@
 import copy
+import re
 import unittest
 
 from app_factory import create_test_app
 
-from data import MODELS, PROJECT_PRESETS, required_quality
+from data import MODELS, PROJECT_PRESETS, QUALITY_DOMAIN_LABELS, required_quality
 from placement import _model_serves_project
 from state import PlannerState, _add_project_from_preset, _normalize_use_case_def
 from use_case_evidence import (
@@ -89,6 +90,32 @@ class UseCaseCatalogTests(unittest.TestCase):
         self.assertIn(b"Search corpus indexing", response.data)
         self.assertIn(b"Ticket intent routing", response.data)
         self.assertIn(b"capacity only", response.data)
+
+    def test_every_definition_has_one_row_and_a_complete_closed_editor(self):
+        html = create_test_app().test_client().get("/use-cases").get_data(as_text=True)
+        shared = {
+            "name", "workload_kind", "capability", "scale_value", "scale_token_multiplier",
+            "scale_model", "scale_unit", "scale_hint", "scale_formula", "wtp_per_m",
+            "batch_eligible", "latent_jobs_day_m", "unlock_price_per_m",
+        }  # fmt: skip
+        by_kind = {
+            "llm": {
+                "difficulty_aa_index", "min_success_rate_pct", "quality_floor_pct", "in_pre",
+                "out_pre",
+                *(f"quality_weight_{domain}_pct" for domain in QUALITY_DOMAIN_LABELS),
+            },
+            "decision": {"task_primitive", "questions_per_request", "options_per_question"},
+        }  # fmt: skip
+        ids = re.findall(r'\bid="([^"]+)"', html)
+        self.assertEqual(len(ids), len(set(ids)))
+        for preset in PROJECT_PRESETS:
+            key = preset["key"]
+            with self.subTest(key=key):
+                self.assertEqual(html.count(f'data-uc-row="{key}"'), 1)
+                self.assertRegex(html, rf'<tr [^>]*id="uc-edit-{key}"[^>]* hidden>')
+                fields = set(re.findall(rf'"key":"{key}","field":"(\w+)"', html))
+                kind = preset.get("workload_kind", "llm")
+                self.assertEqual(fields, shared | by_kind.get(kind, set()))
 
 
 if __name__ == "__main__":

@@ -12,28 +12,11 @@
 </head>
 <body class="docs-body">
 
-{% macro fmt_tokens(n) -%}
-  {%- if n >= 1000000000 -%}{{ "%.1f"|format(n / 1000000000) }}B
-  {%- elif n >= 1000000 -%}{{ "%.0f"|format(n / 1000000) }}M
-  {%- elif n >= 1000 -%}{{ "%.0f"|format(n / 1000) }}k
-  {%- else -%}{{ "%.0f"|format(n) }}
-  {%- endif -%}
-{%- endmacro %}
-
 <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 
 {% set active_nav = 'use_cases' %}
 {% set page_subtitle = 'Use cases · edit reusable definitions here and set organization scale in the calculator' %}
 {% include "partials/topbar.html" %}
-
-<section class="docs-section">
-  <h2>Definition Versus Scale</h2>
-  <p>
-    A use-case kind defines workload dynamics: difficulty, SLO, price ceiling, capability gates,
-    batchability, latent-demand economics, and token shape. The calculator keeps only the selected
-    kind plus the organization's daily scale, so the same kind can be used at very different volumes.
-  </p>
-</section>
 
 <div id="useCaseLibrary">
   {% include "partials/use_case_library.html" %}

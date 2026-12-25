@@ -1,567 +1,213 @@
-<section class="docs-section">
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-    <div>
-      <h2 style="margin-bottom:3px;">Use-Case Library</h2>
-      <p class="note">Edit kind definitions here. The calculator only adds/removes these kinds and sets each organization's scale.</p>
-    </div>
-    <div class="flex" style="gap:6px;">
-      <button class="acc sm" hx-post="/use-cases/definition/add" hx-target="#useCaseLibrary">+ New use case</button>
-      <button class="ghost sm" type="button" onclick="exportUseCaseLibrary()">Export JSON</button>
-      <button class="ghost sm" type="button" onclick="document.getElementById('useCaseLibraryImport').click()">Import JSON</button>
-      <input id="useCaseLibraryImport" type="file" accept="application/json,.json" hidden onchange="importUseCaseLibrary(this)" />
-    </div>
+{# Use-case library: one table row per definition. ▸ opens its editor in the row
+   below. static/use_cases.js keeps open rows open across HTMX swaps. #}
+{% macro post(key, field, trigger="change", extra="") -%}
+name="value" hx-post="/use-cases/definition/set" hx-target="#useCaseLibrary"{% if trigger %} hx-trigger="{{ trigger }}"{% endif %} hx-vals='{"key":"{{ key }}","field":"{{ field }}"{{ extra|safe }}}'
+{%- endmacro %}
+
+{# One labelled box: `before`/`after` are the units around the value. #}
+{% macro box(p, label, field, value, aria, title="", before="", after="", mode="decimal") -%}
+<div class="uf-r" title="{{ title }}">
+  <label for="def-{{ field }}-{{ p.key }}">{{ label }}</label>
+  <span>{{ before }}<input type="text" class="val-input" inputmode="{{ mode }}" id="def-{{ field }}-{{ p.key }}"
+    aria-label="{{ aria }} for {{ p.name }}" value="{{ value }}" {{ post(p.key, field) }}>{{ after }}</span>
+</div>
+{%- endmacro %}
+
+{% macro choice(p, label, field, options, current, title="", after="") -%}
+<div class="uf-r" title="{{ title }}">
+  <label for="def-{{ field }}-{{ p.key }}">{{ label }}</label>
+  <span><select id="def-{{ field }}-{{ p.key }}" aria-label="{{ label }} for {{ p.name }}" {{ post(p.key, field) }}>
+    {% for value, text in options %}<option value="{{ value }}" {{ 'selected' if value == current }}>{{ text }}</option>{% endfor %}
+  </select>{{ after }}</span>
+</div>
+{%- endmacro %}
+
+{% macro text(p, label, field, value, title="") -%}
+<div class="uf-r" title="{{ title }}">
+  <label for="def-{{ field }}-{{ p.key }}">{{ label }}</label>
+  <span><input type="text" id="def-{{ field }}-{{ p.key }}" aria-label="{{ label }} for {{ p.name }}" value="{{ value }}" {{ post(p.key, field) }}></span>
+</div>
+{%- endmacro %}
+
+{% macro fact(label, value, title="") -%}
+<div class="uf-r" title="{{ title }}"><span>{{ label }}</span><span class="M">{{ value }}</span></div>
+{%- endmacro %}
+
+{% macro toggle(p, field, options, current, label) -%}
+<div class="seg-ctl" role="group" aria-label="{{ label }} for {{ p.name }}">
+  {% for value, text in options %}
+  <button type="button" id="def-{{ field }}-{{ value }}-{{ p.key }}" aria-pressed="{{ 'true' if value == current else 'false' }}"
+          {{ post(p.key, field, "", ',"value":"' ~ value ~ '"') }}>{{ text }}</button>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro distribution(title, name, dist, buckets) -%}
+<div class="shape">
+  <h3>{{ title }}: {{ name }}, average {{ avg_dist(dist, buckets)|fmt_num }} tokens</h3>
+  <div class="dist-bar" role="img" aria-label="{{ title }} token distribution">
+    {% for pct in dist %}{% if pct > 0 %}<span style="flex:{{ pct }};background:{{ buckets[loop.index0].color }};" title="{{ buckets[loop.index0].label }} tokens: {{ pct }}%"></span>{% endif %}{% endfor %}
   </div>
-</section>
+  <div class="dist-labels">
+    {% for pct in dist %}{% if pct > 0 %}<span>{{ buckets[loop.index0].label }}: {{ pct }}%</span>{% endif %}{% endfor %}
+  </div>
+</div>
+{%- endmacro %}
 
-{% macro use_case_controls(preset) -%}
-  {% set key = preset.key %}
-  {% set q_floor = required_quality(preset.difficulty, preset.min_success_rate, quality_floor=preset.quality_floor) %}
-  {% set in_preset = DIST_PRESETS[preset.in_pre] %}
-  {% set out_preset = DIST_PRESETS[preset.out_pre] %}
-  {% set scale_kind = preset.scale_kind %}
-  {% set scale_max = [scale_kind.max, preset.scale_value]|max %}
-  {% set scale_dec = scale_decimals(scale_kind) %}
-  <section class="panel def-card" id="{{ key }}" data-fast-card>
-    <button class="ghost sm rm-btn" aria-label="Remove use-case definition {{ preset.name }}" title="Remove use-case definition {{ preset.name }}" style="position:absolute;top:7px;right:7px;"
-            hx-post="/use-cases/definition/remove"
-            hx-target="#useCaseLibrary"
-            data-fast-remove
-            hx-vals='{"key":"{{ key }}"}'>✕</button>
+{% macro bullets(title, items, fallback) -%}
+<div>
+  <h3>{{ title }}</h3>
+  <ul>{% for item in items %}<li>{{ item }}</li>{% else %}<li>{{ fallback }}</li>{% endfor %}</ul>
+</div>
+{%- endmacro %}
 
-    <div class="usecase-head" style="padding-right:24px;">
-      <input type="text" class="pr-name def-name"
-             aria-label="Use-case name for {{ preset.name }}"
-             value="{{ preset.name }}"
-             name="value"
-             hx-post="/use-cases/definition/set"
-             hx-target="#useCaseLibrary"
-             hx-trigger="change"
-             hx-vals='{"key":"{{ key }}","field":"name"}' />
-      <span class="usecase-key">{{ key }}</span>
-    </div>
-
-    <div class="def-row">
-      <span class="T">Modality</span>
-      <div class="seg-ctl" role="group" aria-label="Modality for {{ preset.name }}">
-        {% for kind, kind_label in (('llm', 'LLM'), ('asr', 'ASR'), ('embedding', 'Embedding'), ('decision', 'Decision')) %}
-        <button type="button" aria-pressed="{{ 'true' if preset.get('workload_kind', 'llm') == kind else 'false' }}"
-                hx-post="/use-cases/definition/set" hx-target="#useCaseLibrary"
-                hx-vals='{"key":"{{ key }}","field":"workload_kind","value":"{{ kind }}"}'>{{ kind_label }}</button>
-        {% endfor %}
-      </div>
-    </div>
-    {% if preset.get('workload_kind') == 'decision' %}
-    <div class="def-row">
-      <span class="T">Task</span>
-      <div class="seg-ctl" role="group" aria-label="Task for {{ preset.name }}">
-      {% for task, label in [('choice', 'Choose'), ('boolean', 'Decide'), ('score', 'Score'), ('span_extraction', 'Extract spans')] %}
-        <button type="button" aria-pressed="{{ 'true' if preset.get('task_primitive', 'choice') == task else 'false' }}"
-                hx-post="/use-cases/definition/set" hx-target="#useCaseLibrary"
-                hx-vals='{"key":"{{ key }}","field":"task_primitive","value":"{{ task }}"}'>{{ label }}</button>
-      {% endfor %}
-      </div>
-    </div>
-    {% for field, label, default, minimum in [('questions_per_request', 'Questions / fields per document', 1, 1), ('options_per_question', 'Options / score levels', 4, 2)] %}
-    <div class="def-row"><span class="T">{{ label }}</span><input type="number" min="{{ minimum }}" max="128" name="value" value="{{ preset.get(field, default) }}" aria-label="{{ label }} for {{ preset.name }}" hx-post="/use-cases/definition/set" hx-target="#useCaseLibrary" hx-trigger="change" hx-vals='{"key":"{{ key }}","field":"{{ field }}"}'></div>
-    {% endfor %}
-    <p class="note">Tokens/unit includes the document and formatted schema. Decide uses two outcomes. Models must explicitly support the selected task. Extract spans returns source text with offsets and requires a compatible model such as Decider Flash v1.3 + Locate. Separate task workloads do not share processing credit. Accuracy is uncalibrated.</p>
-    {% endif %}
-    {% if preset.get('workload_kind', 'llm') != 'llm' %}
-    <p class="note">Capacity only; task accuracy and retries are uncalibrated. LLM difficulty, quality SLO, output shape, and prefix reuse do not apply. For ASR, one accounting unit is one audio second; otherwise it is one input token. WTP is per million accounting units.</p>
-    {% endif %}
-    <div class="def-row" title="Short reminder of what drives scale for this use case.">
-      <span class="T">Scale driver</span>
-      <input type="text" class="def-text"
-             aria-label="Scale driver for {{ preset.name }}"
-             value="{{ preset.get('scale_hint', '') }}"
-             name="value"
-             hx-post="/use-cases/definition/set"
-             hx-target="#useCaseLibrary"
-             hx-trigger="change"
-             hx-vals='{"key":"{{ key }}","field":"scale_hint"}' />
-    </div>
-
-    <div class="def-row" title="How this use case scales as the organization changes.">
-      <span class="T">Scale model</span>
-      <select name="value" class="sm" aria-label="Scale model for {{ preset.name }}"
-              hx-post="/use-cases/definition/set"
-              hx-target="#useCaseLibrary"
-              hx-trigger="change"
-              hx-vals='{"key":"{{ key }}","field":"scale_model"}'>
-        {% for model_key, model_label in SCALE_MODELS.items() %}
-        <option value="{{ model_key }}" {{ 'selected' if scale_kind.model == model_key else '' }}>{{ model_label }}</option>
-        {% endfor %}
-      </select>
-    </div>
-
-    <div class="def-row" title="Unit shown on calculator cards for this use case's organization-specific scale.">
-      <span class="T">Scale unit</span>
-      <input type="text" class="def-text"
-             aria-label="Scale unit for {{ preset.name }}"
-             value="{{ scale_kind.unit }}"
-             name="value"
-             hx-post="/use-cases/definition/set"
-             hx-target="#useCaseLibrary"
-             hx-trigger="change"
-             hx-vals='{"key":"{{ key }}","field":"scale_unit"}' />
-    </div>
-
-    <div class="def-row" title="Token demand generated by one scale unit. Quadratic scale uses this as the coefficient on scale squared.">
-      <span class="T">{{ "Audio seconds/unit" if preset.get("workload_kind") == "asr" else "Tokens/unit" }}</span>
-      <input type="text" class="def-text"
-             aria-label="Tokens per scale unit for {{ preset.name }}"
-             value="{{ '%.0f'|format(scale_kind.token_multiplier) }}"
-             name="value"
-             inputmode="decimal"
-             hx-post="/use-cases/definition/set"
-             hx-target="#useCaseLibrary"
-             hx-trigger="change"
-             hx-vals='{"key":"{{ key }}","field":"scale_token_multiplier"}' />
-    </div>
-
-    <div class="def-row" title="Human-readable formula shown as guidance on calculator scale controls.">
-      <span class="T">Formula</span>
-      <input type="text" class="def-text"
-             aria-label="Scale formula for {{ preset.name }}"
-             value="{{ scale_kind.formula }}"
-             name="value"
-             hx-post="/use-cases/definition/set"
-             hx-target="#useCaseLibrary"
-             hx-trigger="change"
-             hx-vals='{"key":"{{ key }}","field":"scale_formula"}' />
-    </div>
-
-    <div class="pc-row" title="Starting scale only. The calculator card keeps the organization's actual selected scale independent from this definition.">
-      <span class="T">Start scale</span>
-      <span class="val">
-        <input type="text" class="val-input" inputmode="decimal"
-               aria-label="Starting scale for {{ preset.name }}"
-               id="def-scale-{{ key }}"
-               value="{{ format_scale_value(preset.scale_value, scale_kind) }}"
-               name="value"
-               hx-post="/use-cases/definition/set"
-               hx-target="#useCaseLibrary"
-               hx-trigger="change"
-               hx-vals='{"key":"{{ key }}","field":"scale_value"}' />
-        <span class="T">{{ scale_kind.unit }}</span>
-      </span>
-    </div>
-    <div class="T">Equivalent demand: {{ preset.tokens_day|fmt_num }} {{ "audio seconds/day" if preset.get("workload_kind") == "asr" else "input tokens/day" if preset.get("workload_kind", "llm") != "llm" else "tokens/day" }}</div>
-
-    {% if preset.get("workload_kind", "llm") == "llm" %}
-    <div class="pc-row" title="Task difficulty on the same 7–60 Artificial Analysis Intelligence Index scale used to anchor model capability. It is a calibration input, not an Elo rating.">
-      <span class="T">Difficulty</span>
-      <span class="val">
-        <input type="text" class="val-input" inputmode="numeric"
-               aria-label="Artificial Analysis difficulty index for {{ preset.name }}"
-               id="def-diff-{{ key }}"
-               value="{{ '%.1f'|format(quality_to_aa_intelligence(preset.difficulty)) }}"
-               name="value"
-               hx-post="/use-cases/definition/set"
-               hx-target="#useCaseLibrary"
-               hx-trigger="change"
-               hx-vals='{"key":"{{ key }}","field":"difficulty_aa_index"}' />
-        <span class="T">AA index</span>
-      </span>
-    </div>
-
-    <div class="def-row" title="Weighted model-fit vector. Each benchmark family is calibrated independently before the weighted geometric blend; missing model anchors use conservative global quality.">
-      <span class="T">Quality mix</span>
-      <span class="T">{{ quality_weights_label(preset.quality_weights, preset.quality_domain) }}</span>
-    </div>
-    <div class="def-grid">
-      {% for domain_key, domain_label in QUALITY_DOMAIN_LABELS.items() %}
-      <label class="pc-row">
-        <span class="T">{{ domain_label }}</span>
-        <span class="val">
-          <input type="text" class="val-input" inputmode="numeric"
-                 aria-label="{{ domain_label }} quality weight percent for {{ preset.name }}"
-                 value="{{ ((preset.quality_weights.get(domain_key, 0.0)) * 100)|round|int }}"
-                 name="value"
-                 hx-post="/use-cases/definition/set"
-                 hx-target="#useCaseLibrary"
-                 hx-trigger="change"
-                 hx-vals='{"key":"{{ key }}","field":"quality_weight_{{ domain_key }}_pct"}' />
-          <span class="T">%</span>
-        </span>
-      </label>
-      {% endfor %}
-    </div>
-
-    <div class="pc-row" title="Success-rate floor required for eligible models.">
-      <span class="T">Quality SLO</span>
-      <span class="val">
-        <input type="text" class="val-input" inputmode="numeric"
-               aria-label="Quality SLO percent for {{ preset.name }}"
-               id="def-slo-{{ key }}"
-               value="{{ (preset.min_success_rate * 100)|round|int }}"
-               name="value"
-               hx-post="/use-cases/definition/set"
-               hx-target="#useCaseLibrary"
-               hx-trigger="change"
-               hx-vals='{"key":"{{ key }}","field":"min_success_rate_pct"}' />
-        <span class="T">%</span>
-      </span>
-    </div>
-
-    <div class="pc-row" title="Absolute effective-quality floor; proxy/uncertain model scores are discounted before this gate.">
-      <span class="T">Quality floor</span>
-      <span class="val">
-        <input type="text" class="val-input" inputmode="numeric"
-               aria-label="Quality floor percent for {{ preset.name }}"
-               id="def-qfloor-{{ key }}"
-               value="{{ (preset.quality_floor * 100)|round|int }}"
-               name="value"
-               hx-post="/use-cases/definition/set"
-               hx-target="#useCaseLibrary"
-               hx-trigger="change"
-               hx-vals='{"key":"{{ key }}","field":"quality_floor_pct"}' />
-        <span class="T">%</span>
-      </span>
-    </div>
-
-    {% endif %}
-    <div class="pc-row" title="Willingness-to-pay ceiling in dollars per million tokens.">
-      <span class="T">WTP ceiling</span>
-      <span class="val" style="gap:1px;">
-        <span class="T">$</span>
-        <input type="text" class="val-input" inputmode="decimal"
-               aria-label="Willingness to pay per million tokens for {{ preset.name }}"
-               id="def-wtp-{{ key }}"
-               value="{{ '%.2f'|format(preset.wtp_per_m) }}"
-               name="value"
-               hx-post="/use-cases/definition/set"
-               hx-target="#useCaseLibrary"
-               hx-trigger="change"
-               hx-vals='{"key":"{{ key }}","field":"wtp_per_m"}' />
-        <span class="T">/M</span>
-      </span>
-    </div>
-
-    {% if preset.get("workload_kind", "llm") == "llm" %}
-    <div class="T" style="margin:2px 0 4px;">Needs model quality >= <span class="M">{{ "%.2f"|format(q_floor) }}</span></div>
-
-    <div class="pc-row">
-      <span class="T">Input shape</span>
-      <select name="value" class="sm" aria-label="Input shape for {{ preset.name }}"
-              hx-post="/use-cases/definition/set"
-              hx-target="#useCaseLibrary"
-              hx-trigger="change"
-              hx-vals='{"key":"{{ key }}","field":"in_pre"}'>
-        {% for pk in DIST_PRESETS.keys() %}
-        <option value="{{ pk }}" {{ 'selected' if preset.in_pre == pk else '' }}>{{ pk }}</option>
-        {% endfor %}
-      </select>
-      <span class="val T">mu {{ avg_dist(in_preset['in'], INPUT_BUCKETS)|fmt_num }}</span>
-    </div>
-
-    <div class="pc-row">
-      <span class="T">Output shape</span>
-      <select name="value" class="sm" aria-label="Output shape for {{ preset.name }}"
-              hx-post="/use-cases/definition/set"
-              hx-target="#useCaseLibrary"
-              hx-trigger="change"
-              hx-vals='{"key":"{{ key }}","field":"out_pre"}'>
-        {% for pk in DIST_PRESETS.keys() %}
-        <option value="{{ pk }}" {{ 'selected' if preset.out_pre == pk else '' }}>{{ pk }}</option>
-        {% endfor %}
-      </select>
-      <span class="val T">mu {{ avg_dist(out_preset['out'], OUTPUT_BUCKETS)|fmt_num }}</span>
-    </div>
-
-    <div class="pc-row" title="Catalog-owned empirical prior for the share of prompt tokens expected to hit a serving runtime's prefix cache. Calibrate from prefix-cache telemetry; vLLM query-token hits are one supported source.">
-      <span class="T">Prefix reuse</span>
-      <span class="val M">{{ (preset.prefix_hit_rate * 100)|round|int }}% empirical</span>
-    </div>
-
-    {% endif %}
+{% macro editor(p) -%}
+{% set kind = p.get('workload_kind', 'llm') %}
+{% set llm = kind == 'llm' %}
+{% set scale = p.scale_kind %}
+{% set detail = use_case_detail_for(p) %}
+{% set in_dist = DIST_PRESETS[p.in_pre]['in'] %}
+{% set out_dist = DIST_PRESETS[p.out_pre]['out'] %}
+{% set presets = [] %}{% for name in DIST_PRESETS %}{% set _ = presets.append((name, name)) %}{% endfor %}
+<div class="uf">
+  <div class="uf-head">
+    <input type="text" class="def-name" id="def-name-{{ p.key }}" aria-label="Use-case name for {{ p.name }}" value="{{ p.name }}" {{ post(p.key, "name") }}>
+    <span class="usecase-key">{{ p.key }}</span>
+    {{ toggle(p, "workload_kind", [('llm', 'LLM'), ('asr', 'ASR'), ('embedding', 'Embedding'), ('decision', 'Decision')], kind, "Modality") }}
     <div class="pc-caps">
       <span class="T">Needs:</span>
       {% for cap in MODEL_CAPABILITIES %}
-      <label class="cap-chip {{ 'on' if cap in preset.get('requires', ()) else '' }}">
-        <input type="checkbox" name="value"
-               {{ "checked" if cap in preset.get('requires', ()) else "" }}
-               hx-post="/use-cases/definition/set"
-               hx-target="#useCaseLibrary"
-               hx-trigger="change"
-               hx-vals='{"key":"{{ key }}","field":"capability","cap":"{{ cap }}"}' />
+      <label class="cap-chip {{ 'on' if cap in p.get('requires', ()) }}">
+        <input type="checkbox" id="def-cap-{{ cap }}-{{ p.key }}" {{ 'checked' if cap in p.get('requires', ()) }} {{ post(p.key, "capability", "change", ',"cap":"' ~ cap ~ '"') }}>
         {{ CAPABILITY_LABELS[cap] }}
       </label>
       {% endfor %}
     </div>
+    <button type="button" class="ghost sm rm-btn" aria-label="Remove use-case definition {{ p.name }}" title="Remove use-case definition {{ p.name }}"
+            data-confirm="Remove?" hx-post="/use-cases/definition/remove" hx-target="#useCaseLibrary" data-fast-remove
+            hx-vals='{"key":"{{ p.key }}"}'>✕</button>
+  </div>
+  <p class="uf-sum">{{ detail.summary or "Custom definition, without catalog evidence." }}</p>
+  {% if not llm %}
+  <p class="uf-sum T"><b>{{ kind|upper }} · capacity only.</b> Task accuracy and retries are uncalibrated, and LLM quality settings do not apply. {% if kind == 'asr' %}Volumes are audio seconds and prices are per million audio seconds. Batch ASR uses a conservative realtime capacity estimate.{% else %}Volumes are input tokens and prices are per million input tokens.{% endif %} Cloud fallback is unavailable.{% if kind == 'decision' %} Tokens/unit includes the document and formatted schema. Decide uses two outcomes. Models must explicitly support the selected task; Extract spans returns source text with offsets and needs a compatible model such as Decider Flash v1.3 + Locate. Separate task workloads do not share processing credit.{% endif %}</p>
+  {% endif %}
 
-    <label style="display:flex;align-items:center;gap:4px;margin-top:4px;font-size:10px;">
-      <input type="checkbox" name="value"
-             {{ "checked" if preset.get("batch_eligible", False) else "" }}
-             hx-post="/use-cases/definition/set"
-             hx-target="#useCaseLibrary"
-             hx-trigger="change"
-             hx-vals='{"key":"{{ key }}","field":"batch_eligible"}' />
-      <span class="T">Batch-eligible</span>
-    </label>
+  <div class="uf-cols">
+    <div class="uf-g">
+      <h4>Demand</h4>
+      {{ box(p, "Start scale", "scale_value", format_scale_value(p.scale_value, scale), "Starting scale", "Starting scale only. The calculator keeps each organization's own scale.", after=scale.unit) }}
+      {{ box(p, "Audio s/unit" if kind == "asr" else "Tokens/unit", "scale_token_multiplier", "%.0f"|format(scale.token_multiplier), "Tokens per scale unit", "Demand generated by one scale unit. Quadratic scale uses this as the coefficient on scale squared.") }}
+      {{ fact("Total", p.tokens_day|fmt_num ~ (" audio s/day" if kind == "asr" else " tokens/day" if llm else " input tokens/day"), "Demand at the starting scale") }}
+      {{ choice(p, "Scale model", "scale_model", SCALE_MODELS.items(), scale.model, "How this use case scales as the organization changes.") }}
+      {{ text(p, "Scale unit", "scale_unit", scale.unit, "Unit shown in the calculator for this use case.") }}
+    </div>
+    {% if llm %}
+    <div class="uf-g">
+      <h4>Quality needed</h4>
+      {{ box(p, "Difficulty", "difficulty_aa_index", "%.1f"|format(quality_to_aa_intelligence(p.difficulty)), "Artificial Analysis difficulty index", "Task difficulty on the same 7–60 Artificial Analysis Intelligence Index scale used to anchor model capability. It is a calibration input, not an Elo rating.", after="AA index") }}
+      {{ box(p, "Success rate", "min_success_rate_pct", (p.min_success_rate * 100)|round|int, "Minimum success rate percent", "Quality SLO: the success rate a model must reach to be eligible.", after="%", mode="numeric") }}
+      {{ box(p, "Quality floor", "quality_floor_pct", (p.quality_floor * 100)|round|int, "Quality floor percent", "Absolute effective-quality floor. Uncertain model scores are discounted before this gate.", after="%", mode="numeric") }}
+      {{ fact("Model needs", "≥ %.2f"|format(required_quality(p.difficulty, p.min_success_rate, quality_floor=p.quality_floor)), "Effective model quality (0–1) that passes both the success rate and the quality floor") }}
+    </div>
+    <div class="uf-g" title="Weighted model-fit vector. Each benchmark family is calibrated independently before the weighted geometric blend; missing model anchors use conservative global quality.">
+      <h4>Quality mix</h4>
+      {% for domain, label in QUALITY_DOMAIN_LABELS.items() %}
+      {{ box(p, label, "quality_weight_" ~ domain ~ "_pct", (p.quality_weights.get(domain, 0.0) * 100)|round|int, label ~ " quality weight percent", after="%", mode="numeric") }}
+      {% endfor %}
+    </div>
+    <div class="uf-g">
+      <h4>Request size</h4>
+      {{ choice(p, "Input", "in_pre", presets, p.in_pre, "Prompt length distribution", "avg " ~ avg_dist(in_dist, INPUT_BUCKETS)|fmt_num) }}
+      {{ choice(p, "Output", "out_pre", presets, p.out_pre, "Answer length distribution", "avg " ~ avg_dist(out_dist, OUTPUT_BUCKETS)|fmt_num) }}
+      {{ fact("Prefix reuse", (p.prefix_hit_rate * 100)|round|int ~ "% empirical", "Catalog-owned empirical prior for the share of prompt tokens expected to hit a serving runtime's prefix cache. Calibrate from prefix-cache telemetry; vLLM query-token hits are one supported source.") }}
+    </div>
+    {% elif kind == 'decision' %}
+    <div class="uf-g uf-wide">
+      <h4>Task</h4>
+      <div class="uf-r"><span>Task</span><span>{{ toggle(p, "task_primitive", [('choice', 'Choose'), ('boolean', 'Decide'), ('score', 'Score'), ('span_extraction', 'Extract spans')], p.get('task_primitive', 'choice'), "Task") }}</span></div>
+      {{ box(p, "Questions", "questions_per_request", p.get("questions_per_request", 1), "Questions / fields per document", after="or fields per document", mode="numeric") }}
+      {{ box(p, "Options", "options_per_question", p.get("options_per_question", 4), "Options / score levels", after="or score levels per question", mode="numeric") }}
+    </div>
+    {% endif %}
+    <div class="uf-g">
+      <h4>Price and timing</h4>
+      {{ box(p, "Max price", "wtp_per_m", "%.2f"|format(p.wtp_per_m), "Willingness to pay per million", "Willingness-to-pay ceiling in dollars per million tokens (or audio seconds).", before="$", after="/M") }}
+      <div class="uf-r" title="Batch work can wait, so it runs in whatever hours are free.">
+        <label for="def-batch-{{ p.key }}">Batch</label>
+        <span><input type="checkbox" id="def-batch-{{ p.key }}" {{ 'checked' if p.get('batch_eligible', False) }} {{ post(p.key, "batch_eligible") }}> any free hour</span>
+      </div>
+      {{ box(p, "Latent", "latent_jobs_day_m", (p.get('latent_jobs_day', 0) / 1e6)|round|int, "Latent demand in millions per day", "Extra demand that appears when the internal price is low enough. Used only with Price-driven demand on.", after="M/day", mode="numeric") }}
+      {{ box(p, "Unlocks at", "unlock_price_per_m", "%.2f"|format(p.get('unlock_price_per_m', 0)), "Latent demand unlock price per million", "Latent demand appears when the cheapest viable internal route reaches this price or less.", before="$", after="/M") }}
+    </div>
+  </div>
+  <div class="uf-text">
+    {{ text(p, "Scale driver", "scale_hint", p.get('scale_hint', ''), "Short reminder of what drives scale for this use case.") }}
+    {{ text(p, "Formula", "scale_formula", scale.formula, "Guidance shown on the calculator's scale controls.") }}
+  </div>
 
-    <details style="margin-top:4px;">
-      <summary class="T" style="cursor:pointer;user-select:none;font-size:10px;">Latent demand economics</summary>
-      <div class="pc-row" style="margin-top:3px;">
-        <span class="T">Seed pool</span>
-        <span class="val">
-          <input type="text" class="val-input" inputmode="numeric"
-                 id="def-latent-{{ key }}"
-                 value="{{ (preset.get('latent_jobs_day', 0) / 1e6)|round|int }}"
-                 name="value"
-                 hx-post="/use-cases/definition/set"
-                 hx-target="#useCaseLibrary"
-                 hx-trigger="change"
-                 hx-vals='{"key":"{{ key }}","field":"latent_jobs_day_m"}' />
-          <span class="T">M/d</span>
-        </span>
-      </div>
-      <div class="pc-row">
-        <span class="T">Unlock at</span>
-        <span class="val" style="gap:1px;">
-          <span class="T">$</span>
-          <input type="text" class="val-input" inputmode="decimal"
-                 id="def-unlock-{{ key }}"
-                 value="{{ '%.2f'|format(preset.get('unlock_price_per_m', 0)) }}"
-                 name="value"
-                 hx-post="/use-cases/definition/set"
-                 hx-target="#useCaseLibrary"
-                 hx-trigger="change"
-                 hx-vals='{"key":"{{ key }}","field":"unlock_price_per_m"}' />
-          <span class="T">/M</span>
-        </span>
-      </div>
-    </details>
-  </section>
+  <details class="uf-more" data-uc-why="{{ p.key }}">
+    <summary>{{ "Why these defaults, sources and token shapes" if llm else "Why these defaults and sources" }}</summary>
+    {% if detail.get('companions') %}
+    <p class="note">Related pipeline stages (add separately and align their volumes):
+      {% for key in detail.companions %}<a href="#doc-{{ key }}">{{ key|replace('_', ' ') }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}
+      Stages have independent capacity; pipeline dependencies and end-to-end latency are not simulated.</p>
+    {% endif %}
+    {% if detail.get("assumption") %}
+    <div class="evidence-note">
+      <h3>Evidence &amp; assumptions</h3>
+      <p class="note"><strong>{{ detail.confidence|title }} confidence scenario.</strong> {{ detail.assumption }}</p>
+      <p class="note">Sources:
+        {% for source_id in detail.get("source_ids", ()) %}{% set source = USE_CASE_SOURCES[source_id] %}
+        <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.publisher }} — {{ source.title }}</a>{{ "; " if not loop.last else "." }}
+        {% endfor %}</p>
+    </div>
+    {% endif %}
+    {% if llm %}
+    <div class="shape-grid">
+      {{ distribution("Input", p.in_pre, in_dist, INPUT_BUCKETS) }}
+      {{ distribution("Output", p.out_pre, out_dist, OUTPUT_BUCKETS) }}
+    </div>
+    {% endif %}
+    <div class="two-col">
+      {{ bullets("What this represents", detail.examples, "Representative demand stream for internal-market capacity planning.") }}
+      {{ bullets("Why these defaults", detail.why, "Defaults define the quality, price, shape, and capability assumptions used by routing.") }}
+      {{ bullets("Planner behavior", detail.routing, "Routing depends on the edited quality, price, capability, and capacity gates above.") }}
+    </div>
+  </details>
+</div>
 {%- endmacro %}
 
-<div class="toc">
-  <strong>Jump to:</strong>
-  {% for preset in USE_CASE_DEFS %}
-  <a href="#doc-{{ preset.key }}">{{ preset.name }}</a>
-  {% endfor %}
+<div class="ucl-head">
+  <h2>Use cases</h2>
+  <button type="button" class="acc sm" hx-post="/use-cases/definition/add" hx-target="#useCaseLibrary">+ New use case</button>
+  <button type="button" class="ghost sm" onclick="exportUseCaseLibrary()">Export JSON</button>
+  <button type="button" class="ghost sm" onclick="document.getElementById('useCaseLibraryImport').click()">Import JSON</button>
+  <input id="useCaseLibraryImport" type="file" accept="application/json,.json" hidden onchange="importUseCaseLibrary(this)">
 </div>
+<p class="T ucl-note">These are illustrative large-enterprise scenarios, not industry medians: replace volumes, difficulty and prices with your own telemetry. Research checked {{ USE_CASE_RESEARCH_CAPTURED_AT }}.</p>
 
-<section class="docs-section" id="catalog">
-  <h2>Catalog At A Glance</h2>
-  <p class="note">
-    These are illustrative large-enterprise scenarios, not industry medians. Sources support the workload shape,
-    adoption signal, or value anchor; token multipliers, starting volume, difficulty, SLO, WTP, and latent demand
-    remain planner assumptions to replace with telemetry. Research checked {{ USE_CASE_RESEARCH_CAPTURED_AT }}.
-  </p>
-  <table class="catalog">
-    <thead>
-      <tr>
-        <th>Use case</th>
-        <th>Start scale</th>
-        <th>Scale driver</th>
-        <th>Difficulty</th>
-        <th>SLO</th>
-        <th>WTP</th>
-        <th>Shapes</th>
-        <th>Requires</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for preset in USE_CASE_DEFS %}
-      {% set requires = preset.get("requires", ()) %}
-      {% set scale_kind = preset.scale_kind %}
-      <tr>
-        <td><a href="#doc-{{ preset.key }}">{{ preset.name }}</a> · {{ preset.get("workload_kind", "llm")|upper }}</td>
-        <td class="num">{{ format_scale_value(preset.scale_value, scale_kind) }} {{ scale_kind.unit }}</td>
-        <td>{{ preset.get("scale_hint", "Set independently for each organization.") }}</td>
-        <td class="num">{{ "AA %.1f"|format(quality_to_aa_intelligence(preset.difficulty)) if preset.get("workload_kind", "llm") == "llm" else "Uncalibrated" }}</td>
-        <td class="num">{{ "%.0f%%"|format(preset.min_success_rate * 100) if preset.get("workload_kind", "llm") == "llm" else "—" }}</td>
-        <td class="num">${{ "%.2f"|format(preset.wtp_per_m) }}/M</td>
-        <td class="num">{{ preset.in_pre ~ " / " ~ preset.out_pre if preset.get("workload_kind", "llm") == "llm" else "Native input only" }}</td>
-        <td>
-          {% if requires %}
-            {% for cap in requires %}{{ CAPABILITY_LABELS[cap] }}{{ ", " if not loop.last else "" }}{% endfor %}
-          {% else %}
-            <span class="muted">No hard gate</span>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-
-{% for preset in USE_CASE_DEFS %}
-{% set detail = use_case_detail_for(preset) %}
-{% set requires = preset.get("requires", ()) %}
-{% set q_floor = required_quality(preset.difficulty, preset.min_success_rate, quality_floor=preset.quality_floor) %}
-{% set in_preset = DIST_PRESETS[preset.in_pre] %}
-{% set out_preset = DIST_PRESETS[preset.out_pre] %}
-{% set latent = preset.get("latent_jobs_day", 0.0) %}
-{% set scale_kind = preset.scale_kind %}
-<section class="docs-section" id="doc-{{ preset.key }}">
-  <div class="usecase-head">
-    <h2>{{ preset.name }}</h2>
-    <span class="usecase-key">{{ preset.key }}</span>
-  </div>
-
-  {% if preset.get('workload_kind', 'llm') != 'llm' %}
-  <p class="note"><strong>{{ preset.workload_kind|upper }} · capacity only.</strong> Accuracy and retries need task-specific calibration; LLM quality gates do not apply. ASR units are audio seconds, priced per million audio seconds; embedding and decision units are input tokens. Cloud fallback is unavailable for these native stages. Batch ASR uses a conservative realtime capacity estimate.</p>
-  {% endif %}
-  {% if detail.get('companions') %}
-  <p class="note">Related pipeline stages (add separately and align their volumes):
-    {% for key in detail.companions %}<a href="#doc-{{ key }}">{{ key|replace('_', ' ') }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}
-    Stages have independent capacity; pipeline dependencies and end-to-end latency are not simulated.
-  </p>
-  {% endif %}
-  <p>{{ detail.summary or "A use-case kind definition used by the internal-market routing model." }}</p>
-
-  <div class="metric-grid">
-    <div class="metric">
-      <div class="label">Starting scale</div>
-      <div class="value">{{ format_scale_value(preset.scale_value, scale_kind) }} {{ scale_kind.unit }}</div>
-    </div>
-    <div class="metric">
-      <div class="label">{{ "Token equivalent" if preset.get("workload_kind", "llm") == "llm" else "Audio seconds" if preset.workload_kind == "asr" else "Input tokens" }}</div>
-      <div class="value">{{ preset.tokens_day|fmt_num }}/day</div>
-    </div>
-    <div class="metric">
-      <div class="label">Scale model</div>
-      <div class="value">{{ SCALE_MODELS.get(scale_kind.model, "Custom formula") }}</div>
-    </div>
-    {% if preset.get("workload_kind", "llm") == "llm" %}
-    <div class="metric">
-      <div class="label">Difficulty</div>
-      <div class="value">AA {{ "%.1f"|format(quality_to_aa_intelligence(preset.difficulty)) }}</div>
-    </div>
-    <div class="metric">
-      <div class="label">Quality SLO</div>
-      <div class="value">{{ "%.0f"|format(preset.min_success_rate * 100) }}%</div>
-    </div>
-    <div class="metric">
-      <div class="label">Model quality floor</div>
-      <div class="value">{{ "%.2f"|format(q_floor) }}</div>
-    </div>
-    {% endif %}
-    <div class="metric">
-      <div class="label">WTP ceiling</div>
-      <div class="value">${{ "%.2f"|format(preset.wtp_per_m) }}/M</div>
-    </div>
-    <div class="metric">
-      <div class="label">Batchable</div>
-      <div class="value">{{ "Yes" if preset.get("batch_eligible", False) else "No" }}</div>
-    </div>
-  </div>
-  <p class="note">
-    Scale driver: {{ preset.get("scale_hint", "Set the token volume independently for the organization using this kind.") }}
-    Formula: {{ scale_kind.formula }}.
-  </p>
-
-  {% if detail.get("assumption") %}
-  <div class="evidence-note">
-    <h3>Evidence &amp; assumptions</h3>
-    <p class="note"><strong>{{ detail.confidence|title }} confidence scenario.</strong> {{ detail.assumption }}</p>
-    <p class="note">
-      Sources:
-      {% for source_id in detail.get("source_ids", ()) %}
-        {% set source = USE_CASE_SOURCES[source_id] %}
-        <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.publisher }} — {{ source.title }}</a>{{ "; " if not loop.last else "." }}
-      {% endfor %}
-    </p>
-  </div>
-  {% endif %}
-
-  <h3>Capability gates</h3>
-  <div class="chip-row">
-    {% if requires %}
-      {% for cap in MODEL_CAPABILITIES %}
-      <span class="chip {{ 'on' if cap in requires else '' }}">{{ CAPABILITY_LABELS[cap] }}</span>
-      {% endfor %}
-    {% else %}
-      <span class="chip">No hard capability gate</span>
-      <span class="chip">{{ "Still filtered by quality, price, and capacity" if preset.get("workload_kind", "llm") == "llm" else "Filtered by modality, price, and capacity; accuracy uncalibrated" }}</span>
-    {% endif %}
-  </div>
-
-  {% if latent > 0 %}
-  <p class="note">
-    Latent demand seed: {{ latent|fmt_num }}/day unlocks when the cheapest viable internal route
-    reaches ${{ "%.2f"|format(preset.get("unlock_price_per_m", 0.0)) }}/M or less.
-  </p>
-  {% endif %}
-
-  {% if preset.get("workload_kind", "llm") == "llm" %}
-  <div class="shape-grid">
-    <div class="shape">
-      <h3>Input Shape: {{ preset.in_pre }}</h3>
-      <div class="dist-bar" aria-label="Input token distribution">
-        {% for pct in in_preset["in"] %}
-          {% if pct > 0 %}
-          <span style="flex:{{ pct }};background:{{ INPUT_BUCKETS[loop.index0].color }};"
-                title="{{ INPUT_BUCKETS[loop.index0].label }} tokens: {{ pct }}%"></span>
-          {% endif %}
-        {% endfor %}
-      </div>
-      <div class="dist-labels">
-        {% for pct in in_preset["in"] %}
-          {% if pct > 0 %}
-          <span>{{ INPUT_BUCKETS[loop.index0].label }}: {{ pct }}%</span>
-          {% endif %}
-        {% endfor %}
-      </div>
-      <p class="note">Mean prompt length: {{ avg_dist(in_preset["in"], INPUT_BUCKETS)|fmt_num }} tokens.</p>
-    </div>
-
-    <div class="shape">
-      <h3>Output Shape: {{ preset.out_pre }}</h3>
-      <div class="dist-bar" aria-label="Output token distribution">
-        {% for pct in out_preset["out"] %}
-          {% if pct > 0 %}
-          <span style="flex:{{ pct }};background:{{ OUTPUT_BUCKETS[loop.index0].color }};"
-                title="{{ OUTPUT_BUCKETS[loop.index0].label }} tokens: {{ pct }}%"></span>
-          {% endif %}
-        {% endfor %}
-      </div>
-      <div class="dist-labels">
-        {% for pct in out_preset["out"] %}
-          {% if pct > 0 %}
-          <span>{{ OUTPUT_BUCKETS[loop.index0].label }}: {{ pct }}%</span>
-          {% endif %}
-        {% endfor %}
-      </div>
-      <p class="note">Mean generation length: {{ avg_dist(out_preset["out"], OUTPUT_BUCKETS)|fmt_num }} tokens.</p>
-    </div>
-  </div>
-
-  {% endif %}
-  <div class="two-col">
-    <div>
-      <h3>What This Represents</h3>
-      <ul>
-        {% for item in detail.examples %}
-        <li>{{ item }}</li>
-        {% else %}
-        <li>Representative demand stream for internal-market capacity planning.</li>
-        {% endfor %}
-      </ul>
-    </div>
-    <div>
-      <h3>Why These Defaults</h3>
-      <ul>
-        {% for item in detail.why %}
-        <li>{{ item }}</li>
-        {% else %}
-        <li>Defaults define the quality, price, shape, and capability assumptions used by routing.</li>
-        {% endfor %}
-      </ul>
-    </div>
-    <div>
-      <h3>Planner Behavior</h3>
-      <ul>
-        {% for item in detail.routing %}
-        <li>{{ item }}</li>
-        {% else %}
-        <li>Routing depends on the edited quality, price, capability, and capacity gates above.</li>
-        {% endfor %}
-      </ul>
-    </div>
-  </div>
-</section>
-{{ use_case_controls(preset) }}
-{% endfor %}
+<div class="ucl-wrap">
+<table class="ucl">
+  <thead>
+    <tr><th>Use case</th><th>Start scale</th><th title="Tokens, or audio seconds for ASR, per day at the starting scale">Per day</th><th>Difficulty</th><th>Success rate</th><th>Max price</th><th>Request in / out</th><th>Needs</th><th class="ucl-driver">Scale driver</th></tr>
+  </thead>
+  <tbody>
+    {% for p in USE_CASE_DEFS %}
+    {% set llm = p.get("workload_kind", "llm") == "llm" %}
+    {% set needs = [] %}{% for cap in p.get("requires", ()) %}{% set _ = needs.append(CAPABILITY_LABELS[cap]) %}{% endfor %}
+    <tr class="ucl-row" id="doc-{{ p.key }}" data-uc-row="{{ p.key }}">
+      <td class="ucl-name"><button type="button" class="mr-more" aria-expanded="false" aria-controls="uc-edit-{{ p.key }}" aria-label="Edit {{ p.name }}">▸</button><b>{{ p.name }}</b>{% if not llm %} <span class="T">{{ p.workload_kind|upper if p.workload_kind == 'asr' else p.workload_kind|title }}</span>{% endif %}</td>
+      <td class="M">{{ p.scale_value|fmt_int if scale_decimals(p.scale_kind) == 0 else format_scale_value(p.scale_value, p.scale_kind) }} {{ p.scale_kind.unit|replace('/day', '') }}</td>
+      <td class="M">{{ p.tokens_day|fmt_num }}{{ ' s' if p.get("workload_kind") == 'asr' }}</td>
+      <td class="M">{{ "AA %.1f"|format(quality_to_aa_intelligence(p.difficulty)) if llm else "—" }}</td>
+      <td class="M">{{ "%.0f%%"|format(p.min_success_rate * 100) if llm else "—" }}</td>
+      <td class="M">${{ "%.2f"|format(p.wtp_per_m) }}/M</td>
+      <td class="M">{{ p.in_pre ~ " / " ~ p.out_pre if llm else "—" }}</td>
+      <td>{{ needs|join(", ") or "—" }}</td>
+      <td class="ucl-driver T" title="{{ p.get('scale_hint', '') }}">{{ p.get("scale_hint", "") }}</td>
+    </tr>
+    <tr class="ucl-edit" id="uc-edit-{{ p.key }}" data-fast-card hidden><td colspan="9">{{ editor(p) }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>

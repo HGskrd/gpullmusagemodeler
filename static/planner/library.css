@@ -51,38 +51,11 @@
   background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(255,255,255,0.16) 4px 6px);
 }
 
-.catalog { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 6px; }
-.catalog th, .catalog td {
-  padding: 5px 6px; border-bottom: 1px solid var(--b0);
-  text-align: left; vertical-align: top;
-}
-.catalog th {
-  font-family: var(--sans); font-size: 10px; font-weight: 600; color: var(--fg2);
-  border-bottom: 1px solid var(--b2); white-space: nowrap;
-}
-.catalog tbody tr:hover { background: var(--bg1); }
-.catalog td.num { font-family: var(--mono); white-space: nowrap; color: var(--fg1); }
-.catalog tr:last-child td { border-bottom: none; }
-
-.usecase-head {
-  display: flex; justify-content: space-between; gap: 8px;
-  align-items: baseline; flex-wrap: wrap;
-}
 .usecase-key {
   font-family: var(--mono); font-size: 10px; color: var(--fg2);
   border: 1px solid var(--b1); border-radius: 4px;
   padding: 1px 6px; background: var(--bg1);
 }
-.metric-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
-  gap: 8px 14px; margin: 8px 0;
-}
-.metric { border-top: 1px solid var(--b1); padding-top: 5px; }
-.metric .label {
-  font-size: 9.5px; color: var(--fg2); text-transform: uppercase;
-  letter-spacing: .05em; font-family: var(--sans); font-weight: 600;
-}
-.metric .value { font-size: 13px; color: var(--fg0); font-family: var(--mono); font-weight: 600; margin-top: 1px; }
 .evidence-note {
   margin: 8px 0; padding: 6px 10px;
   border-left: 2px solid var(--b2); background: var(--bg1);
@@ -120,39 +93,57 @@
 .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 6px; }
 .muted { color: var(--fg2); }
 
-/* Editable use-case definition form (.panel per 3B) */
-.def-card { position: relative; display: grid; gap: 6px; margin-bottom: 16px; }
-.def-card .pc-row {
-  display: grid; grid-template-columns: 96px minmax(0, 1fr) auto;
-  align-items: center; gap: 8px;
+/* Use-case library: a table whose rows open an editor (.uf) in place. */
+.ucl-head { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--fg0); padding-top: 8px; }
+.ucl-head h2 { margin: 0 auto 0 0; font-size: 12px; }
+.ucl-note { margin: 2px 0 6px; }
+.ucl { width: 100%; border-collapse: collapse; font-size: 11px; }
+.ucl th { text-align: left; font-size: 10px; font-weight: 500; color: var(--fg2); border-bottom: 1px solid var(--b2); padding: 3px 10px 3px 0; white-space: nowrap; }
+.ucl-row > td { border-bottom: 1px solid var(--b0); padding: 4px 10px 4px 0; white-space: nowrap; }
+.ucl-row > td.M { font-size: 10.5px; color: var(--fg1); }
+.ucl .ucl-driver { width: 26%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ucl-row { cursor: pointer; scroll-margin-top: 8px; }
+.ucl-row:hover { background: var(--bg1); }
+.ucl-row.open { background: var(--bg2); }
+.ucl-name b { font-weight: 600; margin-left: 2px; }
+.ucl-edit > td { padding: 0 0 12px; }
+.uf { background: var(--bg1); border: 1px solid var(--b1); border-radius: var(--r); padding: 10px 12px; }
+.uf-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.uf-head .pc-caps { margin: 0 0 0 auto; }
+.uf-sum { font-size: 12px; margin: 0 0 8px; max-width: 110ch; }
+.uf-sum.T { font-size: 11px; }
+.uf-cols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 24px; }
+.uf-g { border-top: 1px solid var(--b2); padding-top: 5px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.uf-g.uf-wide { grid-column: span 2; }
+.uf-g h4 { font-size: 10px; font-weight: 600; color: var(--fg1); }
+.uf-r { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; align-items: center; min-height: 22px; color: var(--fg2); }
+.uf-r > :last-child { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; color: var(--fg1); }
+.uf input[type="text"] {
+  height: 22px; padding: 2px 6px; min-width: 0; width: 100%; font: 500 10.5px var(--mono);
+  color: var(--fg0); background: var(--bg0); border: 1px solid var(--b1); border-radius: 4px;
 }
-.def-card .pc-row .val {
-  font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--fg0);
-  display: inline-flex; align-items: center; justify-content: flex-start; gap: 4px;
-  flex-wrap: nowrap; justify-self: start; white-space: nowrap;
+.uf input[type="text"]:hover { border-color: var(--b2); }
+.uf input[type="text"]:focus { border-color: var(--acc); outline: none; }
+.uf input[type="checkbox"] { margin: 0; accent-color: var(--acc); }
+.uf input[type="text"].val-input { flex: none; width: 64px; text-align: right; }
+.uf input[type="text"].def-name { width: 230px; font: 600 12px var(--sans); }
+.uf select { height: 22px; padding: 0 20px 0 6px; min-width: 0; max-width: 120px; font-size: 10.5px; }
+.uf-text { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; margin-top: 8px; }
+.uf-more { margin-top: 8px; border-top: 1px solid var(--b1); padding-top: 6px; }
+.uf-more > summary { cursor: pointer; font-weight: 500; color: var(--fg1); }
+.uf-more h3 { font-size: 11px; font-weight: 600; margin: 8px 0 4px; }
+.uf-more p, .uf-more ul { font-size: 11px; color: var(--fg1); margin-top: 4px; max-width: 110ch; }
+.uf-more ul { margin-left: 18px; }
+.uf-more a { color: var(--acc); }
+.uf button.armed { background: var(--red); color: var(--bg0); }
+@media (max-width: 1300px) {
+  .uf-cols { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+  .uf-g.uf-wide { grid-column: auto; }
 }
-.def-card .pc-row .val-input {
-  font-family: var(--mono); font-size: 10.5px; font-weight: 500; color: var(--fg0);
-  background: var(--bg0); border: 1px solid var(--b1); border-radius: 4px;
-  padding: 2px 6px; height: 22px; width: 72px; text-align: right;
-}
-.def-card .pc-row .val-input:hover { border-color: var(--b2); }
-.def-card .pc-row .val-input:focus { border-color: var(--acc); outline: none; }
-.def-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; }
-.def-row .seg-ctl { justify-self: start; width: fit-content; }
-.def-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 5px 12px; padding: 4px 0 6px;
-}
-.def-grid .pc-row { grid-template-columns: 78px auto; }
-.def-grid .val-input { width: 52px; }
-.def-text {
-  font-family: var(--sans); font-size: 10.5px; color: var(--fg0);
-  background: var(--bg0); border: 1px solid var(--b1); border-radius: 5px;
-  padding: 3px 7px; height: 24px; width: 100%;
-}
-.def-name { flex: 1 1 180px; min-width: 180px; font-size: 12px !important; height: auto !important; }
-@media(max-width:700px) {
-  .catalog { display: block; overflow-x: auto; white-space: nowrap; }
-  .def-card .pc-row, .def-row { grid-template-columns: 80px minmax(0, 1fr); }
+@media (max-width: 1000px) {
+  .ucl-wrap { overflow-x: auto; }
+  .ucl .ucl-driver { display: none; }
+  /* The table scrolls sideways; the open editor stays the width of the window. */
+  .uf { position: sticky; left: 0; width: calc(100vw - 24px); }
+  .uf-text { grid-template-columns: minmax(0, 1fr); }
 }
