@@ -351,7 +351,21 @@ input[type="range"]::-webkit-slider-thumb {
 
 .tip { cursor: help; border-bottom: 1px dotted var(--fg2); }
 
-.picker-wrap { position: relative; display: inline-block; }
+.picker-wrap { position: relative; display: inline-flex; }
+/* Panel title on the left, actions on the right: every control the same height. */
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; margin-bottom: 5px; }
+.panel-head h2 { margin: 0; }
+.panel-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.panel-actions > button.sm, .panel-actions > .button-like.sm, .auto-pick > *, .panel-head .picker-wrap > button.sm {
+  box-sizing: border-box; height: 20px; padding-block: 0; font-size: 10px; line-height: 1;
+  display: inline-flex; align-items: center;
+}
+/* The strategy and the button that applies it are one control. */
+.auto-pick { display: inline-flex; }
+.auto-pick > select { border-radius: var(--r) 0 0 var(--r); }
+.auto-pick > select:disabled { opacity: .28; cursor: not-allowed; }
+.auto-pick > button.sm { border-radius: 0 var(--r) var(--r) 0; margin-left: -1px; }
+.auto-pick > :is(select, button):is(:hover, :focus-visible) { position: relative; z-index: 1; }
 .picker {
   position: absolute; top: calc(100% + 3px); right: 0; left: auto; z-index: 200;
   background: var(--bg0); border: 1px solid var(--b2); border-radius: var(--r);

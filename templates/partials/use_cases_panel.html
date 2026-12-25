@@ -6,9 +6,9 @@
 {% set native = state.projects|rejectattr("workload_kind", "equalto", "llm")|list %}
 {% for proj in state.projects %}{% set total_tok.v = total_tok.v + proj.tokens_day * project_demand_multiplier(state, proj) %}{% endfor %}
 <div class="panel">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;gap:8px;">
-    <h2 style="margin:0;">Use cases{% if label %} · {{ label }}{% endif %}</h2>
-    <div class="flex" style="gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+  <div class="panel-head">
+    <h2>Use cases{% if label %} · {{ label }}{% endif %}</h2>
+    <div class="panel-actions">
       <button type="button" class="ghost sm" onclick="exportUseCases('{{ panel }}')" aria-label="Export use cases {{ panel }}">Export</button>
       <button type="button" class="ghost sm" onclick="document.getElementById('use-cases-import-{{ panel }}').click()" aria-label="Import use cases {{ panel }}">Import</button>
       <input type="file" id="use-cases-import-{{ panel }}" accept=".json,application/json" hidden onchange="importUseCases('{{ panel }}', this)">

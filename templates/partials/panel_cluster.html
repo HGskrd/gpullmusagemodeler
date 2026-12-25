@@ -1,7 +1,7 @@
 {# Hardware for one config: GPU pools, TCO, machine shape and D2 allocation map. #}
 <div class="panel">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
-    <h2 style="margin:0;">Hardware{% if label %} · {{ label }}{% endif %}</h2>
+  <div class="panel-head">
+    <h2>Hardware{% if label %} · {{ label }}{% endif %}</h2>
     <div class="picker-wrap">
       <button class="acc sm" data-picker="gpu" aria-expanded="false" onclick="togglePicker(this, '/picker/gpu?panel={{ panel }}')">+ Add GPU</button>
     </div>
