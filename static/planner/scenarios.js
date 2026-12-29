@@ -55,7 +55,7 @@ function exportScenario() {
       link.click();
       link.remove();
       URL.revokeObjectURL(objectUrl);
-      showToast('Scenario exported.');
+      showToast('Scenario exported.', 'info');
     })
     .catch(error => showToast(error.message || 'Could not export scenario.'));
 }
@@ -68,7 +68,7 @@ function importScenario(input) {
     .then(html => {
       replaceHtml(document.getElementById('main-content'), html);
       document.body.dispatchEvent(new Event('refreshChart'));
-      showToast('Scenario imported.');
+      showToast('Scenario imported.', 'info');
       document.getElementById('main-content')?.focus();
     })
     .catch(error => showToast(error.message || 'Could not import scenario.'))
@@ -116,7 +116,7 @@ function copyProjectionReport(button) {
     .then(text => writeClipboardText(text))
     .then(() => {
       if (button) button.textContent = 'Copied';
-      showToast('Report copied to clipboard.');
+      showToast('Report copied to clipboard.', 'info');
     })
     .catch(err => showToast(err.message || 'Could not copy report.'))
     .finally(() => {
@@ -138,7 +138,7 @@ function deleteStoredScenarios(button) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Delete failed (${response.status})`);
     try { window.sessionStorage.removeItem(TAB_STORAGE_KEY); } catch {}
-    showToast(data.message || 'Stored scenarios deleted. Reloading a fresh example.');
+    showToast(data.message || 'Stored scenarios deleted. Reloading a fresh example.', 'info');
     setTimeout(() => window.location.assign('/'), 650);
   }).catch(error => {
     showToast(error.message || 'Could not delete stored scenarios.');

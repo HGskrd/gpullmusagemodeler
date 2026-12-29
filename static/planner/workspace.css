@@ -34,19 +34,22 @@
 
 /* Workload: company-size knob, then one slim row per use case. */
 .wl-knob { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; margin-bottom: 5px; }
-.wl-num {
+input.wl-num {
   width: 72px; height: 20px; text-align: right;
   font-family: var(--mono); font-size: 10.5px; padding: 1px 5px;
-  border: 1px solid var(--b0); border-radius: 4px;
+  border: 1px solid var(--b1); border-radius: 4px;
   background: color-mix(in srgb, var(--bg0) 55%, transparent); color: var(--fg0);
   transition: border-color .1s, background .1s;
 }
-.wl-num:hover { border-color: var(--b2); background: var(--bg0); }
-.wl-num:focus { border-color: var(--acc); background: var(--bg0); outline: none; }
+/* Table rows are 19px inside: a taller field loses its top and bottom border. */
+.wl-c input.wl-num { height: 18px; }
+input.wl-num:hover { border-color: var(--b2); background: var(--bg0); }
+input.wl-num:focus { border-color: var(--acc); background: var(--bg0); outline: none; }
 .wl-mult { font-size: 10px; color: var(--fg1); }
 .wl-total { margin-left: auto; font-size: 10px; color: var(--fg2); }
 .wl-table { display: grid; grid-template-columns: minmax(110px, 1fr) 176px 52px 64px 16px 14px; column-gap: 6px; align-items: center; font-size: 11px; }
-.wl-h { font-size: 10px; color: var(--fg2); font-weight: 500; padding: 1px 0 2px; border-bottom: 1px solid var(--b2); white-space: nowrap; }
+.wl-pair .wl-h, .mrows .mr-h { letter-spacing: 0.02em; } /* the tightest columns */
+.wl-h { padding: 1px 0 2px; border-bottom: 1px solid var(--b2); white-space: nowrap; }
 .wl-h.wl-blank { border-bottom-color: transparent; }
 .wl-c { border-bottom: 1px solid var(--b0); height: 19px; display: flex; align-items: center; min-width: 0; white-space: nowrap; overflow: hidden; }
 .wl-r { justify-content: flex-end; text-align: right; }
@@ -84,7 +87,15 @@
 .hm-compare > .cp { display: grid; gap: 6px; align-content: start; }
 .hm-cell { min-width: 0; }
 .hm-cell > .panel { margin-bottom: 0; }
-.mem-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 16px; align-items: center; }
+.mem-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 6px 16px; align-items: center; }
+.slider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 3px 16px; margin-top: 3px; }
+.slider { display: flex; align-items: center; gap: 5px; }
+.slider > label { min-width: 78px; white-space: nowrap; }
+.slider-grid .slider > label { min-width: 94px; }
+.slider input[type="range"] { flex: 1; min-width: 40px; }
+.slider .wl-num { width: 48px; }
+.slider-end { font: 9.5px var(--mono); color: var(--fg2); }
+.slider-unit { min-width: 18px; }
 @media (max-width: 1100px) { .hm-row { grid-template-columns: minmax(0, 1fr); } }
 
 /* Model rows: one shared grid, so every column lines up across models. */
@@ -116,7 +127,7 @@
   .mrows .mr-c[data-field]::before { content: attr(data-field); flex-basis: 100%; color: var(--fg2); font-size: 10px; }
   .mrows .mr-c.mr-spec[data-field] { grid-column: span 5; flex-direction: row; align-items: center; }
 }
-.mr-h { font-size: 10px; color: var(--fg2); font-weight: 500; padding: 1px 0 2px; border-bottom: 1px solid var(--b2); white-space: nowrap; }
+.mr-h { padding: 1px 0 2px; border-bottom: 1px solid var(--b2); white-space: nowrap; }
 .mr-h-blank { border-bottom-color: transparent; }
 .mr-c { padding: 2px 0; border-bottom: 1px solid var(--b0); min-width: 0; display: flex; align-items: center; min-height: 22px; overflow: clip; overflow-clip-margin: 3px; }
 .mr-fixed { font-family: var(--mono); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
@@ -204,9 +215,9 @@
 
 /* Step 3 scorecard: one row per model, three column groups. */
 .tech-summary { margin-top: 4px; }
-.tsc { display: grid; grid-template-columns: 12px minmax(200px, 1.5fr) 80px 72px 64px 66px minmax(200px, 1.6fr) minmax(220px, 1.7fr) 64px; column-gap: 12px; align-items: center; font-size: 11px; }
+.tsc { display: grid; grid-template-columns: 12px minmax(200px, 1.5fr) 80px 62px 68px 74px minmax(170px, 1.5fr) minmax(100px, 1fr) 48px 48px 28px 74px; column-gap: 10px; align-items: center; font-size: 11px; }
 .tsc-g { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--fg1); border-bottom: 1px solid var(--fg0); padding-bottom: 2px; white-space: nowrap; }
-.tsc-h { font-size: 10px; color: var(--fg2); padding: 2px 0; border-bottom: 1px solid var(--b2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tsc-h { padding: 2px 0; border-bottom: 1px solid var(--b2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tsc-c { height: 22px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--b0); min-width: 0; white-space: nowrap; overflow: hidden; }
 .tsc-r { justify-content: flex-end; text-align: right; }
 .tsc-c.M { font-size: 10.5px; }
@@ -226,10 +237,6 @@
   .tsc-verdict { width: min(100%, calc(100vw - 24px)); grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 12px; }
   .tv-bar { grid-column: 1 / -1; grid-row: 2; }
 }
-.tsc-pill { font: 600 9.5px var(--mono); padding: 0 5px; border-radius: 3px; letter-spacing: .03em; color: #fff; }
-.tsc-pill.sat { background: var(--amber); }
-.tsc-pill.ok { background: var(--acc2); }
-.tsc-pill.off { background: var(--fg2); }
 .tsc-rng { position: relative; display: block; flex: 1; height: 10px; }
 .tsc-rng .ln { position: absolute; top: 4px; height: 2px; background: var(--b2); }
 .tsc-rng .d { position: absolute; top: 1px; width: 8px; height: 8px; border-radius: 50%; margin-left: -4px; }
@@ -239,7 +246,9 @@
 /* Runtime memory is a normal cost, so it is hatched grey rather than amber. */
 i.mem-runtime { background: repeating-linear-gradient(135deg, var(--fg2) 0 2px, var(--bg0) 2px 4px); }
 .tsc-mem .bud { position: absolute; top: -2px; bottom: -2px; border-left: 1px dashed var(--fg0); }
-.tsc-v { font-size: 10px; color: var(--fg1); flex: 0 0 auto; min-width: 64px; text-align: right; }
+.tsc-v { font-size: 10px; color: var(--fg1); flex: 0 0 auto; min-width: 26px; text-align: left; }
+.tsc-v.low { text-align: right; }
+.tsc-ends { display: flex; justify-content: space-between; gap: 6px; }
 .tsc-foot { margin-top: 4px; font-size: 10px; }
 .chart-caption { margin-top: 2px; }
 

@@ -53,6 +53,7 @@ _static_gzip_lock = threading.Lock()
 _UNSCOPED_ENDPOINTS = {
     "static",
     "favicon",
+    "planner.components",
     "planner.explainer",
     "admin.admin",
     "admin.admin_login",

@@ -32,7 +32,7 @@
   {% if infos %}
   {% set multi_pool = state.gpus|length > 1 %}
   <div class="mrows{{ ' multi-pool' if multi_pool }}" role="table" aria-label="Models{{ ' · ' ~ label if label }}">
-    <div class="mr-h">Model</div>{% if multi_pool %}<div class="mr-h">On</div>{% endif %}<div class="mr-h">Weights</div><div class="mr-h">GPUs</div><div class="mr-h">Layout</div><div class="mr-h">Spec. dec.</div><div class="mr-h">Quality (0–1)</div><div class="mr-h">Warnings</div><div class="mr-h mr-h-blank"></div>
+    <div class="mr-h lead">Model</div>{% if multi_pool %}<div class="mr-h">On</div>{% endif %}<div class="mr-h">Weights</div><div class="mr-h">GPUs</div><div class="mr-h">Layout</div><div class="mr-h">Spec. dec.</div><div class="mr-h" title="0 to 1">Quality</div><div class="mr-h">Warnings</div><div class="mr-h mr-h-blank"></div>
     {% for info in infos %}
       {% set am = info.am %}
       {% set m = info.model %}

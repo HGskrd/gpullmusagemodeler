@@ -220,7 +220,7 @@ function renderDecisionReadout(visible, useCases, fmt) {
   }
   const target = decisionView.target;
   const head = '<tr><th>Model</th>' + useCases.map(u =>
-    `<th colspan="3">${escapeTooltipHtml(u.name)} · ${decisionLenLabel(u.len)} tok · ${fmt(u.peak_rps)}/s ${u.batch ? 'mean' : 'peak'}</th>`).join('') + '</tr>' +
+    `<th colspan="3" class="as-written">${escapeTooltipHtml(u.name)} · ${decisionLenLabel(u.len)} tok · ${fmt(u.peak_rps)}/s ${u.batch ? 'mean' : 'peak'}</th>`).join('') + '</tr>' +
     '<tr><th></th>' + useCases.map(() => '<th>capacity</th><th>response</th><th>headroom</th>').join('') + '</tr>';
   const rows = visible.map(m => `<tr><td><i style="background:${m.borderColor || m.color}"></i>${escapeTooltipHtml(m.short_label || m.label)}</td>` +
     useCases.map((u, index) => {

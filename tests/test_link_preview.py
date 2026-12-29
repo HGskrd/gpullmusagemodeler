@@ -96,6 +96,7 @@ def test_secondary_pages_have_tailored_link_previews():
     client = create_test_app().test_client()
     pages = {
         "/frontier": "Model frontier · GPU/LLM Usage Modeler",
+        "/components": "Design system · GPU/LLM Usage Modeler",
         "/explainer": "User guide · GPU/LLM Usage Modeler",
         "/use-cases": "Use cases · GPU/LLM Usage Modeler",
         "/econ/": "Demand & economics · GPU/LLM Usage Modeler",

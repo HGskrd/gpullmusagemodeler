@@ -5,7 +5,7 @@
 <div class="panel wl-compare" role="group" aria-label="Use cases, config A and B">
   <div class="wl-pair">
     <div></div><div class="wl-cfg">Config A</div><div class="wl-cfg">Config B</div><div></div>
-    <div class="wl-h">Use case</div>
+    <div class="wl-h lead">Use case</div>
     {% for _ in range(2) %}
     <div class="wl-h wl-r">Scale / day</div><div class="wl-h wl-r">{{ "Work units" if native else "Tokens" }}</div><div class="wl-h" title="When the demand arrives. Batch work runs in whatever hours are free.">When</div><div class="wl-h wl-blank"></div><div class="wl-h wl-blank"></div><div></div>
     {% endfor %}

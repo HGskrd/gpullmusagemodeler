@@ -1,0 +1,448 @@
+{# The design system: rules, foundations and every component on one page, outside
+   the calculator. Everything is styled by the app's own CSS. Small parts are written
+   here with their markup; larger ones include the app's partials, rendered from the
+   default scenario. static/components.js measures sizes, forces states and blocks writes. #}
+{% from 'partials/slider.html' import slider %}
+{% set toc = namespace(groups=[]) %}
+
+{% macro group(title) -%}
+{% set id = title|lower|replace(' ', '-') %}
+{% set toc.groups = toc.groups + [{'id': id, 'title': title, 'entries': []}] %}
+<h2 class="cx-group" id="{{ id }}">{{ title }}</h2>
+{%- endmacro %}
+
+{# `specs`: (label, selector) pairs whose height, type and corner are measured live. #}
+{% macro item(title, names, note, wide=false, source=true, specs=[]) -%}
+{% set id = 'c-' ~ title|lower|replace(' ', '-') %}
+{% set _ = toc.groups[-1]['entries'].append({'id': id, 'title': title}) %}
+{% set body = caller()|trim %}
+<section class="cx-item{{ ' wide' if wide }}" id="{{ id }}">
+  <div>
+    <h3>{{ title }}</h3>
+    {% if names %}<code>{{ names }}</code>{% endif %}
+    {% if note %}<p class="cx-note">{{ note }}</p>{% endif %}
+    {% for label, selector in specs %}<p class="cx-spec"><b>{{ label }}</b> <span data-spec="{{ selector }}"></span></p>{% endfor %}
+  </div>
+  <div class="cx-demo{{ ' cx-scroll' if wide }}">
+{{ body }}
+{% if source %}<details class="cx-src"><summary>Markup</summary><pre>{{ body|forceescape }}</pre></details>{% endif %}
+  </div>
+</section>
+{%- endmacro %}
+
+{% set content %}
+{{ group('Principles') }}
+{% call item('How it looks and why', '', '', wide=true, source=false) %}
+<div class="cx-rules">
+<div><b>Dense, one line per thing</b><p>Text is 10 to 11px and rows are 19 to 22px. Long text ends in … and keeps its full value in a tooltip.</p></div>
+<div><b>Words in Sans, figures in Mono</b><p>Figures are Plex Mono, right-aligned in a column, so digits line up.</p></div>
+<div><b>Lines before boxes</b><p>Results sit on the page under a dark rule. Only things you edit get a panel.</p></div>
+<div><b>Colour has a job</b><p>Blue acts or marks a difference. Green, amber and red judge. Everything else is grey.</p></div>
+<div><b>Inputs stay in view</b><p>Settings are never behind a modal. Details open in place, under the row they belong to.</p></div>
+<div><b>Units travel with numbers</b><p>A figure without a unit or a column heading is a bug.</p></div>
+</div>
+{% endcall %}
+
+{{ group('Foundations') }}
+{% call item('Surfaces', '--bg0 to --bg3', 'Each level sits on the one before it. Never skip one to make something louder.', source=false) %}
+<div class="cx-surface" style="background:var(--bg0);"><span>bg0 · page, cards, fields</span><div style="background:var(--bg1);"><span>bg1 · panels, table hover</span><div style="background:var(--bg2);"><span>bg2 · buttons, tracks, open row</span><div style="background:var(--bg3);"><span>bg3 · button hover</span></div></div></div></div>
+{% endcall %}
+{% call item('Colours', 'static/style.css :root', 'Values follow the theme. The number is contrast against the page; text needs 4.5.', source=false) %}
+<div class="cx-tokens">
+{% for token, use in [
+  ('--fg0', 'Main text, selected fill'), ('--fg1', 'Secondary text'), ('--fg2', 'Labels, units'),
+  ('--acc', 'Action, link, A/B difference'), ('--acc2', 'Good'), ('--amber', 'Caution'), ('--red', 'Bad, erase'),
+] %}
+<div class="cx-token"><i style="background:var({{ token }});"></i><code>{{ token }}</code><span>{{ use }} · <span class="M" data-token="{{ token }}"></span> · <span class="M" data-contrast="{{ token }}"></span></span></div>
+{% endfor %}
+</div>
+{% endcall %}
+{% call item('Demand outcomes', '--o-served --o-cloud --o-wrong --o-lost', 'Four fixed names and colours in every bar, chart and table. With cloud off, only Served and Lost appear.', source=false) %}
+<div class="cx-tokens">
+{% for token, name, use, cls in [('--o-served', 'Served', 'on your own GPUs', 'o-served'), ('--o-cloud', 'Sent to cloud', 'a model here fits, but the GPUs are full', 'o-cloud'), ('--o-wrong', 'Wrong model', 'no model here fits, so cloud does it', 'o-wrong'), ('--o-lost', 'Lost', 'not served at all; striped in bars', 'o-lost')] %}
+<div class="cx-token"><i class="{{ cls }}"></i><b>{{ name }}</b><span>{{ use }} · <span class="M" data-token="{{ token }}"></span></span></div>
+{% endfor %}
+</div>
+{% endcall %}
+{% call item('Model colours', 'data/ · one per model', 'A model keeps its colour in every dot, bar and line. Config B is told apart by a dashed line, not by a new colour.', source=false) %}
+<div class="cx-swatches">{% for color in MODELS.values()|map(attribute='color')|unique %}<i style="background:{{ color }};" title="{{ color }}"></i>{% endfor %}</div>
+<div class="cx-row" style="margin-top:8px;gap:5px;"><span class="dot" style="background:{{ MODELS.values()|map(attribute='color')|first }};"></span><span class="T">The 7px dot comes before every model name.</span></div>
+{% endcall %}
+{% call item('Lines', '--b0 --b1 --b2 --fg0', 'The heavier the line, the bigger the break.', source=false) %}
+<div class="cx-lines">
+{% for token, use in [('--b0', 'between rows'), ('--b1', 'around panels, fields and buttons'), ('--b2', 'under a table header, on hover'), ('--fg0', 'above a section or step')] %}
+<code>{{ token }}</code><i style="border-top:1px solid var({{ token }});"></i><span class="T">{{ use }}</span>
+{% endfor %}
+</div>
+{% endcall %}
+{% call item('Type', 'IBM Plex Sans · IBM Plex Mono', 'Weights are 400, 500 for controls and 600 for names and headings. “Used” counts rules in the app’s CSS.', source=false) %}
+<table class="dc-read cx-table"><thead><tr><th>Sample</th><th>Size</th><th class="cx-l">For</th><th>Used</th></tr></thead><tbody>
+{% for size, style, sample, use in [
+  ('20px', 'font:600 20px var(--mono);', '32%', 'Verdict of a config'),
+  ('17px', 'font:600 17px var(--mono);', '$12.4k', 'Headline figure'),
+  ('16px', 'font:600 16px var(--mono);letter-spacing:-.03em;', 'GPU/LLM Usage Modeler', 'Page title'),
+  ('13px', 'font:600 13px var(--sans);', 'Mistral Small 4', 'Name of a fleet card, second figure'),
+  ('12px', 'font:400 12px var(--sans);', 'Demand follows the working day.', 'Reading text, toasts, name being edited'),
+  ('11px', 'font:400 11px var(--sans);', 'Doc summarization', 'Default: rows, tabs, tables'),
+  ('10.5px', 'font:400 10.5px var(--mono);', '60,000', 'Buttons, fields, figures in a row'),
+  ('10px', 'font:500 10px var(--sans);', 'First token', 'Column headings, labels, chips'),
+  ('9.5px', 'font:500 9.5px var(--sans);', 'Export', 'Small buttons, tags'),
+  ('9px', 'font:600 9px var(--sans);letter-spacing:.05em;text-transform:uppercase;', 'Open weights', 'Group heading in a picker'),
+  ('8.5px', 'font:600 8.5px var(--mono);', 'NVLink 450 GB/s', 'Labels inside the machine drawing only'),
+] %}
+<tr><td><span style="{{ style }}">{{ sample }}</span></td><td>{{ size }}</td><td class="cx-l">{{ use }}</td><td data-count="font-size:{{ size }}"></td></tr>
+{% endfor %}
+</tbody></table>
+{% endcall %}
+{% call item('Headings', 'h1 h2 .step-title .mn-k', 'Capitals mark structure and head every table column. Names, sentences and units such as Gb/s keep their own case (.as-written).') %}
+<div class="cx-type">
+<span class="T">Page</span><h1>GPU/LLM Usage Modeler</h1>
+<span class="T">Step</span><span class="step-title">Hardware and models</span>
+<span class="T">Panel</span><h2 style="margin:0;">Hardware</h2>
+<span class="T">Group in a result</span><div class="mn-k" style="margin:0;">Tariff <span class="T">$ per million tokens</span></div>
+</div>
+{% endcall %}
+{% call item('Control heights', '', 'A row of controls shares one height.', source=false) %}
+<div class="cx-heights">
+{% for h, use in [(24, 'fields, menus, stepper on a card'), (22, 'buttons, fields in an editor'), (20, 'everything in a panel header'), (18, 'fields and switches in a table row')] %}
+<i style="height:{{ h }}px;"></i><span class="M">{{ h }}px</span><span class="T">{{ use }}</span>
+{% endfor %}
+</div>
+{% endcall %}
+{% call item('Spacing', '', 'Small even steps. Tighter inside a control, wider between groups.', source=false) %}
+<div class="cx-spaces">
+{% for s, use in [(3, 'swatch to its label'), (4, 'chips, text to its unit'), (6, 'columns in a row, header actions, panel to panel'), (8, 'form fields, inside a notice'), (12, 'panel sides, result columns'), (14, 'tabs, above a result step')] %}
+<i style="width:{{ s }}px;"></i><span class="M">{{ s }}px</span><span class="T">{{ use }}</span>
+{% endfor %}
+</div>
+{% endcall %}
+{% call item('Corners', '--r', 'Corners shrink with the object. Results, tables and bars have none.', source=false) %}
+<div class="cx-corners">
+{% for r, use in [('6px', 'panels, buttons, pickers'), ('5px', 'fields, switches, cards'), ('4px', 'chips, table fields'), ('3px', 'tags'), ('2px', 'model dots, swatches'), ('0', 'tables, bars, sections')] %}
+<div><i style="border-radius:{{ r }};"></i><span class="M">{{ r }}</span><span class="T">{{ use }}</span></div>
+{% endfor %}
+</div>
+{% endcall %}
+{% call item('Shadow and motion', '', 'Only things that float cast a shadow. Changes are quick or instant, and reduced-motion settings turn them off.', source=false) %}
+<div class="cx-row" style="gap:20px;">
+<div class="cx-float" style="box-shadow:0 6px 24px rgba(0,0,0,.18);">Picker</div>
+<div class="cx-float" style="box-shadow:0 8px 24px rgba(0,0,0,.18);">Toast</div>
+<table class="dc-read cx-table" style="width:auto;"><tbody><tr><td>Button hover and press</td><td>80 ms</td></tr><tr><td>Field border, tab colour</td><td>100 ms</td></tr><tr><td>Outcome bar resize</td><td>180 ms</td></tr><tr><td>Chart draw</td><td>280 ms</td></tr></tbody></table>
+</div>
+{% endcall %}
+{% call item('Glyphs', 'Text characters, no icon font', 'Give a button that is only a glyph an aria-label.', source=false) %}
+<div class="cx-glyphs">
+{% for g, use in [('▸', 'closed'), ('▾', 'open, or a menu'), ('✕', 'remove'), ('★', 'suggested option'), ('⚠', 'caution'), ('⇄', 'swap'), ('+', 'add'), ('−', 'one fewer'), ('→', 'from, to'), ('↗', 'opens a page'), ('●', 'full load'), ('○', 'alone'), ('×', 'times'), ('·', 'separates facts'), ('—', 'no value')] %}
+<div><b>{{ g }}</b><span class="T">{{ use }}</span></div>
+{% endfor %}
+</div>
+{% endcall %}
+{% call item('Window widths', '', 'Side-by-side panels go first, then columns, then rows stack.', source=false) %}
+<table class="dc-read cx-table"><tbody>
+<tr><td>1400px</td><td class="cx-l">widest the page gets</td></tr><tr><td>1100px</td><td class="cx-l">A and B results stack; units drop from the comparison</td></tr><tr><td>1000px</td><td class="cx-l">wide tables scroll in their own box</td></tr><tr><td>700px</td><td class="cx-l">A and B panels stack</td></tr><tr><td>520px</td><td class="cx-l">picker rows take two lines</td></tr>
+</tbody></table>
+{% endcall %}
+
+{{ group('Numbers and words') }}
+{% call item('Number formats', 'presentation/formatting.py', 'Use the filter, never a hand-made format. These cells are the filters’ real output.', source=false) %}
+<table class="dc-read cx-table"><thead><tr><th>Kind</th><th class="cx-l">Filter</th><th>Large</th><th>Medium</th><th>Small</th><th>None</th></tr></thead><tbody>
+<tr><td>Tokens, counts</td><td class="cx-l M">fmt_num</td><td>{{ 16000000000|fmt_num }}</td><td>{{ 750000|fmt_num }}</td><td>{{ 84|fmt_num }}</td><td>{{ 0|fmt_num }}</td></tr>
+<tr><td>A value you edit</td><td class="cx-l M">fmt_int</td><td>{{ 5000000|fmt_int }}</td><td>{{ 60000|fmt_int }}</td><td>{{ 50|fmt_int }}</td><td>{{ 0|fmt_int }}</td></tr>
+<tr><td>Money</td><td class="cx-l M">fmt_money</td><td>{{ 1250000|fmt_money }}</td><td>{{ 9315|fmt_money }}</td><td>{{ 0.2|fmt_money }}</td><td>{{ 0|fmt_money }}</td></tr>
+<tr><td>Price per million</td><td class="cx-l M">fmt_price_pm</td><td>{{ 20|fmt_price_pm }}</td><td>{{ 0.25|fmt_price_pm }}</td><td>{{ 0.004|fmt_price_pm }}</td><td>{{ 0|fmt_price_pm }}</td></tr>
+<tr><td>Share</td><td class="cx-l M">fmt_share</td><td>{{ 99.7|fmt_share }}</td><td>{{ 32|fmt_share }}</td><td>{{ 0.4|fmt_share }}</td><td>{{ 0|fmt_share }}</td></tr>
+<tr><td>Ratio</td><td class="cx-l M">fmt_mult</td><td>{{ 96.2|fmt_mult }}</td><td>{{ 12|fmt_mult }}</td><td>{{ 1.42|fmt_mult }}</td><td>{{ 0|fmt_mult }}</td></tr>
+</tbody></table>
+{% endcall %}
+{% call item('Writing', '', 'Short, factual, with the unit.', source=false) %}
+<table class="dc-read cx-table cx-write"><thead><tr><th>Rule</th><th class="cx-l">Write</th><th class="cx-l">Not</th></tr></thead><tbody>
+<tr><td>Buttons name the action</td><td class="cx-l">+ Add model</td><td class="cx-l">Submit</td></tr>
+<tr><td>Only the first word has a capital</td><td class="cx-l">Edit definitions</td><td class="cx-l">Edit Definitions</td></tr>
+<tr><td>Facts on one line are split by ·</td><td class="cx-l">6× H100 80GB SXM · 3 models</td><td class="cx-l">6x H100, 3 models</td></tr>
+<tr><td>Rates say per what</td><td class="cx-l">16.0B tokens/day</td><td class="cx-l">16.0B</td></tr>
+<tr><td>Empty means why, then what to do</td><td class="cx-l">No models yet. Add one, or let the planner recommend a set.</td><td class="cx-l">No data</td></tr>
+<tr><td>Estimates are called estimates</td><td class="cx-l">Acceptance is an unmeasured prior.</td><td class="cx-l">Benchmark result</td></tr>
+<tr><td>With cloud off, unserved is lost</td><td class="cx-l">68% lost</td><td class="cx-l">68% to cloud</td></tr>
+</tbody></table>
+{% endcall %}
+
+{{ group('Actions') }}
+{% call item('Buttons', 'button .acc .outline-acc .ghost .on', 'One blue button per panel, for adding or applying the best move. Ghost is for quiet actions beside it.', specs=[('Default', 'button.cx-m'), ('Small', 'button.sm')], source=false) %}
+<table class="cx-states"><thead><tr><th></th>{% for s in ['Rest', 'Hover', 'Focus', 'Disabled', 'Small'] %}<th>{{ s }}</th>{% endfor %}</tr></thead><tbody>
+{% for cls, name, label in [('', 'Default', 'Recommend'), ('acc', '.acc', '+ Add model'), ('outline-acc', '.outline-acc', 'Compare'), ('ghost', '.ghost', 'Export'), ('on', '.on', 'On')] %}
+<tr><th>{{ name }}</th><td><button type="button" class="cx-m {{ cls }}">{{ label }}</button></td><td><button type="button" class="{{ cls }}" data-state="hover" tabindex="-1">{{ label }}</button></td><td><button type="button" class="{{ cls }}" data-state="focus" tabindex="-1">{{ label }}</button></td><td><button type="button" class="{{ cls }}" disabled>{{ label }}</button></td><td><button type="button" class="{{ cls }} sm">{{ label }}</button></td></tr>
+{% endfor %}
+</tbody></table>
+{% endcall %}
+{% call item('Link button and remove', '.button-like .rm-btn', 'A link that goes to another page but sits among buttons. Remove turns red on hover and needs no confirmation.') %}
+<div class="cx-row">
+<a href="#" class="button-like">Link</a>
+<a href="#" class="button-like sm">Edit definitions</a>
+<button type="button" class="ghost sm rm-btn" aria-label="Remove">✕</button>
+<button type="button" class="ghost sm rm-btn" aria-label="Remove, hovered" data-state="hover">✕</button>
+</div>
+{% endcall %}
+{% call item('Two-click confirm', '[data-confirm] .armed', 'For actions that erase work. The first click asks, the second acts. Escape or clicking elsewhere cancels.') %}
+<span class="subbar-actions" style="margin:0;"><button type="button" class="ghost sm" data-confirm="Erase everything?">Start blank</button><button type="button" class="ghost sm armed">Erase everything?</button></span>
+{% endcall %}
+{% call item('Panel header', '.panel-head .panel-actions .auto-pick', 'Title left, actions right, all 20px tall. A menu and the button that applies it are joined.') %}
+<div class="panel" style="margin:0;">
+<div class="panel-head" style="margin:0;">
+<h2>Models</h2>
+<div class="panel-actions">
+<span class="auto-pick">
+<select class="auto-strategy-select" aria-label="Strategy"><option>Best value / GPU</option><option>Highest quality</option></select>
+<button type="button" class="sm">Recommend</button>
+</span>
+<button type="button" class="acc sm">+ Add model</button>
+</div>
+</div>
+</div>
+{% endcall %}
+
+{{ group('Inputs') }}
+{% call item('Text fields', 'input .u-input .wl-num', 'Figures are Mono, search is Sans. Add a frame when the value has a unit. The slim one is for table rows.', specs=[('Field', 'input.cx-m'), ('Table row', 'input.wl-num')], source=false) %}
+<table class="cx-states"><thead><tr><th></th><th>Rest</th><th>Hover</th><th>Focus</th></tr></thead><tbody>
+<tr><th>Text</th>{% for s in ['', 'hover', 'focus'] %}<td><input type="text" class="{{ 'cx-m' if not s }}" value="Doc summarization" aria-label="Text {{ s }}" data-state="{{ s }}"></td>{% endfor %}</tr>
+<tr><th>Search</th>{% for s in ['', 'hover', 'focus'] %}<td><input type="search" placeholder="Search models…" aria-label="Search {{ s }}" data-state="{{ s }}"></td>{% endfor %}</tr>
+<tr><th>.u-input</th>{% for s in ['', 'hover', 'focus'] %}<td><span class="u-input" data-state="{{ s }}"><span class="u-affix">$</span><input type="text" value="1.32" aria-label="Cost {{ s }}"><span class="u-affix r">/GPU·hr</span></span></td>{% endfor %}</tr>
+<tr><th>.wl-num</th>{% for s in ['', 'hover', 'focus'] %}<td><input type="text" class="wl-num" value="60,000" aria-label="Volume {{ s }}" data-state="{{ s }}"></td>{% endfor %}</tr>
+</tbody></table>
+{% endcall %}
+{% call item('Menus', 'select .prec-select .pick', 'Boxed when it stands alone or beside a button. Quiet, showing only its value, when it repeats down a table.', specs=[('Boxed', 'select.cx-m'), ('Quiet', '.pick')], source=false) %}
+<table class="cx-states"><thead><tr><th></th><th>Rest</th><th>Hover</th><th>Focus</th></tr></thead><tbody>
+<tr><th>select</th>{% for s in ['', 'hover', 'focus'] %}<td><select class="{{ 'cx-m' if not s }}" aria-label="Scale model {{ s }}" data-state="{{ s }}"><option>Linear</option><option>Quadratic</option></select></td>{% endfor %}</tr>
+<tr><th>.pick</th>{% for s in ['', 'hover', 'focus'] %}<td><label class="pick" data-state="{{ s }}"><span class="lbl">200 Gb/s per GPU</span><span class="car">▾</span><select aria-label="Network {{ s }}"><option>200 Gb/s per GPU</option><option>400 Gb/s per GPU</option></select></label></td>{% endfor %}</tr>
+</tbody></table>
+{% endcall %}
+{% call item('Stepper', '.qty', 'Counts of hardware, where one more or one fewer is the usual change.', specs=[('Stepper', '.qty')]) %}
+<div class="qty"><button type="button" aria-label="Remove one">−</button><input type="number" min="0" value="6" aria-label="GPU count"><button type="button" aria-label="Add one">+</button></div>
+{% endcall %}
+{% call item('Slider', 'partials/slider.html', 'For a rough share. The ends of the scale are always shown, and the value can be typed.') %}
+<div style="max-width:380px;">
+{{ slider('demo-range', 'gpu_mem_util', 'Share of device memory the runtime may use', 50, 98, 90, '/settings/mu', {}, scale=0.01, decimals=2) }}
+</div>
+{% endcall %}
+{% call item('Checkboxes', '.as-sw .cap-chip', 'Plain for page-wide switches, boxed for a set of requirements.') %}
+<div class="cx-row">
+<label class="as-sw"><input type="checkbox" checked> Cloud fallback</label>
+<label class="as-sw off"><input type="checkbox"> Cloud fallback</label>
+<label class="cap-chip on"><input type="checkbox" checked>≥128k ctx</label>
+<label class="cap-chip"><input type="checkbox">Tool use</label>
+</div>
+{% endcall %}
+{% call item('Editor fields', '.uf .uf-g .uf-r', 'Label left, value right, grouped under a rule. Opens under the row it edits.') %}
+<div class="uf"><div class="uf-cols" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));">
+<div class="uf-g"><h4>Demand</h4>
+<div class="uf-r"><label for="demo-uf-1">Start scale</label><span><input type="text" class="val-input" id="demo-uf-1" value="60,000">documents</span></div>
+<div class="uf-r"><label for="demo-uf-2">Max price</label><span>$<input type="text" class="val-input" id="demo-uf-2" value="0.90">/M</span></div></div>
+<div class="uf-g"><h4>Request</h4>
+<div class="uf-r"><label for="demo-uf-3">Input</label><span><select id="demo-uf-3"><option>Long doc</option><option>Chat</option></select></span></div>
+<div class="uf-r"><span>Per day</span><span class="M">1.5B</span></div></div>
+</div></div>
+{% endcall %}
+
+{{ group('Choices') }}
+{% call item('Segmented control', '.seg-ctl .seg', 'Two to four short options, one chosen, all visible. Use .seg inside table rows.', specs=[('.seg-ctl', '.seg-ctl'), ('.seg', '.seg')]) %}
+<div class="cx-row">
+<div class="seg-ctl" role="group" aria-label="Kind"><button type="button" aria-pressed="true">LLM</button><button type="button" aria-pressed="false">ASR</button><button type="button" aria-pressed="false">Embedding</button></div>
+<span class="seg" role="group" aria-label="Layout"><button type="button" class="sm" aria-pressed="false">DP2</button><button type="button" class="sm" aria-pressed="true">TP2★</button><button type="button" class="sm" aria-pressed="false">PP2</button></span>
+</div>
+{% endcall %}
+{% call item('Chips', '.dc-chip .dc-chip.uv', 'Line chips show or hide a chart series and double as its legend. Filled chips switch a filter on.', specs=[('Chip', '.dc-chip')]) %}
+<div class="cx-row">
+<button type="button" class="dc-chip" aria-pressed="true"><i style="background:var(--acc);"></i>Gemma 4 31B</button>
+<button type="button" class="dc-chip" aria-pressed="false"><i style="background:var(--acc2);"></i>Qwen 3.8 27B</button>
+<button type="button" class="dc-chip uv" aria-pressed="true">Per user</button>
+<button type="button" class="dc-chip uv" aria-pressed="false">Total</button>
+</div>
+{% endcall %}
+{% call item('Tabs', '.app-tabs .tabs', 'Page navigation on top, views of one chart or table below.') %}
+<nav class="app-tabs" aria-label="Demo pages" style="margin-bottom:12px;"><a href="#" class="on" data-label="Calculator">Calculator</a><a href="#" data-label="Model frontier">Model frontier</a><a href="#" data-label="Use cases">Use cases</a></nav>
+<div class="tabs" role="group" aria-label="Demo views"><button type="button" aria-pressed="true">User Pareto</button><button type="button" aria-pressed="false">User capacity</button><button type="button" aria-pressed="false">Memory</button></div>
+{% endcall %}
+{% call item('Pickers', '.picker-wrap .picker', 'Searchable lists that open under their button. These load the real catalog. Rows that do not pass a filter dim instead of vanishing.', source=false) %}
+<div class="cx-row">
+<div class="picker-wrap"><button type="button" class="acc sm" data-picker="gpu" aria-expanded="false" onclick="togglePicker(this, '/picker/gpu?panel=A')">+ Add GPU</button></div>
+<div class="picker-wrap"><button type="button" class="acc sm" data-picker="model" aria-expanded="false" onclick="togglePicker(this, '/picker/model?panel=A')">+ Add model</button></div>
+<div class="picker-wrap"><button type="button" class="acc sm" data-picker="project" aria-expanded="false" onclick="togglePicker(this, '/picker/project?panel=A')">+ Add use case</button></div>
+</div>
+{% endcall %}
+{% call item('Disclosure', 'details .uf-more .econ-fold .mr-more', '▸ closed, ▾ open. A bordered label when it hides a whole section, plain text when it hides detail.') %}
+<div style="display:grid;gap:8px;">
+<details class="econ-fold"><summary><span class="econ-fold-show">Show economics</span><span class="econ-fold-hide">Hide economics</span><span class="T">value of the demand served, cloud spend, lost demand</span></summary><p class="T">Section content.</p></details>
+<details class="ov-more"><summary>3 more moves</summary><p class="T">Detail.</p></details>
+</div>
+{% endcall %}
+
+{{ group('Status') }}
+{% call item('Labels', '.tag .mr-tag .no-cloud-tag .usecase-key', 'Tinted for a state, everywhere; outlined for a caution or a plain fact.') %}
+<div class="cx-row">
+<span class="tag good">OK</span>
+<span class="tag warn">Saturated</span>
+<span class="tag bad">Not runnable</span>
+<span class="tag muted">Idle</span>
+</div>
+<div class="cx-row">
+<span class="mr-tag">Unmeasured</span>
+<span class="mr-tag info">MoE</span>
+<span class="no-cloud-tag">no cloud · unserved demand is lost</span>
+<span class="usecase-key">summarize</span>
+</div>
+{% endcall %}
+{% call item('Messages', '.toast .estimate-warning .warn .evidence-note', 'Red toast for a failed action, neutral when it worked. Banner for a result that is incomplete. Small note beside the setting it concerns.') %}
+<div class="cx-row"><div class="toast" role="note">Select a DGX Spark pool.</div><div class="toast info" role="note">Report copied to clipboard.</div></div>
+<div class="estimate-warning" role="note" style="margin:8px 0;"><div><strong>Economics incomplete.</strong> <span class="T">TCO is unset, so spend and margin are hidden.</span></div><a href="#">Set TCO</a></div>
+<div class="warn" style="width:fit-content;">⚠ Acceptance is an unmeasured prior.</div>
+<div class="evidence-note">Volumes come from published case studies.</div>
+{% endcall %}
+{% call item('Empty and busy', '.T .htmx-request', 'An empty panel says what to do next in grey text, without an illustration. While a change is loading, the old content dims and stays put.') %}
+<div class="panel" style="margin:0 0 6px;"><h2>Models</h2><div class="T" style="padding:6px 2px;">No models yet. Add one, or let the planner recommend a set.</div></div>
+<div class="picker" style="position:static;box-shadow:none;"><button type="button" class="item"><span class="dot" style="background:var(--acc);"></span><span>Gemma 4 31B</span><span class="T">31B</span></button><button type="button" class="item htmx-request"><span class="dot" style="background:var(--acc2);"></span><span>Qwen 3.8 27B</span><span class="T">adding</span></button></div>
+{% endcall %}
+{% call item('Hint', '.tip', 'A dotted underline means hovering explains the term.') %}
+<span class="T tip" title="Total cost of ownership per GPU-hour">TCO</span>
+{% endcall %}
+
+{{ group('Layout') }}
+{% call item('Page frame', '.topbar .subbar', 'Title and pages, then settings that affect everything, then numbered steps.', wide=true) %}
+<div class="topbar"><div class="topbar-brand"><h1>GPU/LLM Usage Modeler</h1><p class="T">Accelerator roofline and capacity planner</p></div><nav class="app-tabs" aria-label="Frame demo"><a href="#" class="on" data-label="Calculator">Calculator</a><a href="#" data-label="Use cases">Use cases</a></nav></div>
+<div class="subbar" style="margin:0;"><div class="assumptions"><span class="as-k">Assumptions</span><label class="as-sw"><input type="checkbox" checked> Cloud fallback</label><span class="as-steps"><a href="#">1 Hardware and models</a><a href="#">2 Workload</a></span></div><div class="subbar-actions"><span class="tb-k">Scenario</span><button type="button" class="sm">Export</button><button type="button" class="sm">Import</button></div></div>
+{% endcall %}
+{% call item('Step heading', '.step-head', 'Numbers the page and sums the step up on the right.') %}
+<div class="step-head" style="margin:0;"><span class="step-n">1</span><span class="step-title">Hardware and models</span><span class="step-sum">6× H100 80GB SXM · 3 models · $190/day</span></div>
+{% endcall %}
+{% call item('Panel and card', '.panel .card', 'A panel holds one thing you edit; cards are the items inside it. Never a panel in a panel.') %}
+<div class="panel" style="margin:0;"><h2>Hardware</h2><div class="card">H100 80GB SXM</div></div>
+{% endcall %}
+{% call item('Result section', '.econ-card', 'Results have no box: a dark rule, a heading and one line of explanation.') %}
+<div class="econ-card" style="margin:0;padding-bottom:0;"><h2>Deployed models</h2><p class="econ-card-sub">Each row shows the share of deployment time booked.</p></div>
+{% endcall %}
+{% call item('A and B', '.compare-container .cp', 'A is always left. A 2px line divides them, and controls sit at the same height on both sides.') %}
+<div class="compare-container"><div class="cp"><div class="panel" style="margin:0;"><h2 style="margin:0;">Models · config A</h2></div></div><div class="cp"><div class="panel" style="margin:0;"><h2 style="margin:0;">Models · config B</h2></div></div></div>
+{% endcall %}
+{% call item('Reading text', '.docs-section .kv', 'The user guide. 12px, at most 110 characters wide.') %}
+<div class="docs-section" style="padding-bottom:0;"><h2>Capacity</h2><p>Capacity is what a deployment can serve in a day. Set it with <code>gpu_mem_util</code>, or press <kbd>/</kbd> to search.</p>
+<dl class="kv"><dt>TP</dt><dd>Tensor parallelism: one model split across GPUs.</dd><dt>DP</dt><dd>Data parallelism: one full copy per GPU.</dd></dl></div>
+{% endcall %}
+
+{{ group('Tables and figures') }}
+{% call item('Readout table', '.dc-read', 'Exact values under a chart. First column Sans and left, the rest Mono and right.', specs=[('Cell', '.dc-read td + td')]) %}
+<table class="dc-read"><thead><tr><th>Model</th><th>tok/s per user</th><th>Users</th><th>First token</th></tr></thead><tbody><tr><td><i style="background:var(--acc);"></i>Gemma 4 31B</td><td>84</td><td>32</td><td>210 ms</td></tr><tr><td><i style="background:var(--acc2);"></i>Qwen 3.8 27B</td><td class="bad">18</td><td>64</td><td>340 ms</td></tr></tbody></table>
+{% endcall %}
+{% call item('Report table', '.projection-table .sortable-table', 'Full-page economics. The heading you sorted by carries the arrow.') %}
+<div class="table-scroll"><table class="projection-table sortable-table" style="min-width:0;"><thead><tr><th>Swap</th><th class="sort-desc" data-col="1">Margin / day</th><th data-col="2">Lost / day</th></tr></thead><tbody><tr><td>Mistral Small 4 → <strong>Gemma 4 31B</strong></td><td class="good">+$6,015</td><td>$35.1k</td></tr><tr><td>Qwen 3.5 35B → <strong>Gemma 4 31B</strong></td><td class="bad">-$310</td><td class="muted">—</td></tr></tbody></table></div>
+{% endcall %}
+{% call item('Row with an action', '.mt', 'What to change, what it brings, and the button. Only the best move is blue.') %}
+<div class="mt no-cloud"><span class="mt-h"></span><span class="mt-h lead">Change</span><span class="mt-h r">Margin / day</span><span class="mt-h r">Recovered</span><span class="mt-h"></span>
+<span class="mt-ic swap" aria-hidden="true">⇄</span><span class="mt-t">Mistral Small 4 → <b>Gemma 4 31B</b></span><span class="r good">+$6,015</span><span class="r">$6,015</span><span><button type="button" class="acc sm">Apply</button></span>
+<span class="mt-ic grow" aria-hidden="true">+</span><span class="mt-t">2 H100 to <b>Qwen 3.5 35B</b></span><span class="r good">+$3,480</span><span class="r">—</span><span><button type="button" class="sm">Apply</button></span></div>
+{% endcall %}
+{% call item('Choice grid', '.pm-grid', 'Two settings at once. The outline is the current choice, green is the best, plain grey cannot run.') %}
+<table class="pm-grid"><thead><tr><th>Machines × GPUs</th><th class="as-written">200 Gb/s</th><th class="as-written">400 Gb/s</th></tr></thead><tbody><tr><th>1 × 8</th><td class="cur"><span class="M">8.3B</span><span class="pm-d">now</span></td><td class="best"><span class="M">8.7B</span><span class="pm-star">★</span><span class="pm-d">+5%</span></td></tr><tr><th>2 × 4</th><td><span class="M">8.1B</span><span class="pm-d">−2%</span></td><td class="pm-blocked"><strong>Infeasible</strong></td></tr></tbody></table>
+{% endcall %}
+{% call item('Headline figures', '.kn-k .kn-v .kn-s', 'Label above, figure, then what it is made of. Colour only the figure that is good or bad news.') %}
+<div class="kpi-nums"><div><div class="kn-k">Value served / day</div><div class="kn-v kn-good">$9,315</div><div class="kn-s">margin $9,125 · 49× cost</div></div><div><div class="kn-k">Served on your GPUs</div><div class="kn-v">32%</div><div class="kn-s">of 16.0B tokens/day</div></div><div><div class="kn-k">Lost / day</div><div class="kn-v kn-bad">$41.1k</div><div class="kn-s">68% of tokens</div></div></div>
+{% endcall %}
+
+{{ group('Charts and bars') }}
+{% call item('Demand outcome bar', '.fate-bar .fate-legend', 'Always in this order. A part too thin for its number shows none.') %}
+<div class="fate-bar"><span class="fate-seg served" style="flex:62;">62%</span><span class="fate-seg spilled" style="flex:20;">20%</span><span class="fate-seg leaked" style="flex:8;">8%</span><span class="fate-seg destroyed" style="flex:10;">10%</span></div>
+<div class="fate-legend"><span><i class="sw served"></i>Served</span><span><i class="sw spilled"></i>Sent to cloud</span><span><i class="sw leaked"></i>Wrong model</span><span><i class="sw destroyed"></i>Lost</span></div>
+{% endcall %}
+{% call item('Small bars', '.membar .tsc-rng .mr-qbar .meter .dist-bar', 'Each answers one question in the height of a row, with the exact figure beside it.') %}
+<div style="display:grid;grid-template-columns:130px minmax(0,320px);gap:10px;align-items:center;">
+<span class="T">Fits in memory?</span><span class="membar"><i style="width:55%;background:var(--acc);"></i><i class="mem-runtime" style="width:6%;"></i><i style="width:29%;background:var(--acc);opacity:.35;"></i><span class="membudget" style="left:90%;"></span></span>
+<span class="T">Full load to alone</span><span class="tsc-rng"><span class="ln" style="left:30%;width:40%;"></span><span class="d full" style="left:30%;background:var(--acc);"></span><span class="d alone" style="left:70%;border-color:var(--acc);"></span></span>
+<span class="T">Score, 0 to 1</span><span class="mr-q"><span class="mr-qbar"><i style="width:55%;"></i></span><span class="M">0.55</span></span>
+<span class="T">How full?</span><div><div class="meter"><div class="m-fill-ok" style="width:62%;"></div></div><div class="meter-label"><span>62% utilized</span><span>5.1B / 8.3B tokens/day</span></div></div>
+<span class="T">Saturated</span><div class="meter"><div class="m-fill-warn" style="width:100%;"></div></div>
+<span class="T">Mix of lengths</span><div class="dist-bar" style="margin:0;"><span style="width:20%;background:var(--acc);opacity:.35;"></span><span style="width:50%;background:var(--acc);opacity:.65;"></span><span style="width:30%;background:var(--acc);"></span></div>
+</div>
+{% endcall %}
+{% call item('Line chart', 'static/chart_style.js', 'Faint grid, 10px axis text, no legend box: line chips or labels at the line end name the series. Config B is dashed. Hover for exact values.', source=false) %}
+<div id="demoChart" style="height:240px;" role="img" aria-label="Example chart: speed per user falls as users increase"></div>
+{% endcall %}
+
+{{ group('Assembled') }}
+{% call item('Hardware panel', 'partials/panel_cluster.html', 'The parts above as the calculator puts them together, from the default scenario.', wide=true, source=false) %}
+{% with panel='A', state=A, label='' %}{% include "partials/panel_cluster.html" %}{% endwith %}
+{% endcall %}
+{% call item('Models panel', 'partials/panel_models.html', 'One line per model. Open the arrow for every other setting.', wide=true, source=false) %}
+{% with panel='A', state=A, label='' %}{% include "partials/panel_models.html" %}{% endwith %}
+{% endcall %}
+{% call item('Memory panel', 'partials/panel_memory.html', 'Memory budget, engine settings and use per GPU.', wide=true, source=false) %}
+{% with panel='A', state=A, label='' %}{% include "partials/panel_memory.html" %}{% endwith %}
+{% endcall %}
+{% call item('Use cases panel', 'partials/use_cases_panel.html', 'Company size, then one row per use case.', wide=true, source=false) %}
+{# Its own panel name keeps input ids apart from the comparison below. #}
+{% with panel='demo', state=A, label='', B=none %}{% include "partials/use_cases_panel.html" %}{% endwith %}
+{% endcall %}
+{% if B %}
+{% call item('A and B comparison', 'partials/workload_compare.html', 'Values that differ are blue.', wide=true, source=false) %}
+{% include "partials/workload_compare.html" %}
+{% endcall %}
+{% endif %}
+{% call item('Technical result', 'partials/tech_summary.html', 'Verdict per config, then one row per model.', wide=true, source=false) %}
+{% include "partials/tech_summary.html" %}
+{% endcall %}
+{% call item('Economic result', 'partials/econ/kpi.html usecases.html money.html', 'Headline numbers, a sortable table and the flow of value.', wide=true, source=false) %}
+{% with ep=ECON_A, state=A, panel='A' %}
+<div data-econ-panel="A" data-econ-json="{{ ep.charts_json }}">
+{% include "partials/econ/kpi.html" %}
+{% include "partials/econ/usecases.html" %}
+{% include "partials/econ/money.html" %}
+</div>
+{% endwith %}
+{% endcall %}
+{{ group('Choices to make') }}
+{% macro weak(title, problem, why, options) -%}
+{% call item(title, problem, why, wide=true, source=false) %}
+<div class="cx-options">{% for name, body in options %}<div><b class="cx-option">{{ name }}</b>{{ body }}</div>{% endfor %}</div>
+{% endcall %}
+{%- endmacro %}
+{% macro name_rows(cls) -%}
+<div class="wk-name {{ cls }}"><div class="tsc-h lead">Model</div>{% for color, name, setup in [('#a0522d', 'Mistral Small 4 119B-A6.5B', '2× H100 · TP2 · FP8'), ('#8fbc5a', 'Gemma 4 26B-A4B', '2× H100 · TP2 · BF16'), ('#a9cfe0', 'Nemotron 3 Nano Omni 30B-A3B', '2× H100 · TP2 · BF16')] %}<div class="tsc-c" title="{{ name }} · {{ setup }}"><span class="dot" style="background:{{ color }};"></span><b class="ell">{{ name }}</b><span class="tsc-sub M">{{ setup }}</span></div>{% endfor %}</div>
+{%- endmacro %}
+{{ weak('Model name in the result', 'The size is what gets cut', 'The name gives way to the setup, so long names lose the end that tells versions apart. Shown at the column width of a 1280px window.', [('Today', name_rows('')), ('A · Name first, setup shortens', name_rows('wk-first')), ('B · Setup on a second line', name_rows('wk-two'))]) }}
+{% endset %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false}'>
+<title>GPU/LLM Usage Modeler · design system</title>
+{% set meta_title = 'Design system · GPU/LLM Usage Modeler' %}
+{% set meta_description = 'Rules, foundations and every component of the GPU/LLM Usage Modeler, on one page.' %}
+{% include "partials/meta_head.html" %}
+{% include 'planner_css.html' %}
+<link rel="stylesheet" href="{{ url_for('static', filename='econ.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='components.css') }}">
+<script src="{{ url_for('static', filename='components.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/htmx.min.js') }}" defer></script>
+</head>
+<body>
+<div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+<header class="cx-head">
+  <div>
+    <h1>Design system</h1>
+    <p class="T">Rules, foundations and every component. Controls respond, but nothing here changes a scenario.</p>
+  </div>
+  <div class="seg-ctl" role="group" aria-label="Theme"><button type="button" data-theme-choice="system">System</button><button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button></div>
+  <a href="{{ url_for('planner.index') }}">Open the calculator</a>
+</header>
+<div class="cx">
+  <nav class="cx-nav" aria-label="Design system">
+    {% for g in toc.groups %}<b>{{ g.title }}</b>{% for entry in g.entries %}<a href="#{{ entry.id }}">{{ entry.title }}</a>{% endfor %}{% endfor %}
+  </nav>
+  <main>{{ content }}</main>
+</div>
+<script src="{{ url_for('static', filename='gpu_picker.js') }}" defer></script>
+<script src="{{ url_for('static', filename='chart_style.js') }}" defer></script>
+{% include 'planner_js.html' %}
+<script src="{{ url_for('static', filename='econ.js') }}" defer></script>
+</body>
+</html>

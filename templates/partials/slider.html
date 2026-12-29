@@ -1,0 +1,16 @@
+{# One slider: label, the two ends of its scale, and a value that can be typed.
+   `scale` turns slider steps into the number shown; `zero` names a 0 that means
+   something else ("auto", "Legacy"). static/app.js keeps both controls in step. #}
+{% macro slider(id, label, tip, lo, hi, value, post, vals, scale=1, decimals=0, unit='', step=1, zero='') -%}
+{% macro show(v) %}{{ ('%.' ~ decimals ~ 'f')|format(v * scale) }}{% endmacro %}
+<div class="slider">
+  <label class="T tip" for="{{ id }}" title="{{ tip }}">{{ label }}</label>
+  <span class="slider-end">{{ zero.lower() if zero and lo == 0 else show(lo) }}</span>
+  <input id="{{ id }}" type="range" step="{{ step }}" min="{{ lo }}" max="{{ hi }}" value="{{ value }}" name="value"
+         hx-post="{{ post }}" hx-target="#main-content" hx-trigger="change" hx-vals='{{ vals|tojson }}'
+         data-live-target="#{{ id }}-value" data-live-scale="{{ scale }}" data-live-decimals="{{ decimals }}"{% if zero %} data-live-zero="{{ zero }}"{% endif %}>
+  <span class="slider-end">{{ show(hi) }}</span>
+  <input id="{{ id }}-value" class="wl-num" type="text" inputmode="decimal" autocomplete="off" value="{{ zero if zero and value == 0 else show(value) }}" aria-label="{{ label }}, value" data-slider-value="#{{ id }}">
+  <span class="slider-unit T">{{ unit if not (zero and value == 0) }}</span>
+</div>
+{%- endmacro %}

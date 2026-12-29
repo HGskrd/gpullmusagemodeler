@@ -46,7 +46,7 @@
   <div class="{{ 'wl-cols' if half < n }}">
     {% for part in [state.projects[:half], state.projects[half:]] if part %}
     <div class="wl-table" role="group" aria-label="Use cases{{ ', continued' if not loop.first }}">
-      <div class="wl-h">Use case</div><div class="wl-h wl-r">Scale / day</div><div class="wl-h wl-r">{{ "Work units" if native else "Tokens" }}</div><div class="wl-h" title="When the demand arrives. Batch work runs in whatever hours are free.">When</div><div class="wl-h wl-blank"></div><div class="wl-h wl-blank"></div>
+      <div class="wl-h lead">Use case</div><div class="wl-h wl-r">Scale / day</div><div class="wl-h wl-r">{{ "Work units" if native else "Tokens" }}</div><div class="wl-h" title="When the demand arrives. Batch work runs in whatever hours are free.">When</div><div class="wl-h wl-blank"></div><div class="wl-h wl-blank"></div>
       {% for proj in part %}
       {% include "partials/use_case_name.html" %}
       {% include "partials/use_case_cells.html" %}

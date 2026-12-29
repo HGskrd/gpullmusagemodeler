@@ -33,9 +33,11 @@ function hydrateHtmx(root) {
  *   data-live-scale    Multiplier applied to slider value before display (default 1)
  *   data-live-decimals Decimal places (default 0)
  *   data-live-suffix   Appended to the formatted number (default "")
+ *   data-live-zero     Word shown instead of 0, e.g. "auto"
  *   data-live-format   "fmt_num" or "log2-tok" — special formatters
  */
 function formatLiveValue(slider, raw) {
+  if (raw === 0 && slider.dataset.liveZero) return slider.dataset.liveZero;
   const fmt = slider.dataset.liveFormat;
   if (fmt === 'log2-tok') {
     return Math.round(Math.pow(2, raw)).toLocaleString();
@@ -75,10 +77,28 @@ function bindLiveSliders(root) {
   });
 }
 
-function showToast(message) {
+/* A slider's typed value moves the slider, which clamps it to the scale and saves it. */
+document.addEventListener('change', e => {
+  const field = e.target.closest?.('[data-slider-value]');
+  if (!field) return;
+  const slider = document.querySelector(field.dataset.sliderValue);
+  const zero = slider.dataset.liveZero;
+  const text = field.value.trim();
+  // "16,384" is thousands, "0,9" a decimal comma; a typed unit is ignored.
+  const number = text.replace(/,(?=\d{3}\b)/g, '').replace(',', '.').replace(/[^\d.-]/g, '');
+  const typed = zero && text.toLowerCase() === zero.toLowerCase() ? 0 : Number(number || NaN);
+  const before = slider.value;
+  if (Number.isFinite(typed)) slider.value = Math.round(typed / Number(slider.dataset.liveScale || 1));
+  field.value = formatLiveValue(slider, Number(slider.value));
+  if (slider.value !== before) slider.dispatchEvent(new Event('change', { bubbles: true }));
+});
+
+/* Red is for failures; pass 'info' when the action worked. */
+function showToast(message, tone = '') {
   const toast = document.getElementById('toast');
   if (!toast || !message) return;
   toast.textContent = message;
+  toast.className = `toast ${tone}`.trim();
   toast.hidden = false;
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => { toast.hidden = true; }, 3200);

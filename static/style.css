@@ -8,6 +8,7 @@
 @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 600; font-display: fallback; src: url('vendor/fonts/ibm-plex-mono-latin-600-normal.woff2') format('woff2'); }
 
 :root {
+  color-scheme: light dark;
   --sans: 'IBM Plex Sans', -apple-system, sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --r: 6px; --rl: 10px;
@@ -96,6 +97,7 @@ body {
   box-shadow: 0 8px 24px rgba(0,0,0,0.18);
   font-size: 12px;
 }
+.toast.info { border-color: var(--b2); background: var(--bg0); }
 
 h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.03em; font-family: var(--mono); }
 h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg2); margin-bottom: 5px; }
@@ -117,7 +119,7 @@ button {
 }
 button:hover { background: var(--bg3); }
 button:active { transform: scale(.97); }
-button:disabled { opacity: .28; cursor: not-allowed; }
+button:disabled { opacity: .45; cursor: not-allowed; }
 button.on { background: var(--fg0); color: var(--bg0); border-color: var(--fg0); }
 button.acc { background: var(--acc); color: white; border-color: var(--acc); }
 button.acc:hover { filter: brightness(1.08); }
@@ -259,8 +261,10 @@ input[type="range"]::-webkit-slider-thumb {
 .qty input[type="number"] {
   width: 38px; min-width: 38px; height: 100%;
   border: none; border-radius: 0; background: var(--bg0);
-  text-align: center; padding: 0 2px;
+  text-align: center; padding: 0 2px; appearance: textfield;
 }
+/* The − and + beside it do this job; hidden arrows pushed the number off centre. */
+.qty input::-webkit-inner-spin-button { appearance: none; margin: 0; }
 
 .compare-container { display: flex; gap: 0; }
 .compare-container > .cp { flex: 1; min-width: 0; }
@@ -363,7 +367,7 @@ input[type="range"]::-webkit-slider-thumb {
 /* The strategy and the button that applies it are one control. */
 .auto-pick { display: inline-flex; }
 .auto-pick > select { border-radius: var(--r) 0 0 var(--r); }
-.auto-pick > select:disabled { opacity: .28; cursor: not-allowed; }
+.auto-pick > select:disabled { opacity: .45; cursor: not-allowed; }
 .auto-pick > button.sm { border-radius: 0 var(--r) var(--r) 0; margin-left: -1px; }
 .auto-pick > :is(select, button):is(:hover, :focus-visible) { position: relative; z-index: 1; }
 .picker {
@@ -457,8 +461,18 @@ input[type="range"]::-webkit-slider-thumb {
   border-bottom: 1px solid var(--b0);
   font-family: var(--mono);
 }
-.projection-table th { font-weight: 600; color: var(--fg2); font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
-.projection-table th:first-child, .projection-table td:first-child { text-align: left; font-family: var(--sans); }
+.projection-table th:first-child, .projection-table td:first-child { text-align: left; }
+.projection-table td:first-child { font-family: var(--sans); }
+
+/* Column headings of every table: capitals in Mono, the first column in Sans.
+   .as-written keeps names, and units where case matters (Gb/s is not GB/s). */
+:is(.projection-table, .dc-read, .uc-table, .ucl, .pm-grid, .spark-table) thead th,
+:is(.wl-h, .mr-h, .tsc-h, .mt > .mt-h) {
+  font: 600 10px var(--mono); color: var(--fg2); text-transform: uppercase; letter-spacing: 0.04em;
+}
+:is(.projection-table, .dc-read, .uc-table, .ucl, .pm-grid, .spark-table) thead th:first-child,
+:is(.wl-h, .mr-h, .tsc-h, .mt > .mt-h).lead { font-family: var(--sans); }
+thead th.as-written, thead th .as-written { text-transform: none; letter-spacing: 0; }
 .projection-table td.good { color: var(--acc2); }
 .projection-table td.warn { color: var(--amber); }
 .projection-table td.bad  { color: var(--red); }
@@ -521,6 +535,8 @@ input.pr-name:focus  { border-color: var(--acc); background: var(--bg0); outline
   border-radius: 3px; text-transform: uppercase; letter-spacing: 0.04em;
 }
 .tag.warn  { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+.tag.good  { background: color-mix(in srgb, var(--acc2) 18%, transparent); color: var(--acc2); }
+.tag.bad   { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
 .tag.muted { background: var(--bg2); color: var(--fg2); }
 
 .pr-name:focus-visible {

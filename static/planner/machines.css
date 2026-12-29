@@ -11,9 +11,10 @@
 .dc-chip.uv[aria-pressed="true"] { background: var(--fg0); color: var(--bg0); border-color: var(--fg0); }
 .dc-readout { margin-top: 4px; overflow-x: auto; }
 .dc-read { border-collapse: collapse; font-size: 11px; width: 100%; }
-.dc-read th { font-size: 10px; font-weight: 500; color: var(--fg2); text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--b1); white-space: nowrap; }
+.dc-read th { text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--b1); white-space: nowrap; }
 .dc-read td { font: 10.5px var(--mono); text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--b0); white-space: nowrap; }
-.dc-read th:first-child, .dc-read td:first-child { text-align: left; font-family: var(--sans); }
+.dc-read th:first-child, .dc-read td:first-child { text-align: left; }
+.dc-read td:first-child { font-family: var(--sans); }
 .dc-read td i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; }
 .dc-read .bad { color: var(--red); }
 .dc-read .dim { color: var(--fg2); text-align: left; }
@@ -111,17 +112,22 @@ html[data-pm-grid="1"] .pm-B { display: block; }
 html[data-pm-grid="1"] .pm-hide { display: inline; }
 .pm-grid { border-collapse: collapse; font-size: 11px; width: 100%; table-layout: fixed; margin-bottom: 3px; }
 .pm-grid .pm-gh { text-align: center; border-bottom: 1px solid var(--b1); }
-.pm-grid th { text-align: left; font-weight: 500; color: var(--fg2); padding: 2px 6px 2px 0; white-space: nowrap; }
+.pm-grid th { text-align: left; padding: 2px 6px 2px 0; white-space: nowrap; }
+.pm-grid thead th.as-written { font-family: var(--mono); }
+.pm-grid tbody th { font-weight: 500; color: var(--fg2); }
 .pm-grid thead th .T { display: block; font-size: 9.5px; font-weight: 400; }
 .pm-grid td { padding: 2px 5px; border: 1px solid var(--b0); cursor: pointer; vertical-align: top; }
 .pm-grid td:hover { background: var(--b0); }
 .pm-grid td.cur { outline: 2px solid var(--fg1); outline-offset: -2px; }
 .pm-grid td.best { background: rgba(29,158,117,0.12); }
+.pm-grid td.best :is(.M, .pm-d, .pm-star):not(.pm-own) { color: var(--acc2); font-weight: 600; }
 .pm-grid td.neg .M { color: var(--red); }
 .pm-d { font-size: 10px; color: var(--fg2); margin-left: 3px; }
 .pm-l { display: block; font-size: 10px; color: var(--fg2); }
 
-.pm-grid td.pm-blocked { background:var(--bg2); cursor:default; color:var(--red); }
+.pm-grid td.pm-blocked { cursor:default; color:var(--fg2); }
+.pm-grid td.pm-blocked:hover { background:none; }
+.pm-blocked strong { font-size:10px; font-weight:400; }
 .pm-blocked .pm-l { white-space:normal; overflow-wrap:anywhere; }
 .spark-pool { font-size:11px; font-variant-numeric:tabular-nums; min-width:0; }
 .spark-pool summary { cursor:pointer; font-weight:600; color:var(--acc); padding:5px 0; }
@@ -139,9 +145,9 @@ html[data-pm-grid="1"] .pm-hide { display: inline; }
 .spark-scroll { width:100%; overflow-x:auto; }
 .spark-table { border-collapse:collapse; width:100%; line-height:1.28; margin:2px 0 4px; }
 .spark-table th, .spark-table td { text-align:right; padding:4px; border-bottom:1px solid var(--b1); white-space:nowrap; }
-.spark-table th { font-weight:500; }
+.spark-table tbody th { font-weight:500; }
 .spark-table th:first-child { text-align:left; }
-.spark-table thead th { font-size:10px; color:var(--fg2); vertical-align:bottom; }
+.spark-table thead th { vertical-align:bottom; }
 .spark-heading { display:inline-block; max-width:115px; white-space:normal; overflow-wrap:anywhere; }
 .spark-table small { display:block; font-size:10px; font-weight:400; }
 .spark-table strong { font-size:12px; }

@@ -136,6 +136,15 @@ def explainer():
     return render_template("explainer.html")
 
 
+@planner_bp.get("/components")
+def components():
+    """Show every UI component, using the default scenario instead of the visitor's."""
+    state_a, state_b = create_default_scenario()
+    return render_template(
+        "components.html", A=state_a, B=state_b, **_planner_view_context(state_a, state_b)
+    )
+
+
 @planner_bp.route("/gpu/add", methods=["POST"])
 @with_planner_state
 def gpu_add(s):

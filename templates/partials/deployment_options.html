@@ -30,7 +30,7 @@
   <div class="spark-scroll" tabindex="0" role="region" aria-label="Allocation comparison">
     <table class="spark-table">
       <thead><tr><th>Split</th>
-        {% for am in c.models %}<th title="{{ am.model.name }} · {{ unit }}"><span class="spark-heading">{{ am.model.name.removesuffix(' 552B + 196B Engram').removesuffix(' Preview') }}</span></th>{% endfor %}
+        {% for am in c.models %}<th title="{{ am.model.name }} · {{ unit }}"><span class="spark-heading as-written">{{ am.model.name.removesuffix(' 552B + 196B Engram').removesuffix(' Preview') }}</span></th>{% endfor %}
         {% if peak %}<th>Sum</th>{% endif %}<th>Idle</th><th><span class="T">Plan</span></th>
       </tr></thead>
       <tbody>

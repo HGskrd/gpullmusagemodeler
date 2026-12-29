@@ -5,7 +5,7 @@
   {% if swaps or grows %}
   {# One aligned row per move: change · margin · less cloud · recovered · Apply. #}
   <div class="mt{{ ' no-cloud' if not cloud_on }}">
-    <span class="mt-h"></span><span class="mt-h">Change</span><span class="mt-h r">Margin / day</span>{% if cloud_on %}<span class="mt-h r">Less cloud</span>{% endif %}<span class="mt-h r">Recovered</span><span class="mt-h"></span>
+    <span class="mt-h"></span><span class="mt-h lead">Change</span><span class="mt-h r">Margin / day</span>{% if cloud_on %}<span class="mt-h r">Less cloud</span>{% endif %}<span class="mt-h r">Recovered</span><span class="mt-h"></span>
     {% for rec in swaps %}
     <span class="mt-ic swap" aria-hidden="true">⇄</span>
     <span class="mt-t" title="Swap {{ rec.current_name }} → {{ rec.candidate_name }} · {{ rec.gpu_count }}× {{ rec.gpu_name }} · fit {{ (rec.current_quality * 100)|round(0)|int }}→{{ (rec.candidate_quality * 100)|round(0)|int }}% · {{ rec.quality_mix }}">{{ rec.current_name|short_model_name }} → <b>{{ rec.candidate_name|short_model_name }}</b> <span class="T">fit {{ (rec.current_quality * 100)|round(0)|int }}→{{ (rec.candidate_quality * 100)|round(0)|int }}%</span></span>
