@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from .hardware import (
     ASUS_GR1X_BUY,
     ASUS_GR1X_SPEC,
+    DGX_RUBIN_NVL8_SPEC,
     GPU_CARDS,
     GPUS,
     MSI_EDGEMESA_BUY,
@@ -46,6 +47,7 @@ RTX_SPARK_PURCHASE_SOURCES = {
     "RTX_SPARK_MSI_EDGEMESA_128": MSI_EDGEMESA_BUY,
 }
 HARDWARE_SOURCES = {
+    "DGX_RUBIN_NVL8": DGX_RUBIN_NVL8_SPEC,
     "TT_QUIETBOX_2": "https://docs.tenstorrent.com/systems/quietbox/quietbox-bh-2/specifications.html",
     "RTX_SPARK_ASUS_GR1X_64": ASUS_GR1X_SPEC,
     "RTX_SPARK_MSI_EDGEMESA_128": MSI_EDGEMESA_BUY,
@@ -156,6 +158,8 @@ def hardware_choices() -> list[HardwareChoice]:
                 channel = tinybox.availability
             purchase_source = RTX_SPARK_PURCHASE_SOURCES.get(key, source)
             reviewed_at = HARDWARE_REVIEWED_AT
+            if key == "DGX_RUBIN_NVL8":
+                reviewed_at = "2026-12-29"
             if key == "TT_QUIETBOX_2":
                 purchase_source = QUIETBOX_2_BUY
                 reviewed_at = "2026-12-22"
@@ -227,7 +231,14 @@ PICKER_FAMILIES = {
             ),
         ),
         ("Jetson", (("JETSON_AGX_THOR", "AGX Thor · 128 GB"),)),
-        ("DGX", (("DGX_SPARK", "Spark · 128 GB"), ("DGX_STATION_GB300", "Station GB300"))),
+        (
+            "DGX",
+            (
+                ("DGX_RUBIN_NVL8", "Rubin NVL8 · 250 GB"),
+                ("DGX_SPARK", "Spark · 128 GB"),
+                ("DGX_STATION_GB300", "Station GB300"),
+            ),
+        ),
         (
             "RTX Spark",
             (

@@ -113,6 +113,7 @@ ASUS_GR1X_SPEC = "https://www.asus.com/displays-desktops/mini-pcs/proart-mini-pc
 ASUS_GR1X_BUY = "https://www.bestbuy.com/product/asus-proart-gr1x-agent-computer-nvidia-rtx-spark-n1x-20-core-2026-64gb-memory-1tb-storage-windows-11-home-black/JJGHGSF5H2/sku/6692907"
 MSI_EDGEMESA_BUY = "https://www.newegg.com/p/N82E16883151932"
 MI450X_SPEC = "https://www.amd.com/en/products/accelerators/instinct/mi400/mi450x.html"
+DGX_RUBIN_NVL8_SPEC = "https://www.nvidia.com/en-us/data-center/dgx-rubin-nvl8/"
 AMD_MI400_AVAILABILITY = (
     "https://newsroom.amd.com/documents/2026/11/84f4476b-f064-4f0f-957c-fe484853e178.pdf"
 )
@@ -324,6 +325,24 @@ GPUS: dict[str, GPU] = {
         72,
         min_count=72,
         count_multiple=72,
+    ),
+    # NVIDIA DGX Rubin NVL8, reviewed 2026-12-29 against the live product spec table
+    # (2 TB HBM4, 130 TB/s, 270 PF dense NVFP4, 130 PF dense FP8, 24 TB/s NVLink 6,
+    # 8x 800 Gb/s ConnectX-9, ~24 kW system power) and Oct 2026 Vera Rubin Datasheet
+    # (32 PF dense FP16/BF16 for 8x Rubin NVL8). System totals are divided by 8 GPUs.
+    "DGX_RUBIN_NVL8": GPU(
+        "DGX_RUBIN_NVL8",
+        "DGX Rubin NVL8 250GB/GPU",
+        "nv",
+        250e9,
+        16.25e12,
+        4e15,
+        16.25e15,
+        3e12,
+        node_size=8,
+        min_count=8,
+        count_multiple=8,
+        inter_node_bw=100e9,
     ),
     "A40": GPU("A40", "A40 48GB", "nv", 48e9, 696e9, 149.7e12, 149.7e12, 112.5e9, 2),
     "A30": GPU("A30", "A30 24GB", "nv", 24e9, 933e9, 165e12, 165e12, 200e9, 2),
@@ -697,6 +716,7 @@ GPU_FP4_FLOPS = {
     "B300": 15e15,
     "GB300": 15e15,
     "DGX_STATION_GB300": 15e15,
+    "DGX_RUBIN_NVL8": 33.75e15,
     "JETSON_AGX_THOR": 1035e12,
     "MI350X": 9.2e15,
     "MI355X": 10.1e15,
@@ -706,8 +726,8 @@ GPU_FP4_FLOPS = {
     "MI400": 40.3e15,
 }
 # Published inference headline retained for display/provenance only. NVIDIA
-# does not footnote this value as dense, so it must not enter dense rooflines.
-GPU_INFERENCE_FP4_FLOPS = {"RUBIN_NVL72": 50e15}
+# footnotes these values as sparse, so they must not enter dense rooflines.
+GPU_INFERENCE_FP4_FLOPS = {"RUBIN_NVL72": 50e15, "DGX_RUBIN_NVL8": 50e15}
 for _k, _fp4 in GPU_FP4_FLOPS.items():
     if _k in GPUS:
         GPUS[_k].fp4 = float(_fp4)
@@ -736,6 +756,8 @@ GPU_TDP_WATTS = {
     "B300": 1400,
     "GB300": 1400,
     "DGX_STATION_GB300": 1600,
+    # Whole-system ~24 kW published power divided across 8 GPUs.
+    "DGX_RUBIN_NVL8": 3000,
     "A40": 300,
     "A30": 165,
     "A6000": 300,
@@ -812,6 +834,7 @@ GPU_TCO_PRICE_USD: dict[str, float] = {
     "GB300": 3_900_000.0 / 72.0,
     "DGX_STATION_GB300": 110_000.0,  # channel-reported midpoint; no public list price
     "RUBIN_NVL72": 7_800_000.0 / 72.0,  # Morgan Stanley owned-rack estimate
+    "DGX_RUBIN_NVL8": 0.0,  # enterprise quote required
     "A40": 4_500.0,
     "A30": 4_600.0,
     "T4": 542.0,  # current used-market typical price, not launch MSRP
@@ -890,6 +913,7 @@ GPU_TCO_COMPLETE_SYSTEMS = frozenset(
         "GB300",
         "DGX_STATION_GB300",
         "RUBIN_NVL72",
+        "DGX_RUBIN_NVL8",
         "JETSON_AGX_THOR",
         "MI455X",
         "HELIOS_MI455X",
@@ -1174,6 +1198,15 @@ GPU_CARDS: list[GPUCard] = [
         "Rack-scale inference and training; generally available via OCI and AWS",
         (GPUPlannerOption("72-GPU rack reference", "RUBIN_NVL72"),),
         "AWS Capacity Blocks are rental rates. The owned-rack price remains an estimate. NVIDIA labels the 50 PF NVFP4 inference headline as sparse. Pool sizes snap to multiples of 72.",
+    ),
+    GPUCard(
+        "DGX Rubin NVL8",
+        "NVIDIA",
+        "Rubin",
+        "8-GPU system: 2 TB HBM4 total · 250 GB / GPU",
+        "Turnkey 2RU liquid-cooled 8-GPU enterprise system with dual Xeon 6776P and 8× 800 Gb/s ConnectX-9",
+        (GPUPlannerOption("Add 8-GPU System", "DGX_RUBIN_NVL8"),),
+        "Complete 8-GPU system: 2 TB HBM4 (250 GB/GPU), 130 TB/s (16.25 TB/s/GPU), 270 PF dense NVFP4, 130 PF dense FP8, 32 PF dense BF16 (datasheet), 24 TB/s NVLink 6, and ~24 kW whole-system power (3 kW/GPU proxy). The 400 PF NVFP4 inference figure is sparse and excluded from dense rooflines. Pool sizes snap to multiples of 8.",
     ),
     GPUCard(
         "GB300 NVL72",

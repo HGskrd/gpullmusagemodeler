@@ -121,6 +121,38 @@ class GPUCatalogTests(unittest.TestCase):
         self.assertIn("available now", PREVIEW_ASSUMPTIONS["gpu:RUBIN_NVL72"]["status"])
         self.assertIn("aws.amazon.com", PREVIEW_ASSUMPTIONS["gpu:RUBIN_NVL72"]["rental_source"])
 
+    def test_dgx_rubin_nvl8_uses_complete_8_gpu_systems(self):
+        gpu = GPUS["DGX_RUBIN_NVL8"]
+        picker_keys = {option.gpu_key for card in GPU_CARDS for option in card.planner_options}
+
+        self.assertIn("DGX_RUBIN_NVL8", picker_keys)
+        self.assertEqual(gpu.name, "DGX Rubin NVL8 250GB/GPU")
+        self.assertEqual(gpu.vendor, "nv")
+        self.assertEqual((gpu.node_size, gpu.min_count, gpu.count_multiple), (8, 8, 8))
+        self.assertEqual(gpu.mem * 8, 2e12)
+        self.assertEqual(gpu.bw * 8, 130e12)
+        self.assertEqual(gpu.bf16 * 8, 32e15)
+        self.assertEqual(gpu.fp8 * 8, 130e15)
+        self.assertEqual(gpu.fp4 * 8, 270e15)
+        self.assertEqual(GPU_INFERENCE_FP4_FLOPS["DGX_RUBIN_NVL8"], 50e15)
+        self.assertEqual(gpu.scale_up_p2p_bw_bidir * 8, 24e12)
+        self.assertEqual(gpu.inter_node_bw, 100e9)
+        self.assertEqual(gpu.tdp_watts * 8, 24_000.0)
+        self.assertEqual(GPU_TCO_PRICE_USD["DGX_RUBIN_NVL8"], 0.0)
+        self.assertEqual(GPU_TCO_DEFAULTS["DGX_RUBIN_NVL8"], 0.0)
+        self.assertIn("Quote required", gpu.price_note)
+
+        state = PlannerState()
+        add_gpu(state, "DGX_RUBIN_NVL8", 1)
+        self.assertEqual(state.gpus[0].count, 8)
+        controls = machine_controls(state, state.gpus[0])
+        self.assertEqual(controls["scale_up_label"], "NVLink")
+        self.assertEqual(controls["cur_net"], 800.0)
+
+        second = PlannerState()
+        add_gpu(second, "DGX_RUBIN_NVL8", 10)
+        self.assertEqual(second.gpus[0].count, 16)
+
     def test_mi455x_profile_uses_named_helios_accelerator(self):
         gpu = GPUS["MI455X"]
         card = next(

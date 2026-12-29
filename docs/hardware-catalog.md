@@ -101,6 +101,20 @@ memory simulator.
   separately addressed 64 GB GCDs. This remains a module-level abstraction.
 - [Intel Gaudi 3 specifications](https://cdrdv2-public.intel.com/817488/Gaudi%203%20PCIe%20Product%20Brief_RB_1_V6.pdf):
   show 128 GB per accelerator, not an 8.2 TB rack total.
+- [NVIDIA DGX Rubin NVL8](https://www.nvidia.com/en-us/data-center/dgx-rubin-nvl8/)
+  and [NVIDIA Vera Rubin Datasheet (Oct 2026)](https://dam-cdn.nvd.orangelogic.com/AssetLink/v5rf2icnf86o26e464tf6djn23r8ibhe.pdf),
+  reviewed December 29, 2026: complete 8-GPU 2RU liquid-cooled enterprise system
+  with dual Intel Xeon 6776P CPUs, 8× single-port 800 Gb/s ConnectX-9 VPI scale-out
+  (100 GB/s per GPU), and 4× NVLink 6 switches (24 TB/s total, 3 TB/s bidirectional
+  per GPU). The live specification table publishes 2 TB HBM4, 130 TB/s memory
+  bandwidth, 270 PFLOPS dense NVFP4, 130 PFLOPS dense FP8/FP6, and ~24 kW system
+  power; the datasheet adds 32 PFLOPS dense FP16/BF16 for the 8-GPU Rubin NVL8
+  baseboard. Per-GPU planner fields divide those system totals by eight (250 GB
+  HBM4, 16.25 TB/s, 33.75 PF dense NVFP4, 16.25 PF dense FP8, 4 PF dense BF16,
+  and a 3,000 W/GPU whole-system power proxy). NVIDIA's 400 PFLOPS NVFP4 inference
+  headline (50 PF/GPU) is footnoted as sparse and excluded from dense rooflines;
+  older page copy mentioning 2.3 TB / 176 TB/s reflects superseded preliminary
+  targets. Pool sizes snap to multiples of 8, and acquisition cost requires a quote.
 
 ## Price and runtime confidence
 
