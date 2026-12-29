@@ -114,6 +114,7 @@ class CommBreakdown:
     dense_tp: float = 0.0
     pp_boundary: float = 0.0
     tp_cross_node: bool = False
+    tp_cross_scale_up_domain: bool = False
     pp_cross_node_boundaries: int = 0
     ep_advisory: bool = False
     # Expert parallelism is not a planner topology dimension.  Keep this explicit

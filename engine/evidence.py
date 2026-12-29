@@ -101,7 +101,7 @@ def mixed_trace(loads, rates, burst, deadline, seed=42):
     """
     rng = random.Random(seed)
     pressure: defaultdict[int, float] = defaultdict(float)
-    for (device, pid, batch), volume in loads.items():
+    for (device, pid, _batch), volume in loads.items():
         pressure[device] += volume / rates[pid] / 86400
     if not pressure:
         return None

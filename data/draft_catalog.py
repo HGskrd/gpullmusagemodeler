@@ -494,7 +494,7 @@ def draft_exclusion(key: str) -> str:
         return "The released LiquidAI DSpark pairings cover other sizes or instruction variants."
     if key.startswith("granite"):
         return "No matched assistant with a serving recipe for this exact Granite chat release."
-    if key.startswith("tiny-aya") or key.startswith("command-"):
+    if key.startswith(("tiny-aya", "command-")):
         return "Cohere's North Mini Code companions target a different checkpoint."
     if key.startswith("inkling"):
         return "The available recipes require a specific NVFP4 target. This planner cannot validate the pairing for all its artifacts."

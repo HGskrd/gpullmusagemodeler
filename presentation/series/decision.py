@@ -78,20 +78,28 @@ def chart_decision_latency(
         strat = (am.prefill_tp, am.prefill_pp, am.prefill_dp)
 
         def point(
-            length: int, primitive: str = "choice", questions: int = 1, options: int = 4
+            length: int,
+            primitive: str = "choice",
+            questions: int = 1,
+            options: int = 4,
+            *,
+            _model=model,
+            _strat=strat,
+            _gpu=gpu,
+            _prec=am.prec,
         ) -> dict:
             best = None
             single = None
             for bs in DATA_BATCH_SIZES:
                 result = compute_decision(
-                    model,
-                    strat,
+                    _model,
+                    _strat,
                     bs,
                     length,
-                    gpu,
+                    _gpu,
                     state.mu,
                     state.profiled_non_kv_gb,
-                    am.prec,
+                    _prec,
                     state.prefill_efficiency,
                     task_primitive=primitive,
                     questions_per_request=questions,

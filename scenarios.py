@@ -397,18 +397,18 @@ def _json_compatible(value: Any) -> Any:
     return value
 
 
+def _serialize_panel(state: PlannerState) -> dict[str, Any]:
+    panel = _json_compatible(asdict(state))
+    return {k: v for k, v in panel.items() if k != "revision" and not k.startswith("_")}
+
+
 def serialize_scenario(state_a: PlannerState, state_b: Optional[PlannerState]) -> dict[str, Any]:
     """Return a versioned, complete A/B planner scenario."""
-    panel_a = _json_compatible(asdict(state_a))
-    panel_a.pop("revision", None)
-    panel_b = _json_compatible(asdict(state_b)) if state_b is not None else None
-    if panel_b is not None:
-        panel_b.pop("revision", None)
     return {
         "type": "gpullm-scenario",
         "version": 2,
-        "panel_a": panel_a,
-        "panel_b": panel_b,
+        "panel_a": _serialize_panel(state_a),
+        "panel_b": _serialize_panel(state_b) if state_b is not None else None,
     }
 
 

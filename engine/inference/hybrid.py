@@ -172,6 +172,6 @@ def draft_seconds(
     logits = batch * profile.vocab_size * m.hidden_size / tp
     compute = (2 * (linear * tokens + logits) + attention) / (g.bf16 * eff.comp_eff)
     memory = (weights + reads) / (g.effective_bw * eff.bw_eff)
-    bandwidth, startup, overlap = link_cost(g, tp > g.node_size, eff)
+    bandwidth, startup, overlap = link_cost(g, tp > g.node_size, eff, tp=tp)
     comm = hybrid_tp_seconds(m, g, tp, tokens, bandwidth, overlap, draft=True, startup=startup)
     return max(memory, compute) + comm

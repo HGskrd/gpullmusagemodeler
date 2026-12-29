@@ -50,6 +50,11 @@ class GPU:
     # be smaller than the installed RAM (e.g. Ryzen AI Max).
     unified_memory: bool = False
     spark_fabric: str = "auto"
+    # Max GPUs sharing scale_up_p2p_bw_bidir (e.g. 4-way NVLink bridge on H200 NVL PCIe).
+    # Zero means the entire machine (node_size) shares the scale-up fabric.
+    scale_up_domain: int = 0
+    # One-way per-GPU intra-machine bandwidth between scale-up islands (e.g. PCIe Gen5 = 64 GB/s).
+    intra_node_fallback_bw: float = 0.0
 
     def link_issue(self, tp: int, pp: int) -> str:
         if self.key != "DGX_SPARK":
@@ -89,6 +94,26 @@ class GPU:
     def scale_up_collective_bw(self) -> float:
         """One-direction per-GPU bandwidth used by the ring collective model."""
         return self.scale_up_p2p_bw_bidir / 2
+
+    @property
+    def effective_scale_up_domain(self) -> int:
+        """Physical scale-up domain size within one machine (NVLink/fabric island)."""
+        if self.scale_up_domain > 0:
+            return min(self.scale_up_domain, max(self.node_size, 1))
+        return max(self.node_size, 1)
+
+    @property
+    def intra_node_bridge_bw(self) -> float:
+        """One-direction per-GPU bandwidth between scale-up islands inside one server."""
+        return self.intra_node_fallback_bw or min(self.scale_up_collective_bw, 64e9)
+
+    def tp_collective_bw(self, tp: int) -> float:
+        """One-direction per-GPU collective bandwidth for a tensor-parallel group."""
+        if tp <= self.effective_scale_up_domain:
+            return self.scale_up_collective_bw
+        if tp <= self.node_size:
+            return self.intra_node_bridge_bw
+        return self.inter_node_bw
 
 
 @dataclass(frozen=True)
@@ -344,9 +369,45 @@ GPUS: dict[str, GPU] = {
         count_multiple=8,
         inter_node_bw=100e9,
     ),
-    "A40": GPU("A40", "A40 48GB", "nv", 48e9, 696e9, 149.7e12, 149.7e12, 112.5e9, 2),
-    "A30": GPU("A30", "A30 24GB", "nv", 24e9, 933e9, 165e12, 165e12, 200e9, 2),
-    "A6000": GPU("A6000", "RTX A6000 48GB", "nv", 48e9, 768e9, 154.85e12, 154.85e12, 112.5e9, 2),
+    "A40": GPU(
+        "A40",
+        "A40 48GB",
+        "nv",
+        48e9,
+        696e9,
+        149.7e12,
+        149.7e12,
+        112.5e9,
+        2,
+        scale_up_domain=2,
+        intra_node_fallback_bw=32e9,
+    ),
+    "A30": GPU(
+        "A30",
+        "A30 24GB",
+        "nv",
+        24e9,
+        933e9,
+        165e12,
+        165e12,
+        200e9,
+        2,
+        scale_up_domain=2,
+        intra_node_fallback_bw=32e9,
+    ),
+    "A6000": GPU(
+        "A6000",
+        "RTX A6000 48GB",
+        "nv",
+        48e9,
+        768e9,
+        154.85e12,
+        154.85e12,
+        112.5e9,
+        2,
+        scale_up_domain=2,
+        intra_node_fallback_bw=32e9,
+    ),
     "A4000": GPU("A4000", "RTX A4000 16GB", "nv", 16e9, 448e9, 76.7e12, 76.7e12, 64e9, 1),
     "A2000_MOBILE": GPU(
         "A2000_MOBILE", "RTX A2000 Laptop GPU 8GB", "nv", 8e9, 192e9, 37.5e12, 37.5e12, 64e9, 1
@@ -626,6 +687,8 @@ GPUS.update(
             600e9,
             2,
             tdp_watts=400,
+            scale_up_domain=2,
+            intra_node_fallback_bw=64e9,
         ),
         "H200_NVL": GPU(
             "H200_NVL",
@@ -638,6 +701,8 @@ GPUS.update(
             900e9,
             4,
             tdp_watts=600,
+            scale_up_domain=4,
+            intra_node_fallback_bw=64e9,
         ),
         "RTX3060_12": GPU(
             "RTX3060_12",

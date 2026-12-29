@@ -63,21 +63,12 @@ class HybridMoE:
     def routed_layers(self) -> int:
         return self.pattern.count("E")
 
-    @lru_cache(maxsize=256)
     def stage_patterns(self, pp: int) -> tuple[str, ...]:
         """Keep each FFN with its preceding mixer in a contiguous decoder block."""
-        starts = [i for i, symbol in enumerate(self.pattern) if symbol in "M*"]
-        starts.append(len(self.pattern))
-        boundaries = [starts[i * self.blocks // pp] for i in range(pp + 1)]
-        return tuple(self.pattern[a:b] for a, b in zip(boundaries, boundaries[1:]))
+        return _stage_patterns(self.pattern, self.blocks, pp)
 
-    @lru_cache(maxsize=256)
     def stages(self, pp: int) -> tuple[HybridWeights, ...]:
-        layers = {"M": self.gdp, "*": self.sparse, "E": self.moe, "-": self.dense}
-        return tuple(
-            sum((layers[symbol] for symbol in stage), HybridWeights())
-            for stage in self.stage_patterns(pp)
-        )
+        return _stages(self, pp)
 
     def stage_bytes(self, hidden: int, tp: int, pp: int, bpp: float | None) -> tuple[float, ...]:
         # Vision and input embeddings live on the first stage, logits on the last.
@@ -87,6 +78,28 @@ class HybridMoE:
         parts[0] += (self.vision_params + self.vocab_size * hidden) * size / tp
         parts[-1] += (self.vocab_size * hidden / tp + hidden + self.residual_streams) * size
         return tuple(parts)
+
+
+@lru_cache(maxsize=256)
+def _stage_patterns(pattern: str, blocks: int, pp: int) -> tuple[str, ...]:
+    starts = [i for i, symbol in enumerate(pattern) if symbol in "M*"]
+    starts.append(len(pattern))
+    boundaries = [starts[i * blocks // pp] for i in range(pp + 1)]
+    return tuple(pattern[a:b] for a, b in zip(boundaries, boundaries[1:]))
+
+
+@lru_cache(maxsize=256)
+def _stages(topology: HybridMoE, pp: int) -> tuple[HybridWeights, ...]:
+    layers = {
+        "M": topology.gdp,
+        "*": topology.sparse,
+        "E": topology.moe,
+        "-": topology.dense,
+    }
+    return tuple(
+        sum((layers[symbol] for symbol in stage), HybridWeights())
+        for stage in topology.stage_patterns(pp)
+    )
 
 
 def mistral5_topology(

@@ -211,7 +211,7 @@ def _combine(
                     )
                     for p in prefixes
                 )
-        for cost, plans in next_front.items():
+        for _cost, plans in next_front.items():
             plans.sort(key=lambda plan: plan.score(objective), reverse=True)
             del plans[keep:]
         front = next_front

@@ -36,7 +36,7 @@ def marginal_model_swap_recommendations(
     """
     rows: list[dict] = []
     seen: set[tuple[int, int]] = set()
-    for am, gpu in iter_resolved_models(state):
+    for am, _gpu in iter_resolved_models(state):
         key = (am.uid, am.gpu_uid)
         if key in seen:
             continue

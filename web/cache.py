@@ -74,7 +74,7 @@ def combined_revision(state_a: PlannerState, state_b: Optional[PlannerState]) ->
 
 def scenario_fingerprint(state: PlannerState) -> str:
     """Stable content fingerprint; revision and generated UIDs do not affect it."""
-    cached = getattr(state, "_scenario_fingerprint_cache", None)
+    cached = state._scenario_fingerprint_cache
     if cached is not None and cached[0] == state.revision:
         return cached[1]
     panel = serialize_scenario(state, None)["panel_a"]
@@ -90,7 +90,7 @@ def scenario_fingerprint(state: PlannerState) -> str:
             row.pop("uid", None)
     encoded = json.dumps(panel, sort_keys=True, separators=(",", ":")).encode()
     fingerprint = hashlib.sha256(encoded).hexdigest()
-    setattr(state, "_scenario_fingerprint_cache", (state.revision, fingerprint))
+    state._scenario_fingerprint_cache = (state.revision, fingerprint)
     return fingerprint
 
 

@@ -123,7 +123,7 @@ def _marginal_gpu_recommendations(
     """
     seen: set[tuple[int, int]] = set()
     rows: list[dict] = []
-    for am, gpu in iter_resolved_models(state):
+    for am, _gpu in iter_resolved_models(state):
         key = (am.uid, am.gpu_uid)
         if key in seen:
             continue

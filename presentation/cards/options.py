@@ -45,6 +45,10 @@ def _comm_alerts(
         alerts.append(
             f"{strategy_label(tp, pp, dp)} uses cross-node TP (node size {gpu.node_size}). Prefer TP within a node and scale with PP/DP."
         )
+    elif comm.tp_cross_scale_up_domain and not model.spark_recipe:
+        alerts.append(
+            f"{strategy_label(tp, pp, dp)} exceeds the {gpu.effective_scale_up_domain}-GPU scale-up bridge on {gpu.name}; cross-bridge TP falls back to PCIe."
+        )
     if comm.expert_parallel_unmodeled:
         scope = "Multi-node " if comm.ep_advisory else ""
         alerts.append(

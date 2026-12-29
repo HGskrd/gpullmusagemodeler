@@ -265,7 +265,7 @@ def _normalize(raw_type: str, detail: dict, prev: dict) -> list[dict]:
                 or ("all presets" if raw_type == "project_add_all" else "custom"),
             }
         )
-    elif raw_type.startswith("project_") or raw_type.startswith("use_case_def"):
+    elif raw_type.startswith(("project_", "use_case_def")):
         out.append({"type": "use_case_edit", "what": raw_type, "field": form.get("field", "")})
     elif raw_type == "econ_view":
         out.append({"type": "econ_view", "page": extra.get("page", "")})

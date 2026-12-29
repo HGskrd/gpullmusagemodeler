@@ -4,11 +4,12 @@ import math
 from dataclasses import dataclass
 
 from data.checkpoints import ARCHIVED_QUANTIZATION_PROFILES as ARCHIVED_QUANTIZATION_PROFILES
-from data.checkpoints import MODEL_ARTIFACT_PROFILES, get_quantization_profile
+from data.checkpoints import MODEL_ARTIFACT_PROFILES as MODEL_ARTIFACT_PROFILES
 from data.checkpoints import MODEL_QUANTIZATION_PROFILES as MODEL_QUANTIZATION_PROFILES
 from data.checkpoints import QUANTIZATION_CAPTURED_AT as QUANTIZATION_CAPTURED_AT
 from data.checkpoints import _artifact_profile as _artifact_profile
 from data.checkpoints import _nvfp4_profile as _nvfp4_profile
+from data.checkpoints import get_quantization_profile
 
 from .deepseek_spark import SPARK_RECIPES, SparkRecipe
 from .hybrid_moe import HybridMoE

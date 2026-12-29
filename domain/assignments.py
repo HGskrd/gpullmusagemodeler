@@ -47,6 +47,11 @@ def pool_gpu(
         if network_gbps > 0
         else base.inter_node_bw
     )
+    # Increasing GPUs per machine never creates a wider NVLink/fabric bridge than
+    # the card's physical scale-up domain; cross-bridge traffic falls back to PCIe.
+    domain = base.scale_up_domain
+    if domain == 0 and base.scale_up_p2p_bw_bidir > 128e9 and size > base.node_size:
+        domain = base.node_size
     key = (gpu_type, size, bandwidth, spark_fabric)
     with _POOL_GPU_CACHE_LOCK:
         cached = _POOL_GPU_CACHE.get(key)
@@ -54,7 +59,13 @@ def pool_gpu(
         if cached is None or cached[0] is not base:
             cached = (
                 base,
-                replace(base, node_size=size, inter_node_bw=bandwidth, spark_fabric=spark_fabric),
+                replace(
+                    base,
+                    node_size=size,
+                    inter_node_bw=bandwidth,
+                    spark_fabric=spark_fabric,
+                    scale_up_domain=domain,
+                ),
             )
             _POOL_GPU_CACHE[key] = cached
         _POOL_GPU_CACHE.move_to_end(key)

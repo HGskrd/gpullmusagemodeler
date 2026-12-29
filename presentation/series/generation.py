@@ -429,26 +429,27 @@ def compare_decode_load(
         eff = state.decode_efficiency
         point = next(p for p in ds["data"] if p["x"] == users)
         rates = [point["total_tps"]]
+
+        def vary(eff: EfficiencyParams, delta: float) -> EfficiencyParams:
+            return replace(
+                eff,
+                bw_eff=min(1.0, eff.bw_eff * (1 + delta)),
+                comp_eff=min(1.0, eff.comp_eff * (1 + delta)),
+                link_eff=min(1.0, eff.link_eff * (1 + delta)),
+                expert_reuse=min(1.0, max(0.0, eff.expert_reuse + delta / 2)),
+            )
+
         for delta in (-0.10, 0.10):
             # Two explicit stress cases. Preserve legacy link coupling and
             # memory capacity. Auto is allowed to reselect at the same load.
-            def vary(eff: EfficiencyParams) -> EfficiencyParams:
-                return replace(
-                    eff,
-                    bw_eff=min(1.0, eff.bw_eff * (1 + delta)),
-                    comp_eff=min(1.0, eff.comp_eff * (1 + delta)),
-                    link_eff=min(1.0, eff.link_eff * (1 + delta)),
-                    expert_reuse=min(1.0, max(0.0, eff.expert_reuse + delta / 2)),
-                )
-
             _, evaluate = _decode_evaluator(
                 state,
                 am,
                 am.model,
                 check_workload=True,
-                efficiency=vary(eff),
+                efficiency=vary(eff, delta),
                 sustained=sustained,
-                prefill_efficiency=vary(state.prefill_efficiency),
+                prefill_efficiency=vary(state.prefill_efficiency, delta),
             )
             if evaluate:
                 result, _, _ = evaluate(users)

@@ -36,6 +36,15 @@ class VisitorRepository(PlannerDatabase):
         "utm_campaign",
         "entry_path",
     )
+    _TOUCH_VISITOR_SQL = """
+        INSERT INTO visitors(
+            visitor_id, first_seen, last_seen,
+            country, region, city, timezone, lang, device, os, agent,
+            referrer_host, utm_source, utm_medium, utm_campaign, entry_path
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(visitor_id) DO UPDATE SET last_seen = MAX(last_seen, excluded.last_seen)
+    """
 
     def touch_visitor(
         self, visitor_id: str, context: Optional[dict] = None, *, now_ms: Optional[int] = None
@@ -53,12 +62,7 @@ class VisitorRepository(PlannerDatabase):
         values = [context.get(field) for field in self._VISITOR_CONTEXT_FIELDS]
         with self._connect() as connection:
             connection.execute(
-                f"""
-                INSERT INTO visitors(visitor_id, first_seen, last_seen,
-                    {", ".join(self._VISITOR_CONTEXT_FIELDS)})
-                VALUES (?, ?, ?, {", ".join("?" for _ in self._VISITOR_CONTEXT_FIELDS)})
-                ON CONFLICT(visitor_id) DO UPDATE SET last_seen = MAX(last_seen, excluded.last_seen)
-                """,
+                self._TOUCH_VISITOR_SQL,
                 (visitor_id, now_ms, now_ms, *values),
             )
 

@@ -136,6 +136,9 @@ class PlannerState:
     # Monotonic process-local version used to invalidate derived presentation
     # caches. It is intentionally omitted from exported scenario JSON.
     revision: int = field(default=0, compare=False)
+    _scenario_fingerprint_cache: Optional[tuple[int, str]] = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def __setattr__(self, name: str, value: Any) -> None:
         """Bump the revision when a public top-level setting actually changes."""

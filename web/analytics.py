@@ -126,7 +126,7 @@ def _safely(action, *args, **kwargs) -> bool:
     try:
         action(*args, **kwargs)
         return True
-    except Exception:  # noqa: BLE001 - analytics must never fail a request
+    except Exception:  # analytics must never fail a request
         current_app.logger.warning("Visitor analytics write failed", exc_info=True)
         return False
 
@@ -294,7 +294,7 @@ def record_event(
             detail=detail,
             coalesce_key=coalesce,
         )
-    except Exception:  # noqa: BLE001 - analytics must never fail a request
+    except Exception:  # analytics must never fail a request
         current_app.logger.warning("Visitor analytics event failed", exc_info=True)
 
 
@@ -352,7 +352,7 @@ def record_api_call(response) -> None:
             event_type="api_call",
             detail={"x": extra},
         )
-    except Exception:  # noqa: BLE001
+    except Exception:  # analytics must never fail a request
         current_app.logger.warning("Visitor analytics API log failed", exc_info=True)
 
 
@@ -498,7 +498,7 @@ def _after_request(response):
             if event:
                 page = (request.view_args or {}).get("slug") or ""
                 record_event(event, extra={"page": page} if page else None, tab_id="page")
-    except Exception:  # noqa: BLE001
+    except Exception:  # analytics must never fail a request
         current_app.logger.warning("Visitor analytics hook failed", exc_info=True)
     return response
 

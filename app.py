@@ -67,7 +67,7 @@ def _handle_internal_error(error: Exception):
             response.content_type = "application/json"
             return response
         return error
-    current_app.logger.exception("Unhandled error in endpoint %s", request.endpoint)
+    current_app.logger.error("Unhandled error in endpoint %s", request.endpoint, exc_info=error)
     return jsonify({"error": "Unexpected server error."}), 500
 
 

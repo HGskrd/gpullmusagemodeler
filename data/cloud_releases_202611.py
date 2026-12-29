@@ -102,7 +102,7 @@ def apply_cloud_release_updates(models: dict, preview: dict) -> None:
             }
         # Existing releases keep their own identities and captured prices.
         models[parent].update(max_input_tokens=922_000, max_output_tokens=128_000)
-    for key, row in models.items():
+    for _key, row in models.items():
         if row["vendor"] == "OpenAI":
             row.setdefault("default_cache_write_ttl", "30m")
             row.setdefault("cache_write_12h_per_m", row["in_per_m"] * 2.5)

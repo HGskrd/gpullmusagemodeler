@@ -118,9 +118,11 @@ def test_admin_event_formatter_escapes_untrusted_numeric_fields():
             "const fmt = Number;",
             formatter,
             "const marker = " + json.dumps(MARKUP) + ";",
-            "const events = ['api_call', 'gpu_add', 'gpu_qty', 'compare_gpu', 'gpu_cost', "
-            "'model_count', 'result'].map(type => ({type, qty: marker, count: marker, "
-            "usd_hr: marker, gpu: 'H100', model: 'l8', status: 400, fits: false, error: marker}));",
+            (
+                "const events = ['api_call', 'gpu_add', 'gpu_qty', 'compare_gpu', 'gpu_cost', "
+                "'model_count', 'result'].map(type => ({type, qty: marker, count: marker, "
+                "usd_hr: marker, gpu: 'H100', model: 'l8', status: 400, fits: false, error: marker}));"
+            ),
             "console.log(JSON.stringify(events.map(e => stepText(e)[0])));",
         ]
     )

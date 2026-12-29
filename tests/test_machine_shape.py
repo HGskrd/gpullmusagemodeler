@@ -205,3 +205,65 @@ def test_pool_retries_greedy_packing_and_splits_replicas_before_stages():
     assert pack_pool([5, 5, 2], models) == [[2, 2], [0] * 4 + [1] * 4]
     # A single TP group wider than either machine still spans the network.
     assert pack_pool([3, 1], [ModelAssignment(1, "l8", 1, 4, 4, 1, "bf16")]) == [[0, 0, 0, 1]]
+
+
+def test_nvlink_bridge_domain_does_not_expand_with_gpus_per_machine():
+    from data import MODELS
+    from domain.efficiency import EfficiencyParams
+    from engine.inference.communication import communication_breakdown, link_cost
+    from engine.inference.prefill import compute_prefill
+
+    nvl8 = pool_gpu("H200_NVL", 8, 0.0)
+    nvl4 = GPUS["H200_NVL"]
+    sxm8 = GPUS["H200"]
+    assert nvl8.node_size == 8
+    assert nvl8.effective_scale_up_domain == 4
+    assert nvl8.tp_collective_bw(4) == 450e9
+    assert nvl8.tp_collective_bw(8) == 64e9
+    assert nvl8.tp_collective_bw(16) == nvl8.inter_node_bw
+
+    eff = EfficiencyParams()
+    assert link_cost(nvl8, False, eff, tp=4) == (0.65, 3e-6, 0.30)
+    assert link_cost(nvl8, False, eff, tp=8) == (0.65, 6e-6, 0.15)
+
+    m = MODELS["mistral-5-flash"]
+    c_nvl8_tp8 = communication_breakdown(m, 8, 1, 32, 4096, nvl8, eff)
+    c_sxm8_tp8 = communication_breakdown(m, 8, 1, 32, 4096, sxm8, eff)
+    c_nvl4_tp8 = communication_breakdown(m, 8, 1, 32, 4096, nvl4, eff)
+    assert not c_nvl8_tp8.tp_cross_node
+    assert c_nvl8_tp8.tp_cross_scale_up_domain
+    assert not c_sxm8_tp8.tp_cross_scale_up_domain
+    assert c_sxm8_tp8.dense_tp < c_nvl8_tp8.dense_tp < c_nvl4_tp8.dense_tp
+
+    # Cross-bridge PP within an 8-GPU H200 NVL server also falls back to PCIe.
+    c_nvl8_pp2 = communication_breakdown(m, 4, 2, 32, 4096, nvl8, eff)
+    c_sxm8_pp2 = communication_breakdown(m, 4, 2, 32, 4096, sxm8, eff)
+    assert c_nvl8_pp2.pp_boundary > c_sxm8_pp2.pp_boundary
+
+    # Prefill on 8x H200 NVL TP8 sits between SXM NVSwitch and cross-node NIC.
+    pf_sxm = compute_prefill(m, 8, 1, 1, 1, 4096, sxm8, 0.9, 4.0, "mxfp4", eff, None, 4096)
+    pf_nvl8 = compute_prefill(m, 8, 1, 1, 1, 4096, nvl8, 0.9, 4.0, "mxfp4", eff, None, 4096)
+    pf_nvl4 = compute_prefill(m, 8, 1, 1, 1, 4096, nvl4, 0.9, 4.0, "mxfp4", eff, None, 4096)
+    assert pf_sxm and pf_nvl8 and pf_nvl4
+    assert pf_sxm.tps > pf_nvl8.tps > pf_nvl4.tps
+
+    # H100 NVL caps at 2-way NVLink, and SXM H200 caps at 8-way NVSwitch.
+    h100_nvl8 = pool_gpu("H100_NVL", 8, 0.0)
+    assert h100_nvl8.effective_scale_up_domain == 2
+    assert h100_nvl8.tp_collective_bw(2) == 300e9
+    assert h100_nvl8.tp_collective_bw(4) == 64e9
+    sxm16 = pool_gpu("H200", 16, 0.0)
+    assert sxm16.effective_scale_up_domain == 8
+    assert sxm16.tp_collective_bw(8) == 450e9
+    assert sxm16.tp_collective_bw(16) == 64e9
+
+    # Planner card alerts surface the cross-bridge PCIe fallback explicitly.
+    state = PlannerState()
+    add_gpu(state, "H200_NVL", 8)
+    set_gpu_machines(state, state.gpus[0].uid, 8, 0.0)
+    add_model(state, "mistral-5-flash")
+    am = state.models[0]
+    am.gpu_count = 8
+    set_model_strat(state, am.uid, 8, 1, 1, "both")
+    info = get_model_info(state, am)
+    assert any("4-GPU scale-up bridge" in alert for alert in info["alerts"])
