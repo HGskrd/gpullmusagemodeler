@@ -100,6 +100,7 @@ def test_catalog_corrections_and_new_variant_invariants():
 
 def test_unknown_quotes_are_not_starting_prices_or_energy_only_tco():
     for key in (
+        "DGX_RUBIN_NVL8",
         "MAC_STUDIO_M5_MAX",
         "MAC_STUDIO_M5_ULTRA",
         "MAC_STUDIO_M5_ULTRA_256",
@@ -122,6 +123,8 @@ def test_picker_has_compact_families_and_no_unavailable_options(client):
         "Quantity",
         "80 GB PCIe",
         "94 GB NVL",
+        'data-gpu-key="DGX_RUBIN_NVL8"',
+        "Rubin NVL8 · 250 GB",
     ):
         assert text in html
     for key in UNAVAILABLE_HARDWARE:
@@ -133,7 +136,13 @@ def test_picker_has_compact_families_and_no_unavailable_options(client):
 
 
 @pytest.mark.parametrize(
-    "key,count,expected", [("RTX5060TI_16", 8, 8), ("MAC_STUDIO_M5_MAX_64", 1, 1), ("GB300", 8, 72)]
+    "key,count,expected",
+    [
+        ("RTX5060TI_16", 8, 8),
+        ("MAC_STUDIO_M5_MAX_64", 1, 1),
+        ("GB300", 8, 72),
+        ("DGX_RUBIN_NVL8", 1, 8),
+    ],
 )
 def test_variant_count_and_saved_scenario_contract(client, key, count, expected):
     response = client.post("/gpu/add", data={"gpu_type": key, "count": count})
